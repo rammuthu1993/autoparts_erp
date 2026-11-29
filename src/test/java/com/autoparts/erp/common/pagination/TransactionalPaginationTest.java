@@ -3,7 +3,7 @@ package com.autoparts.erp.common.pagination;
 import com.autoparts.erp.ai.dto.AiConversationResponse;
 import com.autoparts.erp.ai.repository.AiRepository;
 import com.autoparts.erp.ai.service.AiAssistantService;
-import com.autoparts.erp.ai.service.BusinessAssistantEngine;
+import com.autoparts.erp.ai.runtime.AiChatOrchestrator;
 import com.autoparts.erp.audit.model.AuditLog;
 import com.autoparts.erp.audit.repository.AuditLogRepository;
 import com.autoparts.erp.audit.service.AuditLogService;
@@ -430,7 +430,7 @@ class TransactionalPaginationTest {
     @Test
     void aiConversationsFindPagedComputesOffsetAndMapsResponse() {
         var service = new AiAssistantService(
-                mock(BusinessAssistantEngine.class),
+                mock(AiChatOrchestrator.class),
                 aiRepository,
                 mock(PlatformTransactionManager.class)
         );

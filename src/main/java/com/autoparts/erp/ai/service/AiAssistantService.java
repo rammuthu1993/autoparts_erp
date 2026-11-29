@@ -45,7 +45,7 @@ import com.autoparts.erp.ai.exception.AiAgentExecutionTimeoutException;
 @Service
 public class AiAssistantService {
 
-	private final BusinessAssistantEngine businessAssistantEngine;
+	private final com.autoparts.erp.ai.runtime.AiChatOrchestrator aiChatOrchestrator;
 	private final AiRepository aiRepository;
 	private final TransactionTemplate transactionTemplate;
 	@Autowired
@@ -56,9 +56,9 @@ public class AiAssistantService {
 	private AiConversationHistoryBudget historyBudget = new AiConversationHistoryBudget();
 	private static final Logger log = LoggerFactory.getLogger(AiAssistantService.class);
 
-	public AiAssistantService(BusinessAssistantEngine businessAssistantEngine, AiRepository aiRepository,
+	public AiAssistantService(com.autoparts.erp.ai.runtime.AiChatOrchestrator aiChatOrchestrator, AiRepository aiRepository,
 			PlatformTransactionManager transactionManager) {
-		this.businessAssistantEngine = businessAssistantEngine;
+		this.aiChatOrchestrator = aiChatOrchestrator;
 		this.aiRepository = aiRepository;
 		this.transactionTemplate = new TransactionTemplate(transactionManager);
 	}
@@ -167,8 +167,8 @@ public class AiAssistantService {
                             "role", item.getMessageType().name(),
                             "content", item.getText()))
                     .toList();
-            String assistantResponse = businessAssistantEngine.execute(
-                    activeConversationId, runId, message, conversationHistory, effectiveContext);
+            String assistantResponse = aiChatOrchestrator.answer(
+                    runId, message, conversationHistory.toString(), effectiveContext);
 
 			if (!StringUtils.hasText(assistantResponse)) {
 				throw new IllegalStateException("AI agent returned an empty response");
@@ -475,7 +475,7 @@ public class AiAssistantService {
 			throw new AccessDeniedException("Conversation not found or access denied");
 		}
 
-		Optional<UUID> runIdOptional = businessAssistantEngine.cancel(conversationId);
+		Optional<UUID> runIdOptional = aiChatOrchestrator.cancel(conversationId);
 
 		if (runIdOptional.isEmpty()) {
 			return false;
