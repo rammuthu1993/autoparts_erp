@@ -1,3 +1,5 @@
+> **Superseded on 2026-11-29:** The runtime architecture in this document described the former LangGraph4j implementation. The current implementation is documented in `SPRING_AI_LIGHTWEIGHT_ARCHITECTURE.md` and `BUSINESS_QUESTION_COVERAGE_STATUS.md`.
+
 # Auto Parts ERP AI Assistant: Five-Stage Implementation Plan
 
 This document outlines the detailed roadmap for evolving the Auto Parts ERP AI agent into a production-grade, secure, and observable ERP assistant using LangGraph4j 1.9.7 and Spring AI 2.0.2.

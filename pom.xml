@@ -178,14 +178,7 @@
 		    <groupId>org.springframework.boot</groupId>
 		    <artifactId>spring-boot-starter-restclient</artifactId>
 		</dependency>
-		
-		<dependency>
-		    <groupId>org.bsc.langgraph4j</groupId>
-		    <artifactId>langgraph4j-springai-agentexecutor</artifactId>
-		    <version>1.9.7</version>
-		</dependency>
-		
-		<!-- Apache PDFBox 3.x for PDF document text extraction (Stage 3B) -->
+<!-- Apache PDFBox 3.x for PDF document text extraction (Stage 3B) -->
 		<dependency>
 		    <groupId>org.apache.pdfbox</groupId>
 		    <artifactId>pdfbox</artifactId>

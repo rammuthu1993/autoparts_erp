@@ -45,7 +45,7 @@ import com.autoparts.erp.ai.exception.AiAgentExecutionTimeoutException;
 @Service
 public class AiAssistantService {
 
-	private final ErpAiAgentService erpAiAgentService;
+	private final BusinessAssistantEngine businessAssistantEngine;
 	private final AiRepository aiRepository;
 	private final TransactionTemplate transactionTemplate;
 	@Autowired
@@ -56,9 +56,9 @@ public class AiAssistantService {
 	private AiConversationHistoryBudget historyBudget = new AiConversationHistoryBudget();
 	private static final Logger log = LoggerFactory.getLogger(AiAssistantService.class);
 
-	public AiAssistantService(ErpAiAgentService erpAiAgentService, AiRepository aiRepository,
+	public AiAssistantService(BusinessAssistantEngine businessAssistantEngine, AiRepository aiRepository,
 			PlatformTransactionManager transactionManager) {
-		this.erpAiAgentService = erpAiAgentService;
+		this.businessAssistantEngine = businessAssistantEngine;
 		this.aiRepository = aiRepository;
 		this.transactionTemplate = new TransactionTemplate(transactionManager);
 	}
@@ -160,10 +160,15 @@ public class AiAssistantService {
 			}
 		}
 
-		try {
-
-			// Execute LangGraph4j agent with propagated execution context.
-			String assistantResponse = erpAiAgentService.chat(activeConversationId, runId, messages, effectiveContext);
+		try { 
+            // Lightweight Spring AI orchestration: understand -> validate -> execute -> format.
+            List<Map<String, String>> conversationHistory = messages.stream()
+                    .map(item -> Map.of(
+                            "role", item.getMessageType().name(),
+                            "content", item.getText()))
+                    .toList();
+            String assistantResponse = businessAssistantEngine.execute(
+                    activeConversationId, runId, message, conversationHistory, effectiveContext);
 
 			if (!StringUtils.hasText(assistantResponse)) {
 				throw new IllegalStateException("AI agent returned an empty response");
@@ -470,7 +475,7 @@ public class AiAssistantService {
 			throw new AccessDeniedException("Conversation not found or access denied");
 		}
 
-		Optional<UUID> runIdOptional = erpAiAgentService.cancel(conversationId);
+		Optional<UUID> runIdOptional = businessAssistantEngine.cancel(conversationId);
 
 		if (runIdOptional.isEmpty()) {
 			return false;

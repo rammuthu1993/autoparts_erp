@@ -342,4 +342,28 @@ class ErpAiIntentClassifierTest {
         assertTrue(result.startDate() != null && !result.startDate().isBlank());
         assertTrue(result.endDate() != null && !result.endDate().isBlank());
     }
+
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "How many suppliers?",
+            "Count suppliers",
+            "Total number of suppliers",
+            "How many vendors do we have?"
+    })
+    void shouldClassifySupplierCountRequests(String message) {
+        ErpAiIntentResult result = classifier.classify(message);
+        assertEquals("SUPPLIER_COUNT", result.intent());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "How many customers?",
+            "Count customers",
+            "Total number of customers"
+    })
+    void shouldClassifyCustomerCountRequests(String message) {
+        ErpAiIntentResult result = classifier.classify(message);
+        assertEquals("CUSTOMER_COUNT", result.intent());
+    }
 }

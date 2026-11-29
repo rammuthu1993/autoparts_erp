@@ -1,3 +1,5 @@
+> **Superseded on 2026-11-29:** The runtime architecture in this document described the former LangGraph4j implementation. The current implementation is documented in `SPRING_AI_LIGHTWEIGHT_ARCHITECTURE.md` and `BUSINESS_QUESTION_COVERAGE_STATUS.md`.
+
 # Auto Parts ERP AI Assistant: Architecture Specification
 
 ## 1. Architectural Principles and Separation of Concerns

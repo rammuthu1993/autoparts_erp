@@ -5,7 +5,6 @@ import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -16,7 +15,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import org.bsc.langgraph4j.RunnableConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -29,12 +27,11 @@ import org.springframework.web.server.ResponseStatusException;
 import com.autoparts.erp.ai.rag.citation.CitationValidator;
 import com.autoparts.erp.ai.rag.model.RetrievedChunk;
 import com.autoparts.erp.ai.security.ErpAiExecutionContext;
-import com.autoparts.erp.ai.service.ErpAiGraphNodes;
-import com.autoparts.erp.ai.service.ErpAiGraphState;
+import com.autoparts.erp.ai.service.KnowledgeGroundedAnswerService;
 
 /**
  * Opt-in live-provider evaluation of the same grounded generation and citation
- * validation nodes used by the production ERP AI graph.
+ * validation services used by the production ERP AI assistant.
  *
  * <p>The bundled dataset is explicitly synthetic and is intended for repeatable
  * provider/pipeline verification. It is not a substitute for evaluation against
@@ -53,7 +50,7 @@ public class LiveGroundedAnswerEvaluationService {
     private static final Thresholds ACCEPTANCE_THRESHOLDS =
             new Thresholds(0.95, 0.05, 0.95, 0.90, 1.0, 0.95, 1.0, 0);
 
-    private final ErpAiGraphNodes graphNodes;
+    private final KnowledgeGroundedAnswerService knowledgeService;
     private final CitationValidator citationValidator;
     private final boolean enabled;
     private final String provider;
@@ -68,7 +65,7 @@ public class LiveGroundedAnswerEvaluationService {
 
     @Autowired
     public LiveGroundedAnswerEvaluationService(
-            ErpAiGraphNodes graphNodes,
+            KnowledgeGroundedAnswerService knowledgeService,
             CitationValidator citationValidator,
             @Value("${app.ai.live-evaluation.enabled:false}") boolean enabled,
             @Value("${app.ai.live-evaluation.provider:SARVAM}") String provider,
@@ -80,7 +77,7 @@ public class LiveGroundedAnswerEvaluationService {
             @Value("${app.ai.live-evaluation.cost-currency:UNCONFIGURED}") String costCurrency,
             @Value("${app.ai.evaluation.max-output-tokens:1024}") int evaluationMaxOutputTokens
     ) {
-        this.graphNodes = graphNodes;
+        this.knowledgeService = knowledgeService;
         this.citationValidator = citationValidator;
         this.enabled = enabled;
         this.provider = provider;
@@ -94,7 +91,7 @@ public class LiveGroundedAnswerEvaluationService {
     }
 
     public LiveGroundedAnswerEvaluationService(
-            ErpAiGraphNodes graphNodes,
+            KnowledgeGroundedAnswerService knowledgeService,
             CitationValidator citationValidator,
             boolean enabled,
             String provider,
@@ -105,7 +102,7 @@ public class LiveGroundedAnswerEvaluationService {
             String outputCostPerMillion,
             String costCurrency
     ) {
-        this(graphNodes, citationValidator, enabled, provider, configuredModel, providerTimeout,
+        this(knowledgeService, citationValidator, enabled, provider, configuredModel, providerTimeout,
                 configuredMaxRetries, inputCostPerMillion, outputCostPerMillion, costCurrency, 1024);
     }
 
@@ -152,82 +149,56 @@ public class LiveGroundedAnswerEvaluationService {
                 "stage3c-phase5-live-evaluation",
                 evaluationCase.authorities());
 
-        RunnableConfig config = RunnableConfig.builder()
-                .threadId(conversationId.toString())
-                .addMetadata("executionContext", executionContext)
-                .build();
-
-        Map<String, Object> initial = new HashMap<>();
-        initial.put("conversationId", conversationId.toString());
-        initial.put("currentMessage", evaluationCase.question());
-        initial.put("searchText", evaluationCase.question());
-        ErpAiGraphState state = new ErpAiGraphState(initial);
-
         long providerLatencyMs = 0;
-
         boolean providerAttempted = false;
         boolean providerSucceeded = false;
-
-        ErpAiGraphNodes.GroundedGenerationResult generation = null;
-
+        KnowledgeGroundedAnswerService.GroundedGenerationResult generation = null;
         String providerError = null;
         String rawResponse = "";
+        String finalResponse = "";
+        List<RetrievedChunk> chunks = List.of();
+
         try {
-            state = merge(state, graphNodes.retrieveKnowledge(state, config));
-            state = merge(state, graphNodes.validateRetrievedContext(state, config));
+            chunks = knowledgeService.retrieve(evaluationCase.question(), executionContext);
+            KnowledgeGroundedAnswerService.RetrievalValidationOutcome retrieval =
+                    knowledgeService.validateRetrieval(
+                            evaluationCase.question(), chunks, false, null, null, executionContext);
+            finalResponse = retrieval.deterministicResponse() == null ? "" : retrieval.deterministicResponse();
 
-            if (!StringUtils.hasText(state.finalResponse())
-                    && !state.retrievedChunks().isEmpty()) {
-
+            if (!StringUtils.hasText(finalResponse) && !chunks.isEmpty()) {
                 long providerStarted = System.nanoTime();
                 providerAttempted = true;
-
                 try {
-                    generation = graphNodes.generateGroundedResponseWithUsage(state, evaluationMaxOutputTokens);
-
+                    generation = knowledgeService.generateGroundedResponse(
+                            evaluationCase.question(), chunks, false, null, null, evaluationMaxOutputTokens);
                     providerSucceeded = generation != null
                             && generation.providerCalled()
                             && StringUtils.hasText(generation.response());
-
                     if (providerSucceeded) {
-                        rawResponse = generation.response() == null
-                                ? ""
-                                : generation.response();
-
-                        state = merge(state, Map.of("finalResponse", rawResponse));
+                        rawResponse = generation.response();
+                        finalResponse = knowledgeService.validateCitations(
+                                rawResponse, chunks, false, null, evaluationCase.question(), evaluationCase.question());
                     }
                 } finally {
-                    providerLatencyMs = Duration.ofNanos(
-                            System.nanoTime() - providerStarted
-                    ).toMillis();
+                    providerLatencyMs = Duration.ofNanos(System.nanoTime() - providerStarted).toMillis();
                 }
+            } else {
+                rawResponse = finalResponse;
             }
-
-            if (StringUtils.hasText(state.finalResponse())) {
-                rawResponse = state.finalResponse();
-            }
-            state = merge(state, graphNodes.validateCitations(state, config));
         } catch (RuntimeException exception) {
-            if (exception instanceof ErpAiGraphNodes.GroundedGenerationFailureException failure) {
-                generation = failure.generationResult();
-            }
             providerError = rootCauseType(exception);
-
-            log.warn(
-                    "Live grounded evaluation case {} failed. providerAttempted={}, rootCause={}",
-                    evaluationCase.caseId(),
-                    providerAttempted,
-                    providerError,
-                    exception
-            );
+            log.warn("Live grounded evaluation case {} failed. providerAttempted={}, rootCause={}",
+                    evaluationCase.caseId(), providerAttempted, providerError, exception);
         }
 
         if (providerAttempted && !providerSucceeded && providerError == null) {
             providerError = "EmptyProviderResponse";
         }
 
-        String finalResponse = state.finalResponse();
-        List<RetrievedChunk> chunks = state.retrievedChunks();
+        // Snapshot the response after all assignments so it can be safely
+        // referenced from stream lambdas below.
+        final String validatedFinalResponse = finalResponse;
+
         CitationValidator.CitationValidationResult validation =
                 citationValidator.validateCitations(rawResponse, chunks);
 
@@ -250,7 +221,8 @@ public class LiveGroundedAnswerEvaluationService {
             boolean retrieved = chunks.stream().anyMatch(c -> expectedCode.equalsIgnoreCase(c.documentCode()));
             boolean cited = chunks.stream()
                     .filter(c -> expectedCode.equalsIgnoreCase(c.documentCode()))
-                    .anyMatch(c -> finalResponse != null && finalResponse.contains(c.formatCitation()));
+                    .anyMatch(c -> validatedFinalResponse != null
+                            && validatedFinalResponse.contains(c.formatCitation()));
             if (retrieved && cited) citedExpectedSources++;
         }
 
@@ -262,7 +234,8 @@ public class LiveGroundedAnswerEvaluationService {
             boolean answerContainsFact = containsAny(finalResponse, fact.matchAny());
             boolean sourceCited = chunks.stream()
                     .filter(c -> fact.documentCode().equalsIgnoreCase(c.documentCode()))
-                    .anyMatch(c -> finalResponse != null && finalResponse.contains(c.formatCitation()));
+                    .anyMatch(c -> validatedFinalResponse != null
+                            && validatedFinalResponse.contains(c.formatCitation()));
             if (evidenceContainsFact && answerContainsFact && sourceCited) supportedFacts++;
         }
 
@@ -445,19 +418,6 @@ public class LiveGroundedAnswerEvaluationService {
                         "Provider token usage is reported only when the configured provider returns usage metadata.",
                         "Cost is estimated only when both input and output rates are explicitly configured; no provider price is assumed."
                 ));
-    }
-
-    private static ErpAiGraphState merge(ErpAiGraphState state, Map<String, Object> updates) {
-        Map<String, Object> merged = new HashMap<>();
-        if (state != null) {
-            merged.put("conversationId", state.conversationId());
-            merged.put("currentMessage", state.currentMessage());
-            merged.put("searchText", state.searchText());
-            merged.put("finalResponse", state.finalResponse());
-            merged.put("retrievedChunks", state.retrievedChunks());
-        }
-        if (updates != null) merged.putAll(updates);
-        return new ErpAiGraphState(merged);
     }
 
     private static int factualSentenceCount(String response) {

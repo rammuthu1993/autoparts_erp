@@ -64,6 +64,19 @@ public class SupplierLookupTool {
     }
 
     // --------------------------------------------------
+    // Supplier counts
+    // --------------------------------------------------
+
+    @Tool(description = "Count supplier records. Use for questions such as how many suppliers or total suppliers.")
+    public long countSuppliers(ErpAiExecutionContext context) {
+        checkCancellation();
+        checkSalesAccess(context);
+        String sql = "SELECT COUNT(*) FROM suppliers";
+        Long count = jdbcTemplate.queryForObject(sql, Long.class);
+        return count != null ? count : 0L;
+    }
+
+    // --------------------------------------------------
     // 1. Search Suppliers (@SalesAccess)
     // --------------------------------------------------
 

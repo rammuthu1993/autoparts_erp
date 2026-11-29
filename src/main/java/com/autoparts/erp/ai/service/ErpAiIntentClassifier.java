@@ -159,6 +159,10 @@ public class ErpAiIntentClassifier {
             "\\b(?:customers?)\\b",
             Pattern.CASE_INSENSITIVE);
 
+    private static final Pattern CUSTOMER_COUNT_REQUEST = Pattern.compile(
+            "\\b(?:how\\s+many|count|total\\s+number\\s+of|number\\s+of)\\b.*\\bcustomers?\\b",
+            Pattern.CASE_INSENSITIVE);
+
     // Stage 2C Regex Patterns: Supplier
     private static final Pattern SUPPLIER_SUMMARY_REQUEST = Pattern.compile(
             "\\b(?:supplier\\s+(?:purchase\\s+)?summary|supplier\\s+spend|spend\\s+summary|how\\s+much\\s+(?:did\\s+we\\s+)?buy\\s+from)\\b",
@@ -543,6 +547,10 @@ public class ErpAiIntentClassifier {
             return new ErpAiIntentResult("CUSTOMER_DETAILS", query);
         }
 
+        if (CUSTOMER_COUNT_REQUEST.matcher(message).find()) {
+            return new ErpAiIntentResult("CUSTOMER_COUNT", "");
+        }
+
         if (CUSTOMER_SEARCH_REQUEST.matcher(message).find()
                 && !normalized.contains("sale") && !normalized.contains("sales") && !normalized.contains("invoice")) {
             String query = customerId != null ? customerId : extractEntityQuery(message, "customer");
@@ -671,6 +679,10 @@ public class ErpAiIntentClassifier {
                 return ErpAiIntentResult.clarification("Please provide the supplier name to retrieve supplier details.");
             }
             return new ErpAiIntentResult("SUPPLIER_DETAILS", query);
+        }
+
+        if (SUPPLIER_COUNT_REQUEST.matcher(message).find()) {
+            return new ErpAiIntentResult("SUPPLIER_COUNT", "");
         }
 
         if (SUPPLIER_SEARCH_REQUEST.matcher(message).find()) {

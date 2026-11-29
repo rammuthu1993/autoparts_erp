@@ -52,6 +52,19 @@ public class CustomerLookupTool {
     }
 
     // --------------------------------------------------
+    // Customer counts
+    // --------------------------------------------------
+
+    @Tool(description = "Count customer records. Use for questions such as how many customers or total customers.")
+    public long countCustomers(ErpAiExecutionContext context) {
+        checkCancellation();
+        checkSalesAccess(context);
+        String sql = "SELECT COUNT(*) FROM customers";
+        Long count = jdbcTemplate.queryForObject(sql, Long.class);
+        return count != null ? count : 0L;
+    }
+
+    // --------------------------------------------------
     // 1. Search Customers
     // --------------------------------------------------
 

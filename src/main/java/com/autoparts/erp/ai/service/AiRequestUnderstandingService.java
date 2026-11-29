@@ -72,7 +72,7 @@ public class AiRequestUnderstandingService {
         String userSubject = executionContext != null ? executionContext.userSubject() : null;
 
         // Gate 0: Prohibited mutation check
-        if (MUTATION_PATTERN.matcher(currentMessage).find()) {
+        if (MUTATION_PATTERN.matcher(currentMessage).find() && !isHowToQuestion(currentMessage)) {
             log.info("Prohibited mutation operation detected. Rejecting as UNSUPPORTED.");
             return planForUnsupported(currentMessage);
         }
@@ -81,12 +81,15 @@ public class AiRequestUnderstandingService {
         if (conversationId != null && userSubject != null) {
             Optional<ErpAiPendingClarificationStore.PendingSlot> pendingOpt =
                     clarificationStore.findAndValidate(conversationId, userSubject);
-            if (pendingOpt.isPresent()) {
+            if (pendingOpt.isPresent() && !looksLikeIndependentQuestion(currentMessage)) {
                 ErpAiPendingClarificationStore.PendingSlot pending = pendingOpt.get();
                 clarificationStore.remove(conversationId, userSubject);
                 String resolvedQuery = currentMessage.trim() + " (" + pending.pendingSlotName() + ")";
                 ErpAiIntentResult result = deterministicClassifier.classify(resolvedQuery);
                 return validator.validate(toPlan(result, currentMessage, ClassificationSource.CONTEXT_RESOLVED, true));
+            } else if (pendingOpt.isPresent()) {
+                // A new explicit question supersedes the old clarification slot.
+                clarificationStore.remove(conversationId, userSubject);
             }
         }
 
@@ -137,6 +140,19 @@ public class AiRequestUnderstandingService {
 
         // Gate 5: Validate intent plan
         return validator.validate(plan);
+    }
+
+    private boolean isHowToQuestion(String message) {
+        if (!StringUtils.hasText(message)) return false;
+        String q = message.trim().toLowerCase(Locale.ROOT);
+        return q.matches("(?s)^(?:how\\s+(?:do|can|should|to)|what\\s+are\\s+the\\s+steps|explain\\s+how|guide\\s+me\\s+to|what\\s+is\\s+the\\s+procedure)\\b.*");
+    }
+
+    private boolean looksLikeIndependentQuestion(String message) {
+        if (!StringUtils.hasText(message)) return false;
+        String q = message.trim().toLowerCase(Locale.ROOT);
+        return q.endsWith("?")
+                || q.matches("(?s)^(?:how many|how much|what|which|who|when|where|show|list|find|search|compare|count|total|give me|tell me|today|yesterday|this month|last month)\\b.*");
     }
 
     private AiIntentPlan toPlan(
@@ -211,9 +227,9 @@ public class AiRequestUnderstandingService {
             case INVENTORY_LOOKUP, PRODUCT_MOVEMENT_HISTORY, PRODUCT_MOVEMENT_SUMMARY,
                     PRODUCT_MOVEMENTS_BY_DATE_RANGE, RECENT_INVENTORY_MOVEMENTS,
                     INVENTORY_ADJUSTMENTS -> AiDomain.INVENTORY;
-            case CUSTOMER_LOOKUP, CUSTOMER_SEARCH, CUSTOMER_DETAILS,
+            case CUSTOMER_COUNT, CUSTOMER_LOOKUP, CUSTOMER_SEARCH, CUSTOMER_DETAILS,
                     CUSTOMER_SALES_HISTORY, CUSTOMER_OUTSTANDING -> AiDomain.CUSTOMER;
-            case SUPPLIER_LOOKUP, SUPPLIER_SEARCH, SUPPLIER_DETAILS,
+            case SUPPLIER_COUNT, SUPPLIER_LOOKUP, SUPPLIER_SEARCH, SUPPLIER_DETAILS,
                     SUPPLIER_PURCHASE_HISTORY, SUPPLIER_SUMMARY -> AiDomain.SUPPLIER;
             case SALES_LOOKUP, SALES_SEARCH, SALE_DETAILS, SALES_DATE_RANGE,
                     SALES_BY_CUSTOMER, SALES_SUMMARY, SALE_STATUS -> AiDomain.SALE;

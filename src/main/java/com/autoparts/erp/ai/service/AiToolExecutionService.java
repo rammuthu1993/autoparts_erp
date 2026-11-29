@@ -179,6 +179,8 @@ public class AiToolExecutionService {
             case SALE_STATUS ->
                     tools.salesLookupTool() != null ? tools.salesLookupTool().getSaleStatus(searchText, context) : Map.of();
 
+            case CUSTOMER_COUNT ->
+                    tools.customerLookupTool() != null ? tools.customerLookupTool().countCustomers(context) : 0L;
             case CUSTOMER_SEARCH, CUSTOMER_LOOKUP ->
                     tools.customerLookupTool() != null ? tools.customerLookupTool().searchCustomers(searchText, context) : List.of();
             case CUSTOMER_DETAILS ->
@@ -188,6 +190,8 @@ public class AiToolExecutionService {
             case CUSTOMER_OUTSTANDING ->
                     tools.customerLookupTool() != null ? tools.customerLookupTool().getCustomerOutstandingBalance(searchText, context) : Map.of();
 
+            case SUPPLIER_COUNT ->
+                    tools.supplierLookupTool() != null ? tools.supplierLookupTool().countSuppliers(context) : 0L;
             case SUPPLIER_SEARCH, SUPPLIER_LOOKUP ->
                     tools.supplierLookupTool() != null ? tools.supplierLookupTool().searchSuppliers(searchText, context) : List.of();
             case SUPPLIER_DETAILS ->

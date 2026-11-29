@@ -23,6 +23,7 @@ public enum AiOperation {
     INVENTORY_ADJUSTMENTS,
 
     // Customers
+    CUSTOMER_COUNT,
     CUSTOMER_LOOKUP,
     CUSTOMER_SEARCH,
     CUSTOMER_DETAILS,
@@ -30,6 +31,7 @@ public enum AiOperation {
     CUSTOMER_OUTSTANDING,
 
     // Suppliers
+    SUPPLIER_COUNT,
     SUPPLIER_LOOKUP,
     SUPPLIER_SEARCH,
     SUPPLIER_DETAILS,
