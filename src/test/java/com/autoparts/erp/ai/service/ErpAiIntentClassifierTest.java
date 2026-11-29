@@ -299,4 +299,47 @@ class ErpAiIntentClassifierTest {
         assertEquals("GAP-000001", result.searchText());
     }
 
+
+    @ParameterizedTest
+    @CsvSource({
+            "Show daily sales trend, DAY",
+            "Show weekly sales trend, WEEK",
+            "Show monthly sales trend, MONTH",
+            "Show yearly sales trend, YEAR",
+            "Show sales trend by day, DAY",
+            "Show revenue trends by year, YEAR"
+    })
+    void shouldClassifySalesTrendGranularity(String message, String expectedGranularity) {
+        ErpAiIntentResult result = classifier.classify(message);
+        assertEquals("SALES_TREND", result.intent());
+        assertEquals(expectedGranularity, result.searchText());
+    }
+
+    @Test
+    void shouldExtractDateRangeForSalesTrend() {
+        ErpAiIntentResult result = classifier.classify(
+                "Show weekly sales trend from 2026-01-01 to 2026-03-31");
+        assertEquals("SALES_TREND", result.intent());
+        assertEquals("WEEK", result.searchText());
+        assertEquals("2026-01-01", result.startDate());
+        assertEquals("2026-03-31", result.endDate());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "today sales",
+            "to day sales",
+            "show today's sales",
+            "sales today",
+            "show yesterday sales",
+            "sales for this week",
+            "sales for this month",
+            "sales for this year"
+    })
+    void shouldClassifyRelativeDateSalesAsSummary(String message) {
+        ErpAiIntentResult result = classifier.classify(message);
+        assertEquals("SALES_SUMMARY", result.intent());
+        assertTrue(result.startDate() != null && !result.startDate().isBlank());
+        assertTrue(result.endDate() != null && !result.endDate().isBlank());
+    }
 }

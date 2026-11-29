@@ -565,6 +565,8 @@ public class ErpAiGraphNodes {
                     financialLookupTool != null ? financialLookupTool.getCashDiscrepancies(state.text("startDate"), state.text("endDate"), context) : List.of();
 
             // Reports & Analytics Tools (Stage 2D)
+            case "SALES_TREND" ->
+                    reportLookupTool != null ? reportLookupTool.getSalesTrend(searchText, state.text("startDate"), state.text("endDate"), context) : List.of();
             case "KPI_SUMMARY" ->
                     reportLookupTool != null ? reportLookupTool.getKpiSummary(state.text("startDate"), state.text("endDate"), context) : Map.of();
             case "INVENTORY_ABC_ANALYSIS", "INVENTORY_ABC_XYZ" ->
@@ -614,6 +616,7 @@ public class ErpAiGraphNodes {
                 case "RECENT_INVENTORY_MOVEMENTS" -> "No inventory movements have been recorded yet.";
                 case "INVENTORY_ADJUSTMENTS" -> "No inventory adjustment records were found.";
                 case "LOW_STOCK_PRODUCTS" -> "There are currently no active products below their minimum stock level.";
+                case "SALES_TREND" -> "No completed sales were found for the requested trend period.";
                 case "PRODUCT_COMPARISON" -> "None of the requested products could be found. Please verify the product codes or part numbers.";
                 case "PRODUCT_STOCK", "PRODUCT_MINIMUM_STOCK", "PRODUCT_AVAILABLE_QUANTITY",
                      "PRODUCT_PART_NUMBER", "PRODUCT_LOW_STOCK_STATUS" ->
@@ -724,6 +727,7 @@ public class ErpAiGraphNodes {
                 case "CUSTOMER_RFM_ANALYSIS", "CUSTOMER_RFM" -> formatCustomerRfmAnalysis(rows);
                 case "AUDIT_LOG_SEARCH" -> formatAuditLogs(rows);
                 case "AI_TOOL_RUNS_LOG" -> formatAiToolRuns(rows);
+                case "SALES_TREND" -> formatSalesTrend(rows, state.text("searchText"));
                 default -> null;
             };
             if (formatted != null) {
@@ -781,6 +785,55 @@ public class ErpAiGraphNodes {
             aiMetricsService.recordTokenUsage(response);
         }
         return response;
+    }
+
+    private String formatSalesTrend(List<?> rows, String granularity) {
+        StringBuilder out = new StringBuilder("Completed sales trend (")
+                .append(StringUtils.hasText(granularity) ? granularity.toLowerCase(Locale.ROOT) : "monthly")
+                .append("):");
+        java.math.BigDecimal revenueTotal = java.math.BigDecimal.ZERO;
+        java.math.BigDecimal collectionsTotal = java.math.BigDecimal.ZERO;
+        java.math.BigDecimal outstandingTotal = java.math.BigDecimal.ZERO;
+        long invoiceTotal = 0;
+        for (Object row : rows) {
+            if (!(row instanceof Map<?, ?> item)) continue;
+            java.math.BigDecimal revenue = decimalValue(item.get("sales_revenue"));
+            java.math.BigDecimal collections = decimalValue(item.get("collections"));
+            java.math.BigDecimal outstanding = decimalValue(item.get("outstanding"));
+            long invoices = longValue(item.get("invoice_count"));
+            revenueTotal = revenueTotal.add(revenue);
+            collectionsTotal = collectionsTotal.add(collections);
+            outstandingTotal = outstandingTotal.add(outstanding);
+            invoiceTotal += invoices;
+            out.append("\n\n")
+                    .append(value(item, "period_start"))
+                    .append(": Revenue ₹").append(revenue)
+                    .append(" | Invoices: ").append(invoices)
+                    .append(" | Average invoice: ₹").append(value(item, "average_invoice_value"))
+                    .append(" | Collections: ₹").append(collections)
+                    .append(" | Outstanding: ₹").append(outstanding);
+        }
+        out.append("\n\nPeriod totals:")
+                .append("\nRevenue: ₹").append(revenueTotal)
+                .append("\nInvoices: ").append(invoiceTotal)
+                .append("\nCollections: ₹").append(collectionsTotal)
+                .append("\nOutstanding: ₹").append(outstandingTotal)
+                .append("\n\nOnly COMPLETED sales are included. Revenue is based on sales.grand_total; collections and outstanding use the recorded paid_amount and balance_amount fields.");
+        return out.toString();
+    }
+
+    private java.math.BigDecimal decimalValue(Object value) {
+        if (value == null) return java.math.BigDecimal.ZERO;
+        if (value instanceof java.math.BigDecimal decimal) return decimal;
+        if (value instanceof Number number) return java.math.BigDecimal.valueOf(number.doubleValue());
+        try { return new java.math.BigDecimal(String.valueOf(value)); }
+        catch (NumberFormatException ignored) { return java.math.BigDecimal.ZERO; }
+    }
+
+    private long longValue(Object value) {
+        if (value instanceof Number number) return number.longValue();
+        try { return value == null ? 0L : Long.parseLong(String.valueOf(value)); }
+        catch (NumberFormatException ignored) { return 0L; }
     }
 
     // --------------------------------------------------
@@ -1843,7 +1896,7 @@ public class ErpAiGraphNodes {
                 - Supplier directory, contact information, purchase history, and spend summaries
                 - Customer & purchase returns, refund records, and return statistics
                 - Cash registers, operating expenses, daily closings, and cash discrepancy reports
-                - Executive KPI summaries, inventory ABC analysis, and customer RFM cohorts
+                - Executive KPI summaries, daily/weekly/monthly/yearly sales trends, inventory ABC analysis, and customer RFM cohorts
                 - Cross-ledger reconciliation discrepancies, audit logs, and AI diagnostic runs
                 """
         );
@@ -1955,7 +2008,8 @@ public class ErpAiGraphNodes {
                  "DAILY_CLOSING",
                  "CASH_DISCREPANCIES",
 
-            // Reports & Analytics (Stage 2D)
+            // Reports & Analytics
+                 "SALES_TREND",
                  "KPI_SUMMARY",
                  "INVENTORY_ABC_ANALYSIS",
                  "INVENTORY_ABC_XYZ",

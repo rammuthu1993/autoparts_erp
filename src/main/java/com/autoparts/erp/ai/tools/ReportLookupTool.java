@@ -307,6 +307,92 @@ public class ReportLookupTool {
         );
     }
 
+
+
+    // --------------------------------------------------
+    // 6. Sales trend analytics (daily / weekly / monthly / yearly)
+    // --------------------------------------------------
+
+    @Tool(description = "Show completed sales trends grouped by day, week, month, or year. Returns revenue, invoice count, average invoice value, collections, and outstanding balances for each period.")
+    public List<Map<String, Object>> getSalesTrend(String granularity, String startDate, String endDate) {
+        return getSalesTrend(granularity, startDate, endDate, resolveContext());
+    }
+
+    public List<Map<String, Object>> getSalesTrend(
+            String granularity,
+            String startDate,
+            String endDate,
+            ErpAiExecutionContext context
+    ) {
+        checkCancellation();
+        checkAdminOrManagerAccess(context);
+
+        String bucket = StringUtils.hasText(granularity)
+                ? granularity.trim().toUpperCase(java.util.Locale.ROOT)
+                : "MONTH";
+        String dateTrunc;
+        String step;
+        switch (bucket) {
+            case "DAY", "DAILY" -> { bucket = "DAY"; dateTrunc = "day"; step = "1 day"; }
+            case "WEEK", "WEEKLY" -> { bucket = "WEEK"; dateTrunc = "week"; step = "1 week"; }
+            case "YEAR", "YEARLY", "ANNUAL" -> { bucket = "YEAR"; dateTrunc = "year"; step = "1 year"; }
+            case "MONTH", "MONTHLY" -> { bucket = "MONTH"; dateTrunc = "month"; step = "1 month"; }
+            default -> throw new ClientValidationException("Sales trend granularity must be daily, weekly, monthly, or yearly.");
+        }
+
+        LocalDate to = StringUtils.hasText(endDate) ? LocalDate.parse(endDate.trim()) : LocalDate.now();
+        LocalDate from;
+        if (StringUtils.hasText(startDate)) {
+            from = LocalDate.parse(startDate.trim());
+        } else {
+            from = switch (bucket) {
+                case "DAY" -> to.minusDays(29);
+                case "WEEK" -> to.minusWeeks(11);
+                case "YEAR" -> to.minusYears(4);
+                default -> to.minusMonths(11);
+            };
+        }
+        if (to.isBefore(from)) {
+            throw new ClientValidationException("End date must not be before start date.");
+        }
+
+        // dateTrunc and step are selected only from the fixed allowlist above.
+        String sql = """
+                WITH bounds AS (
+                    SELECT date_trunc('%s', CAST(? AS DATE)) AS first_bucket,
+                           date_trunc('%s', CAST(? AS DATE)) AS last_bucket
+                ),
+                buckets AS (
+                    SELECT generate_series(first_bucket, last_bucket, INTERVAL '%s') AS period_start
+                    FROM bounds
+                ),
+                sales_metrics AS (
+                    SELECT date_trunc('%s', s.sale_date)::date AS period_start,
+                           COUNT(*) AS invoice_count,
+                           COALESCE(SUM(s.grand_total), 0) AS sales_revenue,
+                           COALESCE(SUM(s.paid_amount), 0) AS collections,
+                           COALESCE(SUM(s.balance_amount), 0) AS outstanding
+                    FROM sales s
+                    WHERE s.status = 'COMPLETED'
+                      AND s.sale_date >= CAST(? AS DATE)
+                      AND s.sale_date < CAST(? AS DATE) + INTERVAL '1 day'
+                    GROUP BY date_trunc('%s', s.sale_date)::date
+                )
+                SELECT b.period_start::date AS period_start,
+                       COALESCE(m.invoice_count, 0) AS invoice_count,
+                       COALESCE(m.sales_revenue, 0) AS sales_revenue,
+                       CASE WHEN COALESCE(m.invoice_count, 0) = 0 THEN 0
+                            ELSE ROUND(m.sales_revenue / m.invoice_count, 2) END AS average_invoice_value,
+                       COALESCE(m.collections, 0) AS collections,
+                       COALESCE(m.outstanding, 0) AS outstanding
+                FROM buckets b
+                LEFT JOIN sales_metrics m ON m.period_start = b.period_start::date
+                ORDER BY b.period_start
+                """.formatted(dateTrunc, dateTrunc, step, dateTrunc, dateTrunc);
+
+        return queryForList("getSalesTrend", sql, from, to, from, to);
+    }
+
     // --------------------------------------------------
     // Internal Query & Helper Methods
     // --------------------------------------------------

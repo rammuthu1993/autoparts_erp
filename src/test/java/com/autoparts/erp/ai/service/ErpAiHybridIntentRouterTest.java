@@ -88,6 +88,31 @@ class ErpAiHybridIntentRouterTest {
     }
 
     @Test
+    @DisplayName("Date-sales priority route: 'to day sales' must be a sales summary, not invoice search")
+    void shouldRouteToDaySalesAsSalesSummaryBeforePendingClarification() {
+        ErpAiIntentResult result = router.route(
+                "to day sales", List.of(), conversationId, userContext
+        );
+
+        assertEquals("SALES_SUMMARY", result.intent());
+        assertFalse(result.startDate().isBlank());
+        assertEquals(result.startDate(), result.endDate());
+        verify(llmClassifier, never()).classify(anyString(), any());
+    }
+
+    @Test
+    @DisplayName("Date-sales priority route: 'today sales' must be a sales summary")
+    void shouldRouteTodaySalesAsSalesSummary() {
+        ErpAiIntentResult result = router.route(
+                "today sales", List.of(), conversationId, userContext
+        );
+
+        assertEquals("SALES_SUMMARY", result.intent());
+        assertFalse(result.startDate().isBlank());
+        assertEquals(result.startDate(), result.endDate());
+    }
+
+    @Test
     @DisplayName("Gate 0: 'Show stock of OIL-001 and delete product GAP-000001' must reject entire query as UNSUPPORTED")
     void shouldRejectStockAndDeleteCompoundQuery() {
         ErpAiIntentResult result = router.route(

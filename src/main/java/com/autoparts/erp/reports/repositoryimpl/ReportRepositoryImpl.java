@@ -9,6 +9,8 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.Map;
+import java.util.List;
+import com.autoparts.erp.reports.dto.BusinessTrendResponse.TrendPoint;
 
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -43,6 +45,7 @@ public class ReportRepositoryImpl implements ReportRepository {
         String invoiceSql = """
                 SELECT
                     COUNT(*) AS invoice_count,
+                    COUNT(*) FILTER (WHERE COALESCE(balance_amount, 0) > 0) AS outstanding_invoice_count,
                     COALESCE(SUM(grand_total), 0) AS invoice_total,
                     COALESCE(SUM(paid_amount), 0) AS paid_total,
                     COALESCE(SUM(balance_amount), 0) AS outstanding_total
@@ -57,6 +60,7 @@ public class ReportRepositoryImpl implements ReportRepository {
                 params,
                 (rs, rowNum) -> new InvoiceTotals(
                         rs.getLong("invoice_count"),
+                        rs.getLong("outstanding_invoice_count"),
                         rs.getBigDecimal("invoice_total"),
                         rs.getBigDecimal("paid_total"),
                         rs.getBigDecimal("outstanding_total")
@@ -65,7 +69,7 @@ public class ReportRepositoryImpl implements ReportRepository {
 
         String paymentSql = """
                 SELECT
-                    COALESCE(SUM(sp.amount), 0) AS collection_total,
+                    COALESCE(SUM(sp.amount) FILTER (WHERE sp.payment_method <> 'CREDIT'), 0) AS collection_total,
 
                     COALESCE(SUM(sp.amount) FILTER (
                         WHERE sp.payment_method = 'CASH'
@@ -127,6 +131,7 @@ public class ReportRepositoryImpl implements ReportRepository {
 
         return new SalesSummary(
                 invoices.invoiceCount(),
+                invoices.outstandingInvoiceCount(),
                 invoices.invoiceTotal(),
                 invoices.paidTotal(),
                 invoices.outstandingTotal(),
@@ -288,12 +293,101 @@ public class ReportRepositoryImpl implements ReportRepository {
         );
     }
 
+    @Override
+    public List<TrendPoint> getBusinessTrends(
+            LocalDate fromDate, LocalDate toDate, String bucket, String businessTimeZone) {
+        var params = new MapSqlParameterSource()
+                .addValue("fromDate", fromDate)
+                .addValue("toDate", toDate)
+                .addValue("fromTimestamp", fromDate.atStartOfDay(java.time.ZoneId.of(businessTimeZone)).toOffsetDateTime())
+                .addValue("toTimestamp", toDate.plusDays(1).atStartOfDay(java.time.ZoneId.of(businessTimeZone)).toOffsetDateTime())
+                .addValue("bucket", bucket)
+                .addValue("businessTimeZone", businessTimeZone);
+        String sql = """
+                WITH periods AS (
+                    SELECT generate_series(
+                        date_trunc(:bucket, CAST(:fromDate AS timestamp)),
+                        date_trunc(:bucket, CAST(:toDate AS timestamp)),
+                        CASE :bucket WHEN 'day' THEN interval '1 day'
+                                     WHEN 'week' THEN interval '1 week'
+                                     WHEN 'month' THEN interval '1 month'
+                                     ELSE interval '1 year' END
+                    )::date AS period_start
+                ),
+                sales_data AS (
+                    SELECT date_trunc(:bucket, s.sale_date::timestamp)::date period_start,
+                           COUNT(*) invoice_count, COALESCE(SUM(s.grand_total), 0) sales_revenue
+                    FROM sales s WHERE s.sale_date BETWEEN :fromDate AND :toDate
+                      AND s.status = 'COMPLETED' GROUP BY 1
+                ),
+                collection_data AS (
+                    SELECT date_trunc(:bucket, (sp.payment_date AT TIME ZONE :businessTimeZone))::date period_start,
+                           COALESCE(SUM(sp.amount) FILTER (WHERE sp.payment_method <> 'CREDIT'), 0) collections
+                    FROM sales_payments sp JOIN sales s ON s.id = sp.sale_id
+                    WHERE sp.payment_date >= :fromTimestamp AND sp.payment_date < :toTimestamp
+                      AND s.status = 'COMPLETED' GROUP BY 1
+                ),
+                refund_data AS (
+                    SELECT date_trunc(:bucket, (sr.refund_date AT TIME ZONE :businessTimeZone))::date period_start,
+                           COALESCE(SUM(sr.amount), 0) refunds
+                    FROM sales_refunds sr
+                    JOIN sales_returns sret ON sret.id = sr.sales_return_id
+                    JOIN sales s ON s.id = sret.sale_id
+                    WHERE sr.refund_date >= :fromTimestamp AND sr.refund_date < :toTimestamp
+                      AND sr.payment_method <> 'CREDIT' AND s.status = 'COMPLETED' GROUP BY 1
+                ),
+                purchase_data AS (
+                    SELECT date_trunc(:bucket, p.purchase_date::timestamp)::date period_start,
+                           COUNT(*) purchase_count, COALESCE(SUM(p.grand_total), 0) purchase_value
+                    FROM purchases p WHERE p.purchase_date BETWEEN :fromDate AND :toDate
+                      AND p.status = 'RECEIVED' GROUP BY 1
+                ),
+                supplier_payment_data AS (
+                    SELECT date_trunc(:bucket, (pp.payment_date AT TIME ZONE :businessTimeZone))::date period_start,
+                           COALESCE(SUM(pp.amount), 0) supplier_payments
+                    FROM purchase_payments pp JOIN purchases p ON p.id = pp.purchase_id
+                    WHERE pp.payment_date >= :fromTimestamp AND pp.payment_date < :toTimestamp
+                      AND p.status = 'RECEIVED' GROUP BY 1
+                ),
+                expense_data AS (
+                    SELECT date_trunc(:bucket, e.expense_date::timestamp)::date period_start,
+                           COALESCE(SUM(e.amount), 0) expenses
+                    FROM expenses e WHERE e.expense_date BETWEEN :fromDate AND :toDate
+                      AND e.status = 'ACTIVE' GROUP BY 1
+                )
+                SELECT periods.period_start,
+                       COALESCE(s.invoice_count, 0) invoice_count,
+                       COALESCE(s.sales_revenue, 0) sales_revenue,
+                       COALESCE(c.collections, 0) collections,
+                       COALESCE(r.refunds, 0) refunds,
+                       COALESCE(p.purchase_count, 0) purchase_count,
+                       COALESCE(p.purchase_value, 0) purchase_value,
+                       COALESCE(sp.supplier_payments, 0) supplier_payments,
+                       COALESCE(e.expenses, 0) expenses
+                FROM periods
+                LEFT JOIN sales_data s ON s.period_start = periods.period_start
+                LEFT JOIN collection_data c ON c.period_start = periods.period_start
+                LEFT JOIN refund_data r ON r.period_start = periods.period_start
+                LEFT JOIN purchase_data p ON p.period_start = periods.period_start
+                LEFT JOIN supplier_payment_data sp ON sp.period_start = periods.period_start
+                LEFT JOIN expense_data e ON e.period_start = periods.period_start
+                ORDER BY periods.period_start
+                """;
+        return jdbc.query(sql, params, (rs, rowNum) -> new TrendPoint(
+                rs.getDate("period_start").toLocalDate(),
+                rs.getLong("invoice_count"), rs.getBigDecimal("sales_revenue"),
+                rs.getBigDecimal("collections"), rs.getBigDecimal("refunds"),
+                rs.getLong("purchase_count"), rs.getBigDecimal("purchase_value"),
+                rs.getBigDecimal("supplier_payments"), rs.getBigDecimal("expenses")));
+    }
+
     // -------------------------------------------------
     // INTERNAL RECORDS
     // -------------------------------------------------
 
     private record InvoiceTotals(
             long invoiceCount,
+            long outstandingInvoiceCount,
             BigDecimal invoiceTotal,
             BigDecimal paidTotal,
             BigDecimal outstandingTotal

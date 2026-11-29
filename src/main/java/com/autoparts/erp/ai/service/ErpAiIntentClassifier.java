@@ -171,6 +171,13 @@ public class ErpAiIntentClassifier {
     private static final Pattern SUPPLIER_DETAILS_REQUEST = Pattern.compile(
             "\\b(?:supplier\\s+details?|details?\\s+of\\s+supplier|supplier\\s+info(?:rmation)?|contact\\s+(?:info|details)\\s+for\\s+supplier)\\b",
             Pattern.CASE_INSENSITIVE);
+    
+    private static final Pattern SUPPLIER_COUNT_REQUEST =
+    	    Pattern.compile(
+    	        "\\b(?:how\\s+many|count|total\\s+number\\s+of|" +
+    	        "number\\s+of)\\b.*\\b(?:suppliers?|vendors?)\\b",
+    	        Pattern.CASE_INSENSITIVE
+    	    );
 
     private static final Pattern SUPPLIER_SEARCH_REQUEST = Pattern.compile(
             "\\b(?:suppliers?|vendors?)\\b",
@@ -227,6 +234,12 @@ public class ErpAiIntentClassifier {
             "\\b(?:kpi\\s+summary|business\\s+kpis?|executive\\s+summary|executive\\s+kpis?|key\\s+performance\\s+indicators?)\\b",
             Pattern.CASE_INSENSITIVE);
 
+    private static final Pattern SALES_TREND_REQUEST = Pattern.compile(
+            "\\b(?:sales?|revenue)\\b.*\\b(?:trend|trends|daily|weekly|monthly|yearly|annually|by\\s+day|by\\s+week|by\\s+month|by\\s+year)\\b"
+                    + "|\\b(?:trend|trends)\\b.*\\b(?:sales?|revenue)\\b"
+                    + "|\\b(?:daily|weekly|monthly|yearly|annually)\\b.*\\b(?:sales?|revenue)\\b",
+            Pattern.CASE_INSENSITIVE);
+
     private static final Pattern INVENTORY_ABC_XYZ_REQUEST = Pattern.compile(
             "\\b(?:abc\\s+analysis|abc/xyz|inventory\\s+abc|category\\s+a\\s+products?|top\\s+revenue\\s+products?)\\b",
             Pattern.CASE_INSENSITIVE);
@@ -276,6 +289,8 @@ public class ErpAiIntentClassifier {
         }
 
         String normalized = message.toLowerCase(Locale.ROOT);
+        // Normalize common spacing typo ("to day") so natural date phrases route correctly.
+        String dateNormalized = normalized.replaceAll("\\bto\\s+day\\b", "today");
 
         if (isUnsupportedRequest(normalized)) {
             return new ErpAiIntentResult("UNSUPPORTED", extractSearchText(message));
@@ -297,6 +312,17 @@ public class ErpAiIntentClassifier {
         // -------------------------------------------------------------
         if (COGS_PROFIT_REQUEST.matcher(message).find()) {
             return new ErpAiIntentResult("COGS_PROFIT_EXPLANATION", "");
+        }
+
+        if (SALES_TREND_REQUEST.matcher(message).find()) {
+            Matcher dates = ISO_DATE.matcher(message);
+            String firstDate = dates.find() ? dates.group() : "";
+            String secondDate = dates.find() ? dates.group() : "";
+            String granularity = normalized.matches("(?s).*\\b(?:daily|by day)\\b.*") ? "DAY"
+                    : normalized.matches("(?s).*\\b(?:weekly|by week)\\b.*") ? "WEEK"
+                    : normalized.matches("(?s).*\\b(?:yearly|annually|by year)\\b.*") ? "YEAR"
+                    : "MONTH";
+            return new ErpAiIntentResult("SALES_TREND", granularity, firstDate, secondDate, 100, "");
         }
 
         if (KPI_SUMMARY_REQUEST.matcher(message).find()) {
@@ -539,6 +565,33 @@ public class ErpAiIntentClassifier {
             String firstDate = dates.find() ? dates.group() : "";
             String secondDate = dates.find() ? dates.group() : "";
             return new ErpAiIntentResult("SALES_SUMMARY", "", firstDate, secondDate, 50, "");
+        }
+
+        // Relative-date sales questions must be summaries, not invoice searches.
+        if (SALES_SEARCH_REQUEST.matcher(message).find()
+                && (dateNormalized.matches("(?s).*\\btoday\\b.*")
+                    || dateNormalized.matches("(?s).*\\byesterday\\b.*")
+                    || dateNormalized.matches("(?s).*\\bthis\\s+(?:week|month|year)\\b.*"))) {
+            LocalDate today = LocalDate.now();
+            LocalDate from;
+            LocalDate to;
+            if (dateNormalized.matches("(?s).*\\byesterday\\b.*")) {
+                from = today.minusDays(1);
+                to = from;
+            } else if (dateNormalized.matches("(?s).*\\bthis\\s+week\\b.*")) {
+                from = today.with(java.time.DayOfWeek.MONDAY);
+                to = today;
+            } else if (dateNormalized.matches("(?s).*\\bthis\\s+month\\b.*")) {
+                from = today.withDayOfMonth(1);
+                to = today;
+            } else if (dateNormalized.matches("(?s).*\\bthis\\s+year\\b.*")) {
+                from = today.withDayOfYear(1);
+                to = today;
+            } else {
+                from = today;
+                to = today;
+            }
+            return new ErpAiIntentResult("SALES_SUMMARY", "", from.toString(), to.toString(), 50, "");
         }
 
         if (SALE_STATUS_REQUEST.matcher(message).find() || (invoiceId != null && normalized.contains("status"))) {

@@ -148,6 +148,28 @@ public class ErpAiHybridIntentRouter {
         }
 
         // -------------------------------------------------------------
+        // PRIORITY FAST PATH: DATE-BASED SALES AGGREGATES
+        // Must run BEFORE pending-slot resolution. A stale pending invoice/search
+        // clarification must never turn "today sales" into an invoice lookup.
+        // -------------------------------------------------------------
+        String normalizedForDateSales = currentMessage.toLowerCase(Locale.ROOT)
+                .replaceAll("\\bto\\s+day\\b", "today")
+                .replaceAll("\\bto-day\\b", "today");
+        boolean salesAggregatePhrase = Pattern.compile(
+                "\\b(?:sales?|revenue)\\b.*\\b(?:today|yesterday|this\\s+(?:week|month|year)|last\\s+(?:week|month|year|7\\s+days|30\\s+days|90\\s+days))\\b"
+                        + "|\\b(?:today|yesterday|this\\s+(?:week|month|year)|last\\s+(?:week|month|year|7\\s+days|30\\s+days|90\\s+days))\\b.*\\b(?:sales?|revenue)\\b",
+                Pattern.CASE_INSENSITIVE).matcher(normalizedForDateSales).find();
+        if (salesAggregatePhrase) {
+            ErpAiIntentResult dateSalesIntent = deterministicClassifier.classify(normalizedForDateSales);
+            if ("SALES_SUMMARY".equals(dateSalesIntent.intent())) {
+                log.info("ERP AI priority date-sales route: rawMessage='{}', normalized='{}', intent={}, startDate={}, endDate={}",
+                        currentMessage, normalizedForDateSales, dateSalesIntent.intent(),
+                        dateSalesIntent.startDate(), dateSalesIntent.endDate());
+                return dateSalesIntent;
+            }
+        }
+
+        // -------------------------------------------------------------
         // GATE 1: MULTI-TURN PENDING CLARIFICATION RESOLUTION
         // -------------------------------------------------------------
         if (conversationId != null && userSubject != null) {

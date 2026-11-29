@@ -21,6 +21,8 @@ public record DashboardSummaryResponse(
 
             long invoiceCount,
 
+            long outstandingInvoiceCount,
+
             BigDecimal invoiceTotal,
 
             BigDecimal invoicePaidAmount,
