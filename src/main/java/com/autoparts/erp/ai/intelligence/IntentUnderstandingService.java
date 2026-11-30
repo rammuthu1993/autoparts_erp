@@ -76,27 +76,20 @@ public class IntentUnderstandingService {
     ));
 
     private static final List<Pattern> ERP_TERMS = patterns(List.of(
-            "stock",
-            "inventory",
-            "sales",
-            "purchase",
-            "invoice",
-            "customer",
-            "supplier",
-            "expense",
-            "payment",
-            "return",
-            "cash",
-            "closing",
-            "gst",
-            "tax",
-            "profit",
-            "revenue",
-            "balance",
-            "product",
-            "brand", "category", "ledger", "statement", "analytics", "report", "dashboard",
-            "role", "permission", "settings", "tax setup", "tax configuration", "expense category",
-            "sales return", "purchase return", "cash register", "daily closing", "part number"
+            // Core operational domains (singular and plural forms are supported
+            // by patterns(); keep these terms aligned with the ERP query catalog).
+            "stock", "inventory", "sale", "sales", "purchase", "invoice",
+            "customer", "supplier", "expense", "payment", "return", "cash",
+            "closing", "gst", "tax", "profit", "revenue", "balance", "product",
+            "brand", "category", "categories", "ledger", "statement", "analytics",
+            "report", "dashboard", "role", "permission", "settings", "warehouse",
+            "transfer", "adjustment", "quotation", "order", "delivery", "receipt",
+            "collection", "payable", "receivable", "refund", "credit", "debit",
+            "discount", "price", "pricing", "barcode", "unit", "uom", "audit",
+            "user", "employee", "branch", "company", "financial year", "bank",
+            "cash flow", "tax setup", "tax configuration", "expense category",
+            "sales return", "purchase return", "cash register", "daily closing",
+            "part number", "part no", "minimum stock", "reorder", "stock movement"
     ));
 
     private final ChatClient chatClient;
@@ -123,6 +116,16 @@ public class IntentUnderstandingService {
                     List.of(),
                     "What would you like help with?"
             );
+        }
+
+        // Classify a clearly named business domain from the CURRENT request before
+        // consulting conversation history or the LLM. This prevents an unrelated
+        // question (e.g. supplier count after a product-stock exchange) from being
+        // pulled into the previous topic by conversational context.
+        IntentPlan currentRequestClassification = fallback(currentRequest);
+        if (currentRequestClassification.kind() == IntentKind.KNOWLEDGE
+                || currentRequestClassification.kind() == IntentKind.ERP_DATA) {
+            return currentRequestClassification;
         }
 
         String recentHistory = boundedTail(history, MAX_HISTORY_LENGTH);
@@ -263,11 +266,24 @@ public class IntentUnderstandingService {
 
     private static List<Pattern> patterns(List<String> terms) {
         return terms.stream()
-                .map(term -> Pattern.compile(
-                        "(?iu)(?<![\\p{L}\\p{N}_])"
-                                + Pattern.quote(term)
-                                + "(?![\\p{L}\\p{N}_])"
-                ))
+                .map(term -> {
+                    String[] words = term.split("\\s+");
+                    StringBuilder expression = new StringBuilder();
+                    for (int index = 0; index < words.length; index++) {
+                        if (index > 0) {
+                            expression.append("\\s+");
+                        }
+                        expression.append(Pattern.quote(words[index]));
+                    }
+                    // Accept regular plural forms for the final word while preserving
+                    // token boundaries. Irregular forms (e.g. categories) are listed.
+                    if (words.length > 0) {
+                        int lastStart = expression.lastIndexOf(Pattern.quote(words[words.length - 1]));
+                        expression.insert(lastStart + Pattern.quote(words[words.length - 1]).length(), "(?:s|es)?");
+                    }
+                    return Pattern.compile("(?iu)(?<![\\p{L}\\p{N}_])"
+                            + expression + "(?![\\p{L}\\p{N}_])");
+                })
                 .toList();
     }
 

@@ -10,6 +10,8 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.stereotype.Component;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
@@ -22,6 +24,9 @@ import java.util.regex.Pattern;
 @Component
 public class ChatOrchestrator {
 
+    private static final Logger log = LoggerFactory.getLogger(ChatOrchestrator.class);
+    private static final Pattern PRODUCT_IDENTIFIER =
+            Pattern.compile("(?i)\\b(?=[A-Z0-9_-]*\\d)[A-Z0-9][A-Z0-9_-]{3,}\\b");
     private static final Pattern SOURCE_MARKER =
             Pattern.compile("\\[D(\\d+)]");
 
@@ -62,13 +67,56 @@ public class ChatOrchestrator {
 
         if (intent.kind() == IntentKind.ERP_DATA) {
             BusinessQueryPlan plan = queryPlanner.plan(question, boundedHistory);
+
+            // Defense in depth: an explicit product identifier in the current
+            // stock question always wins over any identifier recovered from history.
+            String explicitIdentifier = extractExplicitProductIdentifier(question);
+            if (explicitIdentifier != null
+                    && isStockQuestion(question)
+                    && plan.operation() == BusinessOperation.STOCK_LOOKUP
+                    && !explicitIdentifier.equalsIgnoreCase(plan.searchTerm())) {
+                log.warn("Overriding stale product context. requestedIdentifier={}, plannedIdentifier={}",
+                        explicitIdentifier, plan.searchTerm());
+                plan = new BusinessQueryPlan(
+                        BusinessOperation.STOCK_LOOKUP,
+                        explicitIdentifier,
+                        null,
+                        null,
+                        "",
+                        BusinessQueryPlan.DEFAULT_LIMIT
+                );
+            }
+
+            if (plan.operation() == BusinessOperation.UNSUPPORTED
+                    && isAmbiguousLedgerQuestion(question)) {
+                return "Which ledger do you mean for this week: sales ledger, purchase ledger, "
+                        + "customer ledger, or supplier ledger?";
+            }
+
             if (plan.operation() == BusinessOperation.UNSUPPORTED) {
                 return "I can’t safely answer that ERP question yet because there is no "
                         + "verified, permission-checked read-only report for it. "
                         + "No business figures were guessed.";
             }
 
+            log.info("Executing ERP business query. operation={}, searchTerm={}",
+                    plan.operation(), plan.searchTerm());
             BusinessToolResult evidence = businessTools.execute(plan, user);
+
+            // Never display a different product's stock, even if a future
+            // regression reintroduces stale context or a repository bug.
+            if (plan.operation() == BusinessOperation.STOCK_LOOKUP
+                    && explicitIdentifier != null
+                    && !evidence.rows().isEmpty()
+                    && !rowMatchesIdentifier(evidence.rows().get(0), explicitIdentifier)) {
+                log.error("Stock lookup identity mismatch. requestedIdentifier={}, returnedProductCode={}, returnedPartNo={}",
+                        explicitIdentifier,
+                        evidence.rows().get(0).get("product_code"),
+                        evidence.rows().get(0).get("part_no"));
+                return "I couldn't find a matching product for " + explicitIdentifier
+                        + ". I did not display stock from another product.";
+            }
+
             return summarize(question, boundedHistory, plan, evidence);
         }
 
@@ -92,6 +140,38 @@ public class ChatOrchestrator {
         return StringUtils.hasText(answer)
                 ? answer.trim()
                 : "I could not generate a response. Please try again.";
+    }
+
+    private static boolean isAmbiguousLedgerQuestion(String question) {
+        if (!StringUtils.hasText(question)) return false;
+        String q = question.toLowerCase(java.util.Locale.ROOT);
+        boolean mentionsLedger = q.matches("(?s).*\\bledgers?\\b.*");
+        boolean identifiesLedgerDomain = q.contains("sales ledger")
+                || q.contains("purchase ledger")
+                || q.contains("customer ledger")
+                || q.contains("supplier ledger")
+                || q.contains("expense ledger");
+        return mentionsLedger && !identifiesLedgerDomain;
+    }
+
+    private static String extractExplicitProductIdentifier(String question) {
+        if (!StringUtils.hasText(question)) {
+            return null;
+        }
+        Matcher matcher = PRODUCT_IDENTIFIER.matcher(question);
+        return matcher.find() ? matcher.group() : null;
+    }
+
+    private static boolean isStockQuestion(String question) {
+        String normalized = question == null ? "" : question.toLowerCase(java.util.Locale.ROOT);
+        return normalized.contains("stock") || normalized.contains("quantity");
+    }
+
+    private static boolean rowMatchesIdentifier(Map<String, Object> row, String identifier) {
+        String productCode = String.valueOf(row.getOrDefault("product_code", ""));
+        String partNo = String.valueOf(row.getOrDefault("part_no", ""));
+        return identifier.equalsIgnoreCase(productCode)
+                || identifier.equalsIgnoreCase(partNo);
     }
 
     private String answerKnowledge(
@@ -201,6 +281,17 @@ public class ChatOrchestrator {
             return "I couldn't find matching records for that request in the ERP database.";
         }
 
+        // Deterministic ERP summaries must not depend on a second provider call.
+        // The database has already computed these aggregates; formatting them in
+        // Java avoids turning valid records into an empty-answer failure when the
+        // answer-generation provider returns blank content.
+        if (plan.operation() == BusinessOperation.STOCK_LOOKUP) {
+            return formatStockLookup(evidence.rows().get(0), question);
+        }
+        if (plan.operation() == BusinessOperation.SALES_SUMMARY) {
+            return formatVerifiedSummary("Sales summary", evidence.rows().get(0));
+        }
+
         final String json;
         try {
             json = mapper.writeValueAsString(evidence.rows());
@@ -233,6 +324,114 @@ public class ChatOrchestrator {
                 ? answer.trim()
                 : "The ERP returned verified records, but I could not format the response. "
                   + "Please try again.";
+    }
+
+    public static String formatVerifiedSummary(String title, Map<String, Object> row) {
+        if (row == null || row.isEmpty()) {
+            return "The ERP query completed, but returned no summary fields.";
+        }
+
+        StringBuilder answer = new StringBuilder("**")
+                .append(title)
+                .append("**\n\n");
+        for (Map.Entry<String, Object> entry : row.entrySet()) {
+            String label = entry.getKey()
+                    .replaceAll("([a-z0-9])([A-Z])", "$1 $2")
+                    .replace('_', ' ')
+                    .trim();
+            if (label.isEmpty()) {
+                continue;
+            }
+            label = Character.toUpperCase(label.charAt(0)) + label.substring(1);
+            answer.append("- ").append(label).append(": ")
+                    .append(formatScalar(entry.getValue())).append('\n');
+        }
+        // Remove the final line break for a clean chat response.
+        answer.setLength(answer.length() - 1);
+        return answer.toString();
+    }
+
+    private static String formatScalar(Object value) {
+        if (value == null) {
+            return "Not available";
+        }
+        if (value instanceof java.math.BigDecimal decimal) {
+            return decimal.stripTrailingZeros().toPlainString();
+        }
+        if (value instanceof Number || value instanceof java.time.temporal.TemporalAccessor
+                || value instanceof Boolean) {
+            return String.valueOf(value);
+        }
+        return String.valueOf(value).trim();
+    }
+
+    private String formatStockLookup(Map<String, Object> row, String question) {
+        String normalizedQuestion = question == null
+                ? ""
+                : question.toLowerCase(java.util.Locale.ROOT);
+
+        String productName = displayValue(row, "name");
+        String productCode = displayValue(row, "product_code");
+        String unit = displayValue(row, "unit");
+
+        if (normalizedQuestion.matches("(?s).*\\b(minimum|min|min\\s+stock|reorder)\\b.*")) {
+            return "Minimum stock for **" + productName + "** (" + productCode + "): "
+                    + displayValue(row, "minimum_stock")
+                    + (unit.isBlank() ? "" : " " + unit) + ".";
+        }
+        if (normalizedQuestion.contains("available")) {
+            return "Available stock for **" + productName + "** (" + productCode + "): "
+                    + displayValue(row, "available_qty")
+                    + (unit.isBlank() ? "" : " " + unit) + ".";
+        }
+        if (normalizedQuestion.contains("selling price")) {
+            return "Selling price for **" + productName + "** (" + productCode + "): ₹"
+                    + displayValue(row, "selling_price") + ".";
+        }
+        if (normalizedQuestion.contains("purchase price")) {
+            return "Purchase price for **" + productName + "** (" + productCode + "): ₹"
+                    + displayValue(row, "purchase_price") + ".";
+        }
+        String partNumber = displayValue(row, "part_no");
+        String currentStock = displayValue(row, "qty");
+        String availableStock = displayValue(row, "available_qty");
+        String minimumStock = displayValue(row, "minimum_stock");
+        String quarantine = displayValue(row, "quarantine_qty");
+        String scrap = displayValue(row, "scrap_qty");
+
+        StringBuilder answer = new StringBuilder();
+        answer.append("**").append(productName).append("**");
+        if (!productCode.isBlank()) {
+            answer.append(" ( ").append(productCode).append(" )");
+        }
+        answer.append("\n\n");
+        answer.append("- Part number: ").append(orNotAvailable(partNumber)).append("\n");
+        answer.append("- Current stock: ").append(currentStock);
+        if (!unit.isBlank()) answer.append(' ').append(unit);
+        answer.append("\n");
+        answer.append("- Available stock: ").append(availableStock);
+        if (!unit.isBlank()) answer.append(' ').append(unit);
+        answer.append("\n");
+        answer.append("- Minimum stock: ").append(minimumStock);
+        if (!unit.isBlank()) answer.append(' ').append(unit);
+        answer.append("\n");
+        answer.append("- Quarantine: ").append(quarantine);
+        if (!unit.isBlank()) answer.append(' ').append(unit);
+        answer.append("\n");
+        answer.append("- Scrap: ").append(scrap);
+        if (!unit.isBlank()) answer.append(' ').append(unit);
+        return answer.toString();
+    }
+
+    private static String displayValue(Map<String, Object> row, String key) {
+        Object value = row.get(key);
+        if (value == null) return "";
+        if (value instanceof java.math.BigDecimal decimal) return decimal.stripTrailingZeros().toPlainString();
+        return String.valueOf(value).trim();
+    }
+
+    private static String orNotAvailable(String value) {
+        return value.isBlank() ? "Not included" : value;
     }
 
     private static String safeMetadata(String value) {

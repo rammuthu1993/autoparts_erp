@@ -48,6 +48,32 @@ public class BusinessQueryPlanner {
             return unsupported();
         }
 
+        // An identifier in the current user message is authoritative. Never let an
+        // older product mentioned in conversation history override an explicit
+        // product code/part number supplied in this request.
+        if (isStockLookupQuestion(safeQuestion) && hasExplicitIdentifier(safeQuestion)) {
+            return fallback(safeQuestion);
+        }
+
+        // Explicit purchase references in the current message take precedence over
+        // any older entity in conversation history.
+        String explicitPurchaseNumber = extractPurchaseNumber(safeQuestion);
+        if (explicitPurchaseNumber != null) {
+            return new BusinessQueryPlan(BusinessOperation.PURCHASE_SEARCH,
+                    explicitPurchaseNumber, null, null, "", BusinessQueryPlan.DEFAULT_LIMIT);
+        }
+
+        // Resolve concise entity follow-ups only from this authenticated conversation.
+        // History supplies the entity identifier, never the business values.
+        BusinessQueryPlan purchaseFollowUp = resolvePurchaseFollowUp(safeQuestion, safeHistory);
+        if (purchaseFollowUp != null) {
+            return purchaseFollowUp;
+        }
+        BusinessQueryPlan followUp = resolveProductFollowUp(safeQuestion, safeHistory);
+        if (followUp != null) {
+            return followUp;
+        }
+
         // Deterministic routing wins for explicit, well-known ERP question patterns.
         // This prevents a model's false UNSUPPORTED classification from blocking
         // registered read-only operations. The LLM remains the fallback classifier.
@@ -119,6 +145,91 @@ public class BusinessQueryPlanner {
 
                 return fallback(safeQuestion);
             }
+    }
+
+    /**
+     * Resolves concise product follow-ups such as "tell minimum stock" against
+     * the most recent product identifier present in this conversation's history.
+     *
+     * <p>The history is loaded only from the authenticated user's conversation.
+     * It supplies entity context, never business values; current values are
+     * re-read from the permission-checked ERP database.</p>
+     */
+    private static String extractPurchaseNumber(String text) {
+        if (text == null || text.isBlank()) return null;
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("(?i)\\bPUR[-_][A-Z0-9][A-Z0-9_-]*\\b")
+                .matcher(text);
+        return matcher.find() ? matcher.group().toUpperCase(Locale.ROOT) : null;
+    }
+
+    private BusinessQueryPlan resolvePurchaseFollowUp(String question, String history) {
+        String q = question.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9 ]", " ")
+                .replaceAll("\\s+", " ").trim();
+        boolean refersToPriorEntity = containsAny(q, "this", "that", "it", "same purchase");
+        boolean asksPurchaseAttribute = containsAny(q, "discount", "tax", "gst", "purchase total",
+                "grand total", "subtotal", "supplier invoice", "purchase date", "purchase details");
+        if (!refersToPriorEntity || !asksPurchaseAttribute || history == null || history.isBlank()) {
+            return null;
+        }
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("(?i)\\bPUR[-_][A-Z0-9][A-Z0-9_-]*\\b")
+                .matcher(history);
+        String latestPurchaseNumber = null;
+        while (matcher.find()) latestPurchaseNumber = matcher.group();
+        if (latestPurchaseNumber == null) return null;
+        return new BusinessQueryPlan(BusinessOperation.PURCHASE_SEARCH,
+                latestPurchaseNumber.toUpperCase(Locale.ROOT), null, null, "",
+                BusinessQueryPlan.DEFAULT_LIMIT);
+    }
+
+    private static boolean isStockLookupQuestion(String question) {
+        String q = question.toLowerCase(Locale.ROOT);
+        return containsAny(q, "current stock", "stock of", "available stock",
+                "stock for", "quantity of", "how much stock", "stock quantity");
+    }
+
+    private static boolean hasExplicitIdentifier(String question) {
+        return java.util.regex.Pattern
+                .compile("(?i)\\b(?=[A-Z0-9_-]*\\d)[A-Z0-9][A-Z0-9_-]{3,}\\b")
+                .matcher(question)
+                .find();
+    }
+
+    private BusinessQueryPlan resolveProductFollowUp(String question, String history) {
+        String q = question.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9 ]", " ")
+                .replaceAll("\\s+", " ").trim();
+
+        boolean stockAttributeFollowUp =
+                containsAny(q, "minimum stock", "min stock", "minimum quantity",
+                        "reorder level", "available stock", "available quantity",
+                        "selling price", "purchase price", "current stock",
+                        "stock quantity", "how much available", "how many available");
+
+        if (!stockAttributeFollowUp || history == null || history.isBlank()) {
+            return null;
+        }
+
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("(?i)\\b(?=[A-Z0-9_-]*\\d)[A-Z0-9][A-Z0-9_-]{3,}\\b")
+                .matcher(history);
+
+        String identifier = null;
+        while (matcher.find()) {
+            identifier = matcher.group();
+        }
+        if (identifier == null || identifier.isBlank()) {
+            return null;
+        }
+
+        return new BusinessQueryPlan(
+                BusinessOperation.STOCK_LOOKUP,
+                identifier,
+                null,
+                null,
+                "",
+                BusinessQueryPlan.DEFAULT_LIMIT
+        );
     }
 
     private BusinessQueryPlan parsePlan(String response) throws Exception {
@@ -217,7 +328,9 @@ public class BusinessQueryPlanner {
 
         // Specific phrases must be evaluated before broad domain keywords.
         if (containsAny(q, "current stock", "stock of", "available stock of", "quantity of", "how much stock", "stock for")) operation = BusinessOperation.STOCK_LOOKUP;
-        else if (containsAny(q, "low stock", "out of stock", "reorder", "below minimum")) operation = BusinessOperation.LOW_STOCK;
+        else if (containsAny(q, "low stock", "low on stock", "running low", "running low on stock",
+                "running out of stock", "out of stock", "reorder", "below minimum",
+                "below min stock", "stock below minimum")) operation = BusinessOperation.LOW_STOCK;
         else if (containsAny(q, "stock value", "inventory valuation", "inventory value")) operation = BusinessOperation.STOCK_VALUATION;
         else if (containsAny(q, "inventory movement", "stock movement", "stock history", "movement history")) operation = BusinessOperation.INVENTORY_MOVEMENTS;
         else if (containsAny(q, "customer ledger", "customer statement", "customer account statement")) operation = BusinessOperation.CUSTOMER_LEDGER;
@@ -237,7 +350,8 @@ public class BusinessQueryPlanner {
         else if (containsAny(q, "sales refund", "refunds")) operation = BusinessOperation.SALES_REFUND_SUMMARY;
         else if (containsAny(q, "sales return", "customer return")) operation = BusinessOperation.SALES_RETURN_SUMMARY;
         else if (containsAny(q, "purchase return", "returned to supplier")) operation = BusinessOperation.PURCHASE_RETURN_SUMMARY;
-        else if (containsAny(q, "purchase number", "purchase invoice", "purchase details")) operation = BusinessOperation.PURCHASE_SEARCH;
+        else if (containsAny(q, "purchase number", "purchase no", "purchase #", "purchase invoice", "purchase details")
+                || extractPurchaseNumber(question) != null) operation = BusinessOperation.PURCHASE_SEARCH;
         else if (containsAny(q, "purchase payment", "supplier payment")) operation = BusinessOperation.PURCHASE_PAYMENT_SUMMARY;
         else if (containsAny(q, "sales payment", "payment method", "collection breakdown")) operation = BusinessOperation.SALES_PAYMENT_BREAKDOWN;
         else if (containsAny(q, "sales", "revenue", "turnover")) operation = BusinessOperation.SALES_SUMMARY;
@@ -284,6 +398,17 @@ public class BusinessQueryPlanner {
             return new LocalDate[]{date, date};
         }
         if (query.contains("today")) return new LocalDate[]{today, today};
+        if (query.contains("last week")) {
+            LocalDate thisMonday = today.with(java.time.temporal.TemporalAdjusters.previousOrSame(
+                    java.time.DayOfWeek.MONDAY));
+            LocalDate lastMonday = thisMonday.minusWeeks(1);
+            return new LocalDate[]{lastMonday, lastMonday.plusDays(6)};
+        }
+        if (query.contains("this week")) {
+            LocalDate monday = today.with(java.time.temporal.TemporalAdjusters.previousOrSame(
+                    java.time.DayOfWeek.MONDAY));
+            return new LocalDate[]{monday, today};
+        }
         if (query.contains("last month")) {
             LocalDate first = today.withDayOfMonth(1).minusMonths(1);
             return new LocalDate[]{first, first.plusMonths(1).minusDays(1)};

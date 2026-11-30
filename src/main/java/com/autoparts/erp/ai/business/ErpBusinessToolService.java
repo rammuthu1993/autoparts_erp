@@ -153,56 +153,56 @@ public class ErpBusinessToolService {
       im.quantity_change,im.quantity_before,im.quantity_after,im.notes
     FROM inventory_movements im JOIN products p ON p.id=im.product_id
     WHERE (:term='%%' OR LOWER(p.name) LIKE :term OR LOWER(p.product_code) LIKE :term)
-      AND (:fromDate IS NULL OR im.created_at::date>=:fromDate) AND (:toDate IS NULL OR im.created_at::date<=:toDate)
+      AND (CAST(:fromDate AS date) IS NULL OR im.created_at::date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR im.created_at::date<=:toDate)
     ORDER BY im.created_at DESC LIMIT :limit
     """;
    case SALES_SUMMARY -> """
     SELECT COUNT(*) AS invoice_count,COALESCE(SUM(grand_total),0) AS sales_total,
       COALESCE(SUM(discount_amount),0) AS discount_total,COALESCE(SUM(total_tax_amount),0) AS tax_total,
       COALESCE(SUM(paid_amount),0) AS paid_total,COALESCE(SUM(balance_amount),0) AS receivable_balance
-    FROM sales WHERE status='COMPLETED' AND (:fromDate IS NULL OR sale_date>=:fromDate) AND (:toDate IS NULL OR sale_date<=:toDate)
+    FROM sales WHERE status='COMPLETED' AND (CAST(:fromDate AS date) IS NULL OR sale_date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR sale_date<=:toDate)
     """;
    case SALES_INVOICE_SEARCH -> """
     SELECT s.invoice_number,s.sale_date,s.customer_name,s.customer_phone,s.subtotal,s.discount_amount,
       s.total_tax_amount,s.grand_total,s.paid_amount,s.balance_amount,s.status,s.payment_status
     FROM sales s WHERE (:term='%%' OR LOWER(s.invoice_number) LIKE :term OR LOWER(COALESCE(s.customer_name,'')) LIKE :term OR s.customer_phone LIKE :term)
-      AND (:fromDate IS NULL OR s.sale_date>=:fromDate) AND (:toDate IS NULL OR s.sale_date<=:toDate)
+      AND (CAST(:fromDate AS date) IS NULL OR s.sale_date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR s.sale_date<=:toDate)
     ORDER BY s.sale_date DESC,s.id DESC LIMIT :limit
     """;
    case SALES_TOP_PRODUCTS -> """
     SELECT sp.product_code,sp.product_name,SUM(sp.quantity) AS quantity_sold,
       SUM(sp.line_total) AS sales_value,COUNT(DISTINCT sp.sale_id) AS invoice_count
     FROM sales_products sp JOIN sales s ON s.id=sp.sale_id
-    WHERE s.status='COMPLETED' AND (:fromDate IS NULL OR s.sale_date>=:fromDate) AND (:toDate IS NULL OR s.sale_date<=:toDate)
+    WHERE s.status='COMPLETED' AND (CAST(:fromDate AS date) IS NULL OR s.sale_date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR s.sale_date<=:toDate)
     GROUP BY sp.product_code,sp.product_name ORDER BY quantity_sold DESC LIMIT :limit
     """;
    case SALES_PAYMENT_BREAKDOWN -> """
     SELECT sp.payment_method,COUNT(*) AS payment_count,SUM(sp.amount) AS collected_amount
     FROM sales_payments sp JOIN sales s ON s.id=sp.sale_id
-    WHERE s.status='COMPLETED' AND (:fromDate IS NULL OR sp.payment_date::date>=:fromDate)
-      AND (:toDate IS NULL OR sp.payment_date::date<=:toDate)
-      AND (:paymentMethod IS NULL OR sp.payment_method=:paymentMethod)
+    WHERE s.status='COMPLETED' AND (CAST(:fromDate AS date) IS NULL OR sp.payment_date::date>=:fromDate)
+      AND (CAST(:toDate AS date) IS NULL OR sp.payment_date::date<=:toDate)
+      AND (CAST(:paymentMethod AS varchar) IS NULL OR sp.payment_method=:paymentMethod)
     GROUP BY sp.payment_method ORDER BY collected_amount DESC
     """;
    case PURCHASE_SUMMARY -> """
     SELECT COUNT(*) AS received_purchase_count,COALESCE(SUM(grand_total),0) AS purchase_total,
       COALESCE(SUM(tax_total),0) AS tax_total,COALESCE(SUM(discount_total),0) AS discount_total
-    FROM purchases WHERE status='RECEIVED' AND (:fromDate IS NULL OR purchase_date>=:fromDate) AND (:toDate IS NULL OR purchase_date<=:toDate)
+    FROM purchases WHERE status='RECEIVED' AND (CAST(:fromDate AS date) IS NULL OR purchase_date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR purchase_date<=:toDate)
     """;
    case PURCHASE_SEARCH -> """
     SELECT pu.purchase_number,pu.supplier_invoice_no,pu.purchase_date,su.supplier_name,
       pu.subtotal,pu.discount_total,pu.tax_total,pu.grand_total,pu.status,pu.received_at
     FROM purchases pu JOIN suppliers su ON su.id=pu.supplier_id
     WHERE (:term='%%' OR LOWER(pu.purchase_number) LIKE :term OR LOWER(pu.supplier_invoice_no) LIKE :term OR LOWER(su.supplier_name) LIKE :term)
-      AND (:fromDate IS NULL OR pu.purchase_date>=:fromDate) AND (:toDate IS NULL OR pu.purchase_date<=:toDate)
+      AND (CAST(:fromDate AS date) IS NULL OR pu.purchase_date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR pu.purchase_date<=:toDate)
     ORDER BY pu.purchase_date DESC,pu.id DESC LIMIT :limit
     """;
    case PURCHASE_PAYMENT_SUMMARY -> """
     SELECT pp.payment_method,COUNT(*) AS payment_count,SUM(pp.amount) AS paid_amount
     FROM purchase_payments pp JOIN purchases pu ON pu.id=pp.purchase_id
-    WHERE pu.status='RECEIVED' AND (:fromDate IS NULL OR pp.payment_date::date>=:fromDate)
-      AND (:toDate IS NULL OR pp.payment_date::date<=:toDate)
-      AND (:paymentMethod IS NULL OR pp.payment_method=:paymentMethod)
+    WHERE pu.status='RECEIVED' AND (CAST(:fromDate AS date) IS NULL OR pp.payment_date::date>=:fromDate)
+      AND (CAST(:toDate AS date) IS NULL OR pp.payment_date::date<=:toDate)
+      AND (CAST(:paymentMethod AS varchar) IS NULL OR pp.payment_method=:paymentMethod)
     GROUP BY pp.payment_method ORDER BY paid_amount DESC
     """;
    case CUSTOMER_LEDGER -> """
@@ -210,7 +210,7 @@ public class ErpBusinessToolService {
       s.grand_total AS debit,s.paid_amount AS credit,s.balance_amount AS balance
     FROM sales s JOIN customers c ON c.id=s.customer_id
     WHERE (:term='%%' OR LOWER(c.customer_code) LIKE :term OR LOWER(c.customer_name) LIKE :term)
-      AND s.status='COMPLETED' AND (:fromDate IS NULL OR s.sale_date>=:fromDate) AND (:toDate IS NULL OR s.sale_date<=:toDate)
+      AND s.status='COMPLETED' AND (CAST(:fromDate AS date) IS NULL OR s.sale_date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR s.sale_date<=:toDate)
     ORDER BY s.sale_date DESC LIMIT :limit
     """;
    case CUSTOMER_COUNT -> "SELECT COUNT(*) AS active_customer_count FROM customers WHERE active=TRUE";
@@ -227,7 +227,7 @@ public class ErpBusinessToolService {
     FROM sales s LEFT JOIN customers c ON c.id=s.customer_id
     WHERE s.status='COMPLETED' AND s.balance_amount>0
       AND (:term='%%' OR LOWER(COALESCE(c.customer_name,s.customer_name,'')) LIKE :term)
-      AND (:fromDate IS NULL OR s.sale_date>=:fromDate) AND (:toDate IS NULL OR s.sale_date<=:toDate)
+      AND (CAST(:fromDate AS date) IS NULL OR s.sale_date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR s.sale_date<=:toDate)
     GROUP BY c.id,c.customer_code,c.customer_name,
       COALESCE(c.customer_name,s.customer_name,'Walk-in customer')
     ORDER BY outstanding_balance DESC LIMIT :limit
@@ -239,7 +239,7 @@ public class ErpBusinessToolService {
     FROM purchases pu JOIN suppliers su ON su.id=pu.supplier_id
     LEFT JOIN (SELECT purchase_id,SUM(amount) paid_amount FROM purchase_payments GROUP BY purchase_id) pay ON pay.purchase_id=pu.id
     WHERE (:term='%%' OR LOWER(su.supplier_code) LIKE :term OR LOWER(su.supplier_name) LIKE :term)
-      AND pu.status='RECEIVED' AND (:fromDate IS NULL OR pu.purchase_date>=:fromDate) AND (:toDate IS NULL OR pu.purchase_date<=:toDate)
+      AND pu.status='RECEIVED' AND (CAST(:fromDate AS date) IS NULL OR pu.purchase_date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR pu.purchase_date<=:toDate)
     ORDER BY pu.purchase_date DESC LIMIT :limit
     """;
    case SUPPLIER_COUNT -> "SELECT COUNT(*) AS active_supplier_count FROM suppliers WHERE active=TRUE";
@@ -251,8 +251,8 @@ public class ErpBusinessToolService {
    case SALES_LEDGER -> """
     SELECT sale_date AS transaction_date,invoice_number AS reference,'SALES' AS transaction_type,
       grand_total AS debit,paid_amount AS credit,balance_amount AS balance
-    FROM sales WHERE status='COMPLETED' AND (:fromDate IS NULL OR sale_date>=:fromDate)
-      AND (:toDate IS NULL OR sale_date<=:toDate) AND (:term='%%' OR LOWER(invoice_number) LIKE :term)
+    FROM sales WHERE status='COMPLETED' AND (CAST(:fromDate AS date) IS NULL OR sale_date>=:fromDate)
+      AND (CAST(:toDate AS date) IS NULL OR sale_date<=:toDate) AND (:term='%%' OR LOWER(invoice_number) LIKE :term)
     ORDER BY sale_date DESC LIMIT :limit
     """;
    case PURCHASE_LEDGER -> """
@@ -260,34 +260,34 @@ public class ErpBusinessToolService {
       pu.grand_total AS debit,COALESCE(pay.paid_amount,0) AS credit,
       GREATEST(pu.grand_total-COALESCE(pay.paid_amount,0),0) AS balance
     FROM purchases pu LEFT JOIN (SELECT purchase_id,SUM(amount) paid_amount FROM purchase_payments GROUP BY purchase_id) pay ON pay.purchase_id=pu.id
-    WHERE pu.status='RECEIVED' AND (:fromDate IS NULL OR pu.purchase_date>=:fromDate)
-      AND (:toDate IS NULL OR pu.purchase_date<=:toDate) AND (:term='%%' OR LOWER(pu.purchase_number) LIKE :term)
+    WHERE pu.status='RECEIVED' AND (CAST(:fromDate AS date) IS NULL OR pu.purchase_date>=:fromDate)
+      AND (CAST(:toDate AS date) IS NULL OR pu.purchase_date<=:toDate) AND (:term='%%' OR LOWER(pu.purchase_number) LIKE :term)
     ORDER BY pu.purchase_date DESC LIMIT :limit
     """;
    case EXPENSE_CATEGORY_LIST -> "SELECT name,description,active FROM expense_categories WHERE active=TRUE AND (:term='%%' OR LOWER(name) LIKE :term) ORDER BY name LIMIT :limit";
    case EXPENSE_SUMMARY -> """
     SELECT COUNT(*) AS expense_count,COALESCE(SUM(amount),0) AS expense_total
-    FROM expenses WHERE status='ACTIVE' AND (:fromDate IS NULL OR expense_date>=:fromDate) AND (:toDate IS NULL OR expense_date<=:toDate)
+    FROM expenses WHERE status='ACTIVE' AND (CAST(:fromDate AS date) IS NULL OR expense_date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR expense_date<=:toDate)
     """;
    case SALES_RETURN_SUMMARY -> """
     SELECT COUNT(*) AS return_count,COALESCE(SUM(total_return_amount),0) AS returned_amount
-    FROM sales_returns WHERE (:fromDate IS NULL OR return_date::date>=:fromDate) AND (:toDate IS NULL OR return_date::date<=:toDate)
+    FROM sales_returns WHERE (CAST(:fromDate AS date) IS NULL OR return_date::date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR return_date::date<=:toDate)
     """;
    case SALES_REFUND_SUMMARY -> """
     SELECT COUNT(*) AS refund_count,COALESCE(SUM(amount),0) AS refunded_amount
-    FROM sales_refunds WHERE (:fromDate IS NULL OR refund_date::date>=:fromDate) AND (:toDate IS NULL OR refund_date::date<=:toDate)
+    FROM sales_refunds WHERE (CAST(:fromDate AS date) IS NULL OR refund_date::date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR refund_date::date<=:toDate)
     """;
    case SALES_CANCELLATION_SUMMARY -> """
     SELECT invoice_number,cancellation_reason,cancelled_at,original_grand_total,
       cancelled_invoice_amount,refund_amount,refund_method,refund_status,receivable_adjustment_amount
     FROM sales_invoice_cancellations
     WHERE (:term='%%' OR LOWER(invoice_number) LIKE :term OR LOWER(cancellation_reason) LIKE :term)
-      AND (:fromDate IS NULL OR cancelled_at::date>=:fromDate) AND (:toDate IS NULL OR cancelled_at::date<=:toDate)
+      AND (CAST(:fromDate AS date) IS NULL OR cancelled_at::date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR cancelled_at::date<=:toDate)
     ORDER BY cancelled_at DESC LIMIT :limit
     """;
    case PURCHASE_RETURN_SUMMARY -> """
     SELECT COUNT(*) AS return_count,COALESCE(SUM(total_return_amount),0) AS purchase_return_amount
-    FROM purchase_returns WHERE (:fromDate IS NULL OR return_date::date>=:fromDate) AND (:toDate IS NULL OR return_date::date<=:toDate)
+    FROM purchase_returns WHERE (CAST(:fromDate AS date) IS NULL OR return_date::date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR return_date::date<=:toDate)
     """;
    case SUPPLIER_CREDIT_SUMMARY -> """
     WITH applied AS (SELECT supplier_credit_id,SUM(amount) AS applied_amount FROM supplier_credit_applications GROUP BY supplier_credit_id),
@@ -296,26 +296,26 @@ public class ErpBusinessToolService {
       COALESCE(SUM(a.applied_amount),0) AS applied_total,COALESCE(SUM(r.refunded_amount),0) AS refunded_total
     FROM supplier_credits sc LEFT JOIN applied a ON a.supplier_credit_id=sc.id
     LEFT JOIN refunded r ON r.supplier_credit_id=sc.id
-    WHERE (:fromDate IS NULL OR sc.credit_date::date>=:fromDate) AND (:toDate IS NULL OR sc.credit_date::date<=:toDate)
+    WHERE (CAST(:fromDate AS date) IS NULL OR sc.credit_date::date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR sc.credit_date::date<=:toDate)
     """;
    case CASH_SESSION_STATUS -> """
     SELECT cr.name AS register_name,crs.status,crs.opened_at,crs.opening_balance,crs.closed_at,
       crs.expected_closing_balance,crs.actual_closing_balance,crs.difference
     FROM cash_register_sessions crs JOIN cash_registers cr ON cr.id=crs.cash_register_id
-    WHERE (:fromDate IS NULL OR crs.opened_at::date>=:fromDate)
-      AND (:toDate IS NULL OR crs.opened_at::date<=:toDate)
+    WHERE (CAST(:fromDate AS date) IS NULL OR crs.opened_at::date>=:fromDate)
+      AND (CAST(:toDate AS date) IS NULL OR crs.opened_at::date<=:toDate)
     ORDER BY crs.opened_at DESC LIMIT :limit
     """;
    case CASH_SESSION_SUMMARY -> """
     SELECT COUNT(*) AS session_count,COUNT(*) FILTER(WHERE status='OPEN') AS open_sessions,
       COUNT(*) FILTER(WHERE status='CLOSED') AS closed_sessions,
       COALESCE(SUM(difference) FILTER(WHERE status='CLOSED'),0) AS net_cash_difference
-    FROM cash_register_sessions WHERE (:fromDate IS NULL OR opened_at::date>=:fromDate) AND (:toDate IS NULL OR opened_at::date<=:toDate)
+    FROM cash_register_sessions WHERE (CAST(:fromDate AS date) IS NULL OR opened_at::date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR opened_at::date<=:toDate)
     """;
    case DAILY_CLOSING_SUMMARY -> """
     SELECT business_date,sales_count,sales_total,sales_paid_total,sales_balance_total,purchase_count,purchase_total,
       expense_count,expense_total,cash_expected_total,cash_actual_total,cash_difference_total,closed_at
-    FROM daily_closings WHERE (:fromDate IS NULL OR business_date>=:fromDate) AND (:toDate IS NULL OR business_date<=:toDate)
+    FROM daily_closings WHERE (CAST(:fromDate AS date) IS NULL OR business_date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR business_date<=:toDate)
     ORDER BY business_date DESC LIMIT :limit
     """;
    case TAX_RATE_LIST -> """
@@ -344,7 +344,7 @@ public class ErpBusinessToolService {
    case AUDIT_SEARCH -> """
     SELECT created_at,username,action,entity_type,entity_id,description FROM audit_logs
     WHERE (:term='%%' OR LOWER(username) LIKE :term OR LOWER(entity_type) LIKE :term OR LOWER(entity_id) LIKE :term OR LOWER(description) LIKE :term)
-      AND (:fromDate IS NULL OR created_at::date>=:fromDate) AND (:toDate IS NULL OR created_at::date<=:toDate)
+      AND (CAST(:fromDate AS date) IS NULL OR created_at::date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR created_at::date<=:toDate)
     ORDER BY created_at DESC LIMIT :limit
     """;
    case UNSUPPORTED -> throw new IllegalArgumentException("Unsupported ERP query");

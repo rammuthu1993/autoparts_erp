@@ -98,6 +98,19 @@ BEGIN
         RAISE EXCEPTION 'AI reader role is missing required users(id, username) column privileges';
     END IF;
 
+    -- PRODUCT_SEARCH joins these masters and reads only their display columns.
+    IF NOT has_column_privilege(current_role_name, 'public.product_brands', 'id', 'SELECT')
+       OR NOT has_column_privilege(current_role_name, 'public.product_brands', 'name', 'SELECT')
+       OR NOT has_column_privilege(current_role_name, 'public.product_categories', 'id', 'SELECT')
+       OR NOT has_column_privilege(current_role_name, 'public.product_categories', 'name', 'SELECT') THEN
+        RAISE EXCEPTION 'AI reader role is missing required product brand/category column privileges';
+    END IF;
+
+    IF has_table_privilege(current_role_name, 'public.product_brands', 'SELECT')
+       OR has_table_privilege(current_role_name, 'public.product_categories', 'SELECT') THEN
+        RAISE EXCEPTION 'AI reader role must use column-level, not table-level, SELECT for product brands/categories';
+    END IF;
+
     RAISE NOTICE 'PASS: AI reader role is non-privileged, non-inheriting, read-only, and users access is column-restricted.';
 END
 $$;

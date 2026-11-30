@@ -85,6 +85,14 @@ GRANT SELECT ON TABLE
     public.knowledge_chunks
 TO autoparts_ai_reader;
 
+-- Product search and brand/category catalogue tools need only the identifiers
+-- used for joins and the display fields. Do not grant table-wide SELECT:
+-- these masters may gain additional columns in future migrations.
+GRANT SELECT (id, name, description, active)
+    ON TABLE public.product_categories TO autoparts_ai_reader;
+GRANT SELECT (id, name, description, active)
+    ON TABLE public.product_brands TO autoparts_ai_reader;
+
 -- FinancialLookupTool only needs the user identifier and username. Never grant
 -- table-level SELECT on users (which would expose password hashes and tokens).
 REVOKE ALL PRIVILEGES ON TABLE public.users FROM autoparts_ai_reader;
