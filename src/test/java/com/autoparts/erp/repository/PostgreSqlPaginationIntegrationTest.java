@@ -1,6 +1,7 @@
 package com.autoparts.erp.repository;
 
-import com.autoparts.erp.ai.repositoryimpl.AiRepositoryImpl;
+import com.autoparts.erp.ai.persistence.JdbcConversationRepository;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import com.autoparts.erp.audit.repositoryimpl.AuditLogRepositoryImpl;
 import com.autoparts.erp.auth.repositoryimpl.UserManagementRepositoryImpl;
 import com.autoparts.erp.cashregister.enums.CashMovementSourceType;
@@ -57,7 +58,7 @@ class PostgreSqlPaginationIntegrationTest extends BaseRepositoryIntegrationTest 
     private ExpenseRepositoryImpl expenseRepository;
     private AuditLogRepositoryImpl auditLogRepository;
     private CashRegisterRepositoryImpl cashRegisterRepository;
-    private AiRepositoryImpl aiRepository;
+    private JdbcConversationRepository aiRepository;
     private TaxRateRepositoryImpl taxRateRepository;
     private CustomerRepositoryImpl customerRepository;
     private SupplierRepositoryImpl supplierRepository;
@@ -76,7 +77,7 @@ class PostgreSqlPaginationIntegrationTest extends BaseRepositoryIntegrationTest 
         expenseRepository = new ExpenseRepositoryImpl(getJdbcTemplate());
         auditLogRepository = new AuditLogRepositoryImpl(getJdbcTemplate());
         cashRegisterRepository = new CashRegisterRepositoryImpl(getJdbcTemplate());
-        aiRepository = new AiRepositoryImpl(getJdbcTemplate());
+        aiRepository = new JdbcConversationRepository(new NamedParameterJdbcTemplate(getJdbcTemplate()));
         taxRateRepository = new TaxRateRepositoryImpl(getJdbcTemplate());
         customerRepository = new CustomerRepositoryImpl(getJdbcTemplate());
         supplierRepository = new SupplierRepositoryImpl(getJdbcTemplate());
@@ -302,11 +303,11 @@ class PostgreSqlPaginationIntegrationTest extends BaseRepositoryIntegrationTest 
             aiRepository.createConversation(convoId1, userSub, "Conversation 1");
             aiRepository.createConversation(convoId2, userSub, "Conversation 2");
 
-            var paged = aiRepository.getConversationsPaged(userSub, 0, 1, "updatedAt", "desc");
+            var paged = aiRepository.conversations(userSub, 0, 1, "updatedAt", "desc");
             assertNotNull(paged);
             assertEquals(1, paged.size());
 
-            var pagedNext = aiRepository.getConversationsPaged(userSub, 1, 1, "updatedAt", "desc");
+            var pagedNext = aiRepository.conversations(userSub, 1, 1, "updatedAt", "desc");
             assertNotNull(pagedNext);
             assertEquals(1, pagedNext.size());
             assertNotEquals(paged.get(0).id(), pagedNext.get(0).id());

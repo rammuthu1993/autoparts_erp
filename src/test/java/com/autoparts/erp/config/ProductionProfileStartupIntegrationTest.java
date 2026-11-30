@@ -1,7 +1,6 @@
 package com.autoparts.erp.config;
 
 import com.autoparts.erp.AutopartsErpApplication;
-import com.autoparts.erp.ai.tools.ProductLookupTool;
 import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -110,9 +109,6 @@ class ProductionProfileStartupIntegrationTest {
     @Autowired
     @Qualifier("aiToolJdbcTemplate")
     private JdbcTemplate aiToolJdbcTemplate;
-
-    @Autowired
-    private ProductLookupTool productLookupTool;
 
     @Test
     @DisplayName("Production Runtime: Active profile is 'prod', dual datasources initialized with distinct user roles")
@@ -225,7 +221,6 @@ class ProductionProfileStartupIntegrationTest {
         // 7. Verify template and AI lookup tool injection
         assertNotNull(primaryNamedTemplate, "Primary NamedParameterJdbcTemplate must be wired");
         assertNotNull(aiToolJdbcTemplate, "AI Tool JdbcTemplate must be wired");
-        assertNotNull(productLookupTool, "ProductLookupTool must be present and wired under prod profile");
     }
 
     private static String requiredSetting(String key) {

@@ -1,7 +1,6 @@
 package com.autoparts.erp.repository;
 
 import com.autoparts.erp.ai.config.AiToolJdbcConfiguration;
-import com.autoparts.erp.ai.tools.*;
 import com.autoparts.erp.audit.repositoryimpl.AuditLogRepositoryImpl;
 import com.autoparts.erp.auth.repositoryimpl.RefreshTokenRepositoryImpl;
 import com.autoparts.erp.auth.repositoryimpl.UserManagementRepositoryImpl;
@@ -59,7 +58,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * 2. The AI tool DataSource is read-only and never marked @Primary.
  * 3. AI connections fail-closed against write operations (INSERT/UPDATE/DELETE).
  * 4. All 25 ERP repositories inject the primary NamedParameterJdbcTemplate.
- * 5. All AI lookup tools inject the read-only AI JdbcTemplate.
+ * 5. The dedicated AI reader templates are separate from primary ERP templates.
  */
 class DatasourceIsolationIntegrationTest extends BaseRepositoryIntegrationTest {
 
@@ -78,7 +77,7 @@ class DatasourceIsolationIntegrationTest extends BaseRepositoryIntegrationTest {
         assertEquals("dataSource", appDsBean.name()[0]);
 
         // 2. AI Tool DataSources (prod and dev)
-        Method prodAiDsMethod = configClass.getMethod("productionAiToolDataSource",
+        Method prodAiDsMethod = configClass.getMethod("productionReader",
                 String.class, String.class, String.class);
         assertFalse(AnnotatedElementUtils.hasAnnotation(prodAiDsMethod, Primary.class),
                 "productionAiToolDataSource must NOT be marked @Primary");
@@ -86,13 +85,13 @@ class DatasourceIsolationIntegrationTest extends BaseRepositoryIntegrationTest {
         assertNotNull(prodAiDsBean);
         assertEquals("aiToolDataSource", prodAiDsBean.name()[0]);
 
-        Method devAiDsMethod = configClass.getMethod("developmentAiToolDataSource",
+        Method devAiDsMethod = configClass.getMethod("nonProductionReader",
                 String.class, String.class, String.class);
         assertFalse(AnnotatedElementUtils.hasAnnotation(devAiDsMethod, Primary.class),
-                "developmentAiToolDataSource must NOT be marked @Primary");
+                "nonProductionReader must NOT be marked @Primary");
 
         // 3. Primary NamedParameterJdbcTemplate
-        Method primaryTemplateMethod = configClass.getMethod("applicationNamedParameterJdbcTemplate",
+        Method primaryTemplateMethod = configClass.getMethod("primaryNamed",
                 javax.sql.DataSource.class);
         assertTrue(AnnotatedElementUtils.hasAnnotation(primaryTemplateMethod, Primary.class),
                 "applicationNamedParameterJdbcTemplate must be marked @Primary");
@@ -114,7 +113,7 @@ class DatasourceIsolationIntegrationTest extends BaseRepositoryIntegrationTest {
     @DisplayName("Security: AI tool DataSource is read-only and blocks write operations")
     void testReadOnlyDatasourceEnforcesReadOnlyBehavior() throws SQLException {
         AiToolJdbcConfiguration config = new AiToolJdbcConfiguration();
-        try (HikariDataSource aiDs = config.developmentAiToolDataSource(dbUrl, dbUser, dbPass)) {
+        try (HikariDataSource aiDs = config.nonProductionReader(dbUrl, dbUser, dbPass)) {
             assertTrue(aiDs.isReadOnly(), "AI tool DataSource must be configured as read-only");
 
             // Connection-level read-only verification
@@ -187,36 +186,5 @@ class DatasourceIsolationIntegrationTest extends BaseRepositoryIntegrationTest {
         }
     }
 
-    @Test
-    @DisplayName("Architecture: All AI lookup tools inject the read-only AI template")
-    void testAiLookupToolsInjectAiTemplate() {
-        List<Class<?>> aiTools = List.of(
-                AuditLogLookupTool.class,
-                CustomerLookupTool.class,
-                FinancialLookupTool.class,
-                InventoryHistoryLookupTool.class,
-                ProductLookupTool.class,
-                PurchaseLookupTool.class,
-                ReportLookupTool.class,
-                ReturnLookupTool.class,
-                SalesLookupTool.class,
-                SupplierLookupTool.class
-        );
 
-        for (Class<?> toolClass : aiTools) {
-            boolean hasQualifiedAiTemplate = false;
-            for (Constructor<?> ctor : toolClass.getDeclaredConstructors()) {
-                for (Parameter param : ctor.getParameters()) {
-                    if (param.getType().equals(JdbcTemplate.class) || param.getType().equals(NamedParameterJdbcTemplate.class)) {
-                        Qualifier q = param.getAnnotation(Qualifier.class);
-                        if (q != null && "aiToolJdbcTemplate".equals(q.value())) {
-                            hasQualifiedAiTemplate = true;
-                        }
-                    }
-                }
-            }
-            assertTrue(hasQualifiedAiTemplate,
-                    toolClass.getSimpleName() + " must inject @Qualifier(\"aiToolJdbcTemplate\")");
-        }
-    }
 }

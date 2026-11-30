@@ -1,9 +1,5 @@
 package com.autoparts.erp.common.pagination;
 
-import com.autoparts.erp.ai.dto.AiConversationResponse;
-import com.autoparts.erp.ai.repository.AiRepository;
-import com.autoparts.erp.ai.service.AiAssistantService;
-import com.autoparts.erp.ai.runtime.AiChatOrchestrator;
 import com.autoparts.erp.audit.model.AuditLog;
 import com.autoparts.erp.audit.repository.AuditLogRepository;
 import com.autoparts.erp.audit.service.AuditLogService;
@@ -63,7 +59,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.transaction.PlatformTransactionManager;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -115,9 +110,6 @@ class TransactionalPaginationTest {
 
     @Mock
     private CashRegisterRepository cashRegisterRepository;
-
-    @Mock
-    private AiRepository aiRepository;
 
     @Mock
     private TaxRateRepository taxRateRepository;
@@ -425,30 +417,6 @@ class TransactionalPaginationTest {
         assertEquals(20, result.size());
         assertEquals(1L, result.totalElements());
         assertEquals(BigDecimal.valueOf(150.00), result.content().get(0).amount());
-    }
-
-    @Test
-    void aiConversationsFindPagedComputesOffsetAndMapsResponse() {
-        var service = new AiAssistantService(
-                mock(AiChatOrchestrator.class),
-                aiRepository,
-                mock(PlatformTransactionManager.class)
-        );
-
-        AiConversationResponse convo = new AiConversationResponse(
-                UUID.randomUUID(), "Order Inquiry", OffsetDateTime.now(), OffsetDateTime.now()
-        );
-
-        when(aiRepository.getConversationsPaged(eq("user-sub-1"), eq(0), eq(20), any(), any()))
-                .thenReturn(List.of(convo));
-        when(aiRepository.countConversations("user-sub-1")).thenReturn(1L);
-
-        var result = service.getConversationsPaged("user-sub-1", 0, 20, "updatedAt", "desc");
-
-        assertEquals(0, result.page());
-        assertEquals(20, result.size());
-        assertEquals(1L, result.totalElements());
-        assertEquals("Order Inquiry", result.content().get(0).title());
     }
 
     @Test

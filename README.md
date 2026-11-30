@@ -1,36 +1,60 @@
-# AI Assistant trusted execution-context test fix
+# AI exception hierarchy hardening patch
 
-## Included files
+## Included
 
-- `src/main/java/com/autoparts/erp/ai/service/AiAssistantService.java`
-- `src/test/java/com/autoparts/erp/ai/service/AiAssistantServiceTest.java`
+- `AiException.java` (new base exception)
+- `AiConversationNotFoundException.java`
+- `AiExecutionInProgressException.java`
+- `AiProviderResponseException.java`
+- `AiProviderTimeoutException.java`
+- `AiRateLimitExceededException.java`
 
-## Apply
+## Design
 
-From the project root, back up the two existing files, then copy these files
-over the corresponding paths in your working tree.
+All expected AI application failures now extend `AiException`, which exposes a stable machine-readable `errorCode`. The exception hierarchy is independent of Spring MVC/HTTP status types.
 
-The production change only clarifies the authenticated `userSubject` mismatch
-exception message. The mandatory trusted execution-context check remains in
-place.
+Existing call sites remain source-compatible:
+- `new AiConversationNotFoundException()`
+- `new AiExecutionInProgressException(message)`
+- `new AiProviderResponseException(message)`
+- `new AiProviderResponseException(message, cause)`
+- `new AiProviderTimeoutException(message, cause)`
+- `new AiRateLimitExceededException(message, retryAfterSeconds)`
 
-The test changes update the legacy tests to supply a trusted execution context
-and mock the four-argument `ErpAiAgentService.chat(...)` overload.
+`AiExecutionInProgressException(String)` is retained but deprecated. Prefer its no-argument constructor to keep client-facing messages consistent.
 
-## Verify on Windows PowerShell
+## Required API integration
 
-Run the focused test first:
+Because `AiConversationNotFoundException` no longer extends `ResponseStatusException`, map it centrally in the project's existing `@RestControllerAdvice`. Do not create a second advice class if one already exists.
 
-```powershell
-.\mvnw.cmd "-Dtest=AiAssistantServiceTest" test
-```
+Example mapping policy:
 
-Then run the full suite:
+| Exception | HTTP status | Suggested error code |
+|---|---:|---|
+| `AiConversationNotFoundException` | 404 | `AI_CONVERSATION_NOT_FOUND` |
+| `AiExecutionInProgressException` | 409 | `AI_EXECUTION_IN_PROGRESS` |
+| `AiRateLimitExceededException` | 429 | `AI_RATE_LIMIT_EXCEEDED` |
+| `AiProviderTimeoutException` | 504 | `AI_PROVIDER_TIMEOUT` |
+| `AiProviderResponseException` | 502 | `AI_PROVIDER_RESPONSE_ERROR` |
+
+Use a stable error response body, for example:
+`timestamp`, `status`, `code`, `message`, `path`, and `correlationId`.
+
+For rate limits, also set the HTTP `Retry-After` header from `retryAfterSeconds()`.
+
+Never return stack traces, provider response bodies, SQL, secrets, or internal exception causes to clients. Log causes internally with a correlation ID.
+
+## Important integration notes
+
+1. Search for `catch (ResponseStatusException ...)` and handlers that depend on the old inheritance of `AiConversationNotFoundException`. Update them to catch `AiException` or the specific exception.
+2. Check that no code relies on custom messages passed to `AiExecutionInProgressException(String)`. That constructor remains for compatibility but is deprecated.
+3. Keep exception messages safe for logs and clients. Provider exceptions should use sanitized messages; attach the original cause for internal diagnostics.
+4. `AiRateLimitExceededException` now rejects zero and negative retry intervals instead of silently changing them to one second.
+
+## Verification
+
+This patch is based on the five uploaded exception classes. It has not been compiled against the complete ERP project. Run:
 
 ```powershell
 .\mvnw.cmd clean test
 ```
-
-Do not treat this patch as verified until the commands complete successfully
-in your local project. The patch does not include changes to migrations,
-application configuration, repositories, or controllers.

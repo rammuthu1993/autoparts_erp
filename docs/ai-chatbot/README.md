@@ -67,3 +67,8 @@ Use the JDK version configured by the project (`java.version=25`) and the Maven 
 ```
 
 The project ZIP is source-only; generated `target` and historical Surefire artifacts are intentionally excluded.
+
+
+## Plan 3 — approved-document knowledge assistant
+
+See [Plan 3 implementation](PLAN-3-POSTGRES-RAG.md) and [delivery report](PLAN-3-DELIVERY-REPORT.md) for document ingestion, human approval, PostgreSQL full-text retrieval, role filtering, and citations.
