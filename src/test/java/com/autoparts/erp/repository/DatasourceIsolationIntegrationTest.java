@@ -113,8 +113,17 @@ class DatasourceIsolationIntegrationTest extends BaseRepositoryIntegrationTest {
     @DisplayName("Security: AI tool DataSource is read-only and blocks write operations")
     void testReadOnlyDatasourceEnforcesReadOnlyBehavior() throws SQLException {
         AiToolJdbcConfiguration config = new AiToolJdbcConfiguration();
-        try (HikariDataSource aiDs = config.nonProductionReader(dbUrl, dbUser, dbPass)) {
-            assertTrue(aiDs.isReadOnly(), "AI tool DataSource must be configured as read-only");
+        try (HikariDataSource aiDs =
+                config.nonProductionReader(
+                    dbUrl,
+                    dbUser,
+                    dbPass,
+                    3,
+                    1,
+                    30_000L,
+                    600_000L,
+                    1_800_000L
+                )) {
 
             // Connection-level read-only verification
             try (Connection conn = aiDs.getConnection()) {

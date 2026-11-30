@@ -1,60 +1,41 @@
-# AI exception hierarchy hardening patch
+# Autoparts ERP AI test suite
 
-## Included
+This archive contains focused unit tests for the current AI implementation under:
 
-- `AiException.java` (new base exception)
-- `AiConversationNotFoundException.java`
-- `AiExecutionInProgressException.java`
-- `AiProviderResponseException.java`
-- `AiProviderTimeoutException.java`
-- `AiRateLimitExceededException.java`
+`src/test/java/com/autoparts/erp/ai`
 
-## Design
+All test classes use the single `com.autoparts.erp.ai` package as requested. They test the current source packages (`application`, `business`, `conversation`, `dto`, `exception`, `intelligence`, `rag`, `security`, and `persistence`) through imports.
 
-All expected AI application failures now extend `AiException`, which exposes a stable machine-readable `errorCode`. The exception hierarchy is independent of Spring MVC/HTTP status types.
+## Installation
 
-Existing call sites remain source-compatible:
-- `new AiConversationNotFoundException()`
-- `new AiExecutionInProgressException(message)`
-- `new AiProviderResponseException(message)`
-- `new AiProviderResponseException(message, cause)`
-- `new AiProviderTimeoutException(message, cause)`
-- `new AiRateLimitExceededException(message, retryAfterSeconds)`
+1. Remove the stale `src/test/java/com/autoparts/erp/ai` directory from your working tree.
+2. Extract this archive at the project root.
+3. Run `./mvnw test` on your development machine.
 
-`AiExecutionInProgressException(String)` is retained but deprecated. Prefer its no-argument constructor to keep client-facing messages consistent.
+Do not merge this archive over the old test tree without first removing obsolete tests. The uploaded project ZIP contains tests referencing deleted legacy AI classes and duplicate test concepts; those tests belong to the previous architecture and will not compile against the current source tree.
 
-## Required API integration
+## Scope
 
-Because `AiConversationNotFoundException` no longer extends `ResponseStatusException`, map it centrally in the project's existing `@RestControllerAdvice`. Do not create a second advice class if one already exists.
+The suite covers:
+- Authenticated user context construction and immutability
+- Intent plan normalization
+- ERP query plan validation and bounds
+- Business tool result immutability
+- Conversation history budget
+- Rate limiting and per-conversation execution guard
+- Knowledge chunking, domain invariants, retrieval role allowlist, and text ingestion
+- Chat application orchestration and ownership checks
+- JDBC conversation persistence SQL shape and bound parameters
+- DTO and exception invariants
 
-Example mapping policy:
+## Integration tests still required
 
-| Exception | HTTP status | Suggested error code |
-|---|---:|---|
-| `AiConversationNotFoundException` | 404 | `AI_CONVERSATION_NOT_FOUND` |
-| `AiExecutionInProgressException` | 409 | `AI_EXECUTION_IN_PROGRESS` |
-| `AiRateLimitExceededException` | 429 | `AI_RATE_LIMIT_EXCEEDED` |
-| `AiProviderTimeoutException` | 504 | `AI_PROVIDER_TIMEOUT` |
-| `AiProviderResponseException` | 502 | `AI_PROVIDER_RESPONSE_ERROR` |
+The following need a PostgreSQL test database (ideally Testcontainers or a dedicated CI PostgreSQL service):
+- Flyway schema compatibility
+- Conversation create/message/archive concurrency
+- Pagination and owner isolation
+- Knowledge document version allocation and approval transaction
+- Full-text search and role-filtered retrieval
+- AI reader database role SELECT-only grants and query timeout enforcement
 
-Use a stable error response body, for example:
-`timestamp`, `status`, `code`, `message`, `path`, and `correlationId`.
-
-For rate limits, also set the HTTP `Retry-After` header from `retryAfterSeconds()`.
-
-Never return stack traces, provider response bodies, SQL, secrets, or internal exception causes to clients. Log causes internally with a correlation ID.
-
-## Important integration notes
-
-1. Search for `catch (ResponseStatusException ...)` and handlers that depend on the old inheritance of `AiConversationNotFoundException`. Update them to catch `AiException` or the specific exception.
-2. Check that no code relies on custom messages passed to `AiExecutionInProgressException(String)`. That constructor remains for compatibility but is deprecated.
-3. Keep exception messages safe for logs and clients. Provider exceptions should use sanitized messages; attach the original cause for internal diagnostics.
-4. `AiRateLimitExceededException` now rejects zero and negative retry intervals instead of silently changing them to one second.
-
-## Verification
-
-This patch is based on the five uploaded exception classes. It has not been compiled against the complete ERP project. Run:
-
-```powershell
-.\mvnw.cmd clean test
-```
+The tests do not call a live LLM provider. Intent and query-planner model interactions should be tested separately with Spring AI `ChatClient` mocks or a provider-compatible stub.

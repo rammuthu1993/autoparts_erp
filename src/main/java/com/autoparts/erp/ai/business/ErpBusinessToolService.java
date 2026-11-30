@@ -14,9 +14,18 @@ import org.slf4j.LoggerFactory;
 @Service
 public class ErpBusinessToolService {
  private static final Logger log = LoggerFactory.getLogger(ErpBusinessToolService.class);
+ /**
+  * Business-data queries must use the dedicated SELECT-only AI datasource.
+  */
  private final NamedParameterJdbcTemplate jdbc;
+
+ /**
+  * Permission checks use the primary application datasource because the
+  * AI reader intentionally has no access to authorization tables.
+  */
+ private final NamedParameterJdbcTemplate authorizationJdbc;
  private static final Map<BusinessOperation,String> PERMISSIONS=Map.ofEntries(
-  Map.entry(BusinessOperation.PRODUCT_SEARCH,"PRODUCTS.VIEW"),Map.entry(BusinessOperation.PRODUCT_COUNT,"PRODUCTS.VIEW"),
+  Map.entry(BusinessOperation.PRODUCT_SEARCH,"PRODUCTS.VIEW"),Map.entry(BusinessOperation.STOCK_LOOKUP,"INVENTORY.VIEW"),Map.entry(BusinessOperation.PRODUCT_COUNT,"PRODUCTS.VIEW"),
   Map.entry(BusinessOperation.CATEGORY_LIST,"CATEGORIES.VIEW"),Map.entry(BusinessOperation.BRAND_LIST,"BRANDS.VIEW"),
   Map.entry(BusinessOperation.LOW_STOCK,"INVENTORY.VIEW"),Map.entry(BusinessOperation.STOCK_VALUATION,"INVENTORY.VIEW"),
   Map.entry(BusinessOperation.INVENTORY_MOVEMENTS,"INVENTORY.VIEW"),
@@ -26,17 +35,21 @@ public class ErpBusinessToolService {
   Map.entry(BusinessOperation.PURCHASE_SUMMARY,"PURCHASES.VIEW"),Map.entry(BusinessOperation.PURCHASE_SEARCH,"PURCHASES.VIEW"),
   Map.entry(BusinessOperation.PURCHASE_PAYMENT_SUMMARY,"PURCHASES.PAYMENT_VIEW"),
   Map.entry(BusinessOperation.CUSTOMER_SEARCH,"CUSTOMERS.VIEW"),Map.entry(BusinessOperation.CUSTOMER_COUNT,"CUSTOMERS.VIEW"),
-  Map.entry(BusinessOperation.CUSTOMER_BALANCES,"CUSTOMERS.LEDGER_VIEW"),
-  Map.entry(BusinessOperation.SUPPLIER_SEARCH,"SUPPLIERS.VIEW"),Map.entry(BusinessOperation.SUPPLIER_COUNT,"SUPPLIERS.VIEW"),Map.entry(BusinessOperation.EXPENSE_SUMMARY,"EXPENSES.VIEW"),
+  Map.entry(BusinessOperation.CUSTOMER_BALANCES,"CUSTOMERS.LEDGER_VIEW"),Map.entry(BusinessOperation.CUSTOMER_LEDGER,"CUSTOMERS.LEDGER_VIEW"),
+  Map.entry(BusinessOperation.SUPPLIER_SEARCH,"SUPPLIERS.VIEW"),Map.entry(BusinessOperation.SUPPLIER_COUNT,"SUPPLIERS.VIEW"),Map.entry(BusinessOperation.SUPPLIER_LEDGER,"SUPPLIERS.LEDGER_VIEW"),Map.entry(BusinessOperation.EXPENSE_SUMMARY,"EXPENSES.VIEW"),Map.entry(BusinessOperation.EXPENSE_CATEGORY_LIST,"EXPENSE_CATEGORIES.VIEW"),Map.entry(BusinessOperation.SALES_LEDGER,"SALES.LEDGER_VIEW"),Map.entry(BusinessOperation.PURCHASE_LEDGER,"PURCHASES.LEDGER_VIEW"),
   Map.entry(BusinessOperation.SALES_RETURN_SUMMARY,"SALES_RETURNS.VIEW"),Map.entry(BusinessOperation.SALES_REFUND_SUMMARY,"SALES_RETURNS.VIEW"),
   Map.entry(BusinessOperation.SALES_CANCELLATION_SUMMARY,"SALES.VIEW"),
   Map.entry(BusinessOperation.PURCHASE_RETURN_SUMMARY,"PURCHASE_RETURNS.VIEW"),Map.entry(BusinessOperation.SUPPLIER_CREDIT_SUMMARY,"SUPPLIERS.LEDGER_VIEW"),
   Map.entry(BusinessOperation.CASH_SESSION_STATUS,"CASH_REGISTER.VIEW"),Map.entry(BusinessOperation.CASH_SESSION_SUMMARY,"CASH_REGISTER.VIEW"),
   Map.entry(BusinessOperation.DAILY_CLOSING_SUMMARY,"DAILY_CLOSING.VIEW"),Map.entry(BusinessOperation.TAX_RATE_LIST,"TAX_RATES.VIEW"),
-  Map.entry(BusinessOperation.AUDIT_SEARCH,"AUDIT_LOGS.VIEW")
+  Map.entry(BusinessOperation.AUDIT_SEARCH,"AUDIT_LOGS.VIEW"),Map.entry(BusinessOperation.ROLE_LIST,"ROLES.VIEW"),Map.entry(BusinessOperation.PERMISSION_LIST,"PERMISSIONS.VIEW"),Map.entry(BusinessOperation.SETTINGS_SUMMARY,"SETTINGS.BUSINESS_PROFILE.VIEW"),Map.entry(BusinessOperation.REPORTS_OVERVIEW,"REPORTS.VIEW")
  );
- public ErpBusinessToolService(@Qualifier("aiToolNamedParameterJdbcTemplate") NamedParameterJdbcTemplate jdbc) {
+ public ErpBusinessToolService(
+         @Qualifier("aiToolNamedParameterJdbcTemplate") NamedParameterJdbcTemplate jdbc,
+         @Qualifier("namedParameterJdbcTemplate") NamedParameterJdbcTemplate authorizationJdbc) {
   this.jdbc = Objects.requireNonNull(jdbc, "AI read-only JDBC template is required");
+  this.authorizationJdbc = Objects.requireNonNull(
+          authorizationJdbc, "Primary authorization JDBC template is required");
   EnumSet<BusinessOperation> unmapped = EnumSet.allOf(BusinessOperation.class);
   unmapped.removeAll(PERMISSIONS.keySet());
   unmapped.remove(BusinessOperation.UNSUPPORTED);
@@ -58,10 +71,15 @@ public class ErpBusinessToolService {
   String required=PERMISSIONS.get(plan.operation());
   if(required==null) throw new AccessDeniedException("This ERP query is not registered.");
   assertPermission(user.subject(),required);
+  if (plan.operation() == BusinessOperation.SETTINGS_SUMMARY) {
+   assertPermission(user.subject(), "SETTINGS.INVOICE.VIEW");
+   assertPermission(user.subject(), "SETTINGS.FINANCIAL_YEAR.VIEW");
+  }
   MapSqlParameterSource p=new MapSqlParameterSource()
    .addValue("term", plan.searchTerm().isBlank()
        ? "%%"
        : "%" + plan.searchTerm().toLowerCase(Locale.ROOT) + "%")
+   .addValue("rawTerm", plan.searchTerm())
    .addValue("fromDate",plan.dateFrom()).addValue("toDate",plan.dateTo())
    .addValue("paymentMethod",plan.paymentMethod().isBlank()?null:plan.paymentMethod())
    .addValue("limit",plan.limit());
@@ -97,15 +115,20 @@ public class ErpBusinessToolService {
      ))
    """;
   MapSqlParameterSource params=new MapSqlParameterSource().addValue("username",username).addValue("permission",permission);
-  if(jdbc.queryForList(sql,params).isEmpty())
+  if(authorizationJdbc.queryForList(sql,params).isEmpty())
    throw new AccessDeniedException("You are not authorized to view this ERP information.");
  }
  private List<Map<String,Object>> run(BusinessOperation op,MapSqlParameterSource p){
   String sql=switch(op){
+   case STOCK_LOOKUP -> """
+    SELECT product_code,part_no,name,brand_id,category_id,qty,minimum_stock,quarantine_qty,scrap_qty,
+      GREATEST(qty-quarantine_qty-scrap_qty,0) AS available_qty,unit,selling_price,purchase_price
+    FROM products
+    WHERE active=TRUE AND (LOWER(product_code)=LOWER(:rawTerm) OR LOWER(part_no)=LOWER(:rawTerm))
+    ORDER BY name LIMIT 1
+    """;
    case PRODUCT_SEARCH -> """
-    SELECT p.product_code,p.part_no,p.name,b.name AS brand,c.name AS category,p.selling_price,p.purchase_price,
-      p.qty,p.minimum_stock,p.quarantine_qty,p.scrap_qty,
-      GREATEST(p.qty-p.quarantine_qty-p.scrap_qty,0) AS available_qty,p.unit
+    SELECT p.product_code,p.part_no,p.name,b.name AS brand,c.name AS category,p.selling_price,p.purchase_price,p.unit
     FROM products p JOIN product_brands b ON b.id=p.brand_id JOIN product_categories c ON c.id=p.category_id
     WHERE p.active=TRUE AND (:term='%%' OR LOWER(p.name) LIKE :term OR LOWER(p.product_code) LIKE :term OR LOWER(p.part_no) LIKE :term)
     ORDER BY p.name LIMIT :limit
@@ -182,6 +205,14 @@ public class ErpBusinessToolService {
       AND (:paymentMethod IS NULL OR pp.payment_method=:paymentMethod)
     GROUP BY pp.payment_method ORDER BY paid_amount DESC
     """;
+   case CUSTOMER_LEDGER -> """
+    SELECT s.sale_date AS transaction_date,s.invoice_number AS reference,'SALE' AS transaction_type,
+      s.grand_total AS debit,s.paid_amount AS credit,s.balance_amount AS balance
+    FROM sales s JOIN customers c ON c.id=s.customer_id
+    WHERE (:term='%%' OR LOWER(c.customer_code) LIKE :term OR LOWER(c.customer_name) LIKE :term)
+      AND s.status='COMPLETED' AND (:fromDate IS NULL OR s.sale_date>=:fromDate) AND (:toDate IS NULL OR s.sale_date<=:toDate)
+    ORDER BY s.sale_date DESC LIMIT :limit
+    """;
    case CUSTOMER_COUNT -> "SELECT COUNT(*) AS active_customer_count FROM customers WHERE active=TRUE";
    case CUSTOMER_SEARCH -> """
     SELECT customer_code,customer_name,phone,email,city,state,customer_type,active
@@ -201,12 +232,39 @@ public class ErpBusinessToolService {
       COALESCE(c.customer_name,s.customer_name,'Walk-in customer')
     ORDER BY outstanding_balance DESC LIMIT :limit
     """;
+   case SUPPLIER_LEDGER -> """
+    SELECT pu.purchase_date AS transaction_date,pu.purchase_number AS reference,'PURCHASE' AS transaction_type,
+      pu.grand_total AS debit,COALESCE(pay.paid_amount,0) AS credit,
+      GREATEST(pu.grand_total-COALESCE(pay.paid_amount,0),0) AS balance
+    FROM purchases pu JOIN suppliers su ON su.id=pu.supplier_id
+    LEFT JOIN (SELECT purchase_id,SUM(amount) paid_amount FROM purchase_payments GROUP BY purchase_id) pay ON pay.purchase_id=pu.id
+    WHERE (:term='%%' OR LOWER(su.supplier_code) LIKE :term OR LOWER(su.supplier_name) LIKE :term)
+      AND pu.status='RECEIVED' AND (:fromDate IS NULL OR pu.purchase_date>=:fromDate) AND (:toDate IS NULL OR pu.purchase_date<=:toDate)
+    ORDER BY pu.purchase_date DESC LIMIT :limit
+    """;
    case SUPPLIER_COUNT -> "SELECT COUNT(*) AS active_supplier_count FROM suppliers WHERE active=TRUE";
    case SUPPLIER_SEARCH -> """
     SELECT supplier_code,supplier_name,contact_person,phone,email,city,state,supplier_type,active
     FROM suppliers WHERE (:term='%%' OR LOWER(supplier_name) LIKE :term OR LOWER(supplier_code) LIKE :term OR phone LIKE :term)
     ORDER BY supplier_name LIMIT :limit
     """;
+   case SALES_LEDGER -> """
+    SELECT sale_date AS transaction_date,invoice_number AS reference,'SALES' AS transaction_type,
+      grand_total AS debit,paid_amount AS credit,balance_amount AS balance
+    FROM sales WHERE status='COMPLETED' AND (:fromDate IS NULL OR sale_date>=:fromDate)
+      AND (:toDate IS NULL OR sale_date<=:toDate) AND (:term='%%' OR LOWER(invoice_number) LIKE :term)
+    ORDER BY sale_date DESC LIMIT :limit
+    """;
+   case PURCHASE_LEDGER -> """
+    SELECT pu.purchase_date AS transaction_date,pu.purchase_number AS reference,'PURCHASE' AS transaction_type,
+      pu.grand_total AS debit,COALESCE(pay.paid_amount,0) AS credit,
+      GREATEST(pu.grand_total-COALESCE(pay.paid_amount,0),0) AS balance
+    FROM purchases pu LEFT JOIN (SELECT purchase_id,SUM(amount) paid_amount FROM purchase_payments GROUP BY purchase_id) pay ON pay.purchase_id=pu.id
+    WHERE pu.status='RECEIVED' AND (:fromDate IS NULL OR pu.purchase_date>=:fromDate)
+      AND (:toDate IS NULL OR pu.purchase_date<=:toDate) AND (:term='%%' OR LOWER(pu.purchase_number) LIKE :term)
+    ORDER BY pu.purchase_date DESC LIMIT :limit
+    """;
+   case EXPENSE_CATEGORY_LIST -> "SELECT name,description,active FROM expense_categories WHERE active=TRUE AND (:term='%%' OR LOWER(name) LIKE :term) ORDER BY name LIMIT :limit";
    case EXPENSE_SUMMARY -> """
     SELECT COUNT(*) AS expense_count,COALESCE(SUM(amount),0) AS expense_total
     FROM expenses WHERE status='ACTIVE' AND (:fromDate IS NULL OR expense_date>=:fromDate) AND (:toDate IS NULL OR expense_date<=:toDate)
@@ -265,6 +323,24 @@ public class ErpBusinessToolService {
     FROM tax_rates WHERE active=TRUE AND (effective_to IS NULL OR effective_to>=CURRENT_DATE)
     ORDER BY gst_rate,effective_from DESC LIMIT :limit
     """;
+   case ROLE_LIST -> "SELECT name,description,created_at FROM roles ORDER BY name LIMIT :limit";
+   case PERMISSION_LIST -> "SELECT module,code,name,description,action,enabled FROM permissions WHERE enabled=TRUE AND (:term='%%' OR LOWER(module) LIKE :term OR LOWER(code) LIKE :term OR LOWER(name) LIKE :term) ORDER BY module,action LIMIT :limit";
+   case SETTINGS_SUMMARY -> """
+    SELECT jsonb_build_object(
+      'business_profile',(SELECT to_jsonb(x) FROM (SELECT business_name,legal_name,gstin,pan,registered_address,shop_address,city,state,state_code,pincode,phone,email,currency,time_zone FROM business_profile_settings ORDER BY id DESC LIMIT 1) x),
+      'invoice_document',(SELECT to_jsonb(x) FROM (SELECT invoice_prefix,number_padding,fy_reset_policy,print_page_size,copy_count,show_gst_breakdown,show_hsn_sac,terms_and_conditions,footer_text FROM invoice_document_settings ORDER BY id DESC LIMIT 1) x),
+      'financial_year',(SELECT to_jsonb(x) FROM (SELECT fy_label,start_date,end_date,period_lock_date,prevent_locked_period_edits,is_current FROM financial_year_settings WHERE is_current=TRUE ORDER BY id DESC LIMIT 1) x)
+    ) AS settings_summary
+    """;
+   case REPORTS_OVERVIEW -> """
+    SELECT (SELECT COUNT(*) FROM sales WHERE status='COMPLETED' AND sale_date=CURRENT_DATE) AS today_invoice_count,
+      (SELECT COALESCE(SUM(grand_total),0) FROM sales WHERE status='COMPLETED' AND sale_date=CURRENT_DATE) AS today_sales,
+      (SELECT COUNT(*) FROM purchases WHERE status='RECEIVED' AND purchase_date=CURRENT_DATE) AS today_purchase_count,
+      (SELECT COALESCE(SUM(grand_total),0) FROM purchases WHERE status='RECEIVED' AND purchase_date=CURRENT_DATE) AS today_purchase_total,
+      (SELECT COUNT(*) FROM products WHERE active=TRUE) AS active_products,
+      (SELECT COUNT(*) FROM products WHERE active=TRUE AND GREATEST(qty-quarantine_qty-scrap_qty,0)<=minimum_stock) AS low_stock_products,
+      (SELECT COALESCE(SUM(amount),0) FROM expenses WHERE status='ACTIVE' AND expense_date=CURRENT_DATE) AS today_expenses
+    """;
    case AUDIT_SEARCH -> """
     SELECT created_at,username,action,entity_type,entity_id,description FROM audit_logs
     WHERE (:term='%%' OR LOWER(username) LIKE :term OR LOWER(entity_type) LIKE :term OR LOWER(entity_id) LIKE :term OR LOWER(description) LIKE :term)
@@ -276,20 +352,20 @@ public class ErpBusinessToolService {
   return jdbc.queryForList(sql,p);
  }
  private String description(BusinessOperation op){return switch(op){
-  case PRODUCT_SEARCH -> "Active product catalogue results";case PRODUCT_COUNT -> "Active product count";
+  case PRODUCT_SEARCH -> "Active product catalogue results";case STOCK_LOOKUP -> "Exact product stock details";case PRODUCT_COUNT -> "Active product count";
   case CATEGORY_LIST -> "Active product categories";case BRAND_LIST -> "Active product brands";
   case LOW_STOCK -> "Products at or below their available minimum stock";case STOCK_VALUATION -> "Current inventory valuation based on stored prices";
   case INVENTORY_MOVEMENTS -> "Inventory movement history";case SALES_SUMMARY -> "Completed sales invoice totals";
   case SALES_INVOICE_SEARCH -> "Sales invoice search results";case PURCHASE_SEARCH -> "Purchase invoice search results";
   case SALES_TOP_PRODUCTS -> "Best-selling products by quantity";case SALES_PAYMENT_BREAKDOWN -> "Recorded sales payments by method";
   case PURCHASE_SUMMARY -> "Received purchase totals";case PURCHASE_PAYMENT_SUMMARY -> "Recorded purchase payments by method";
-  case CUSTOMER_SEARCH -> "Customer master results";case CUSTOMER_COUNT -> "Active customer count";case CUSTOMER_BALANCES -> "Outstanding balances on completed customer invoices";
-  case SUPPLIER_SEARCH -> "Supplier master results";case SUPPLIER_COUNT -> "Active supplier count";case EXPENSE_SUMMARY -> "Active expenses";
+  case CUSTOMER_SEARCH -> "Customer master results";case CUSTOMER_COUNT -> "Active customer count";case CUSTOMER_BALANCES -> "Outstanding balances on completed customer invoices";case CUSTOMER_LEDGER -> "Customer sales ledger entries";
+  case SUPPLIER_SEARCH -> "Supplier master results";case SUPPLIER_COUNT -> "Active supplier count";case SUPPLIER_LEDGER -> "Supplier purchase ledger entries";case EXPENSE_SUMMARY -> "Active expenses";case EXPENSE_CATEGORY_LIST -> "Active expense categories";case SALES_LEDGER -> "Sales ledger entries";case PURCHASE_LEDGER -> "Purchase ledger entries";
   case SALES_RETURN_SUMMARY -> "Sales return totals";case SALES_REFUND_SUMMARY -> "Sales refund totals";
   case SALES_CANCELLATION_SUMMARY -> "Issued sales invoice cancellation records";
   case PURCHASE_RETURN_SUMMARY -> "Purchase return totals";case SUPPLIER_CREDIT_SUMMARY -> "Supplier credits, applications and refunds";
   case CASH_SESSION_STATUS -> "Cash register session status";case CASH_SESSION_SUMMARY -> "Cash register session summary";
-  case DAILY_CLOSING_SUMMARY -> "Daily closing records";case TAX_RATE_LIST -> "Active GST tax rates";
+  case DAILY_CLOSING_SUMMARY -> "Daily closing records";case TAX_RATE_LIST -> "Active GST tax rates";case ROLE_LIST -> "Configured roles";case PERMISSION_LIST -> "Enabled permission catalogue";case SETTINGS_SUMMARY -> "Non-secret business and invoice settings";case REPORTS_OVERVIEW -> "Current-day operational dashboard metrics";
   case AUDIT_SEARCH -> "Audit event history";case UNSUPPORTED -> "Unsupported ERP query";
  };}
 }

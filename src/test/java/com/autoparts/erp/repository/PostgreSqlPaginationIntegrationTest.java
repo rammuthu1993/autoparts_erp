@@ -1,7 +1,7 @@
+
 package com.autoparts.erp.repository;
 
 import com.autoparts.erp.ai.persistence.JdbcConversationRepository;
-import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import com.autoparts.erp.audit.repositoryimpl.AuditLogRepositoryImpl;
 import com.autoparts.erp.auth.repositoryimpl.UserManagementRepositoryImpl;
 import com.autoparts.erp.cashregister.enums.CashMovementSourceType;
@@ -27,7 +27,6 @@ import com.autoparts.erp.masters.category.repositoryimpl.ProductCategoryReposito
 import com.autoparts.erp.product.model.Product;
 import com.autoparts.erp.product.repositoryimpl.ProductRepositoryImpl;
 import com.autoparts.erp.purchase.model.Purchase;
-import com.autoparts.erp.purchase.model.PurchaseStatus;
 import com.autoparts.erp.purchase.repositoryimpl.PurchaseRepositoryImpl;
 import com.autoparts.erp.sales.enums.SalesPaymentStatus;
 import com.autoparts.erp.sales.enums.SalesStatus;
@@ -37,6 +36,7 @@ import com.autoparts.erp.supplier.model.Supplier;
 import com.autoparts.erp.supplier.repositoryimpl.SupplierRepositoryImpl;
 import com.autoparts.erp.tax.model.TaxRate;
 import com.autoparts.erp.tax.repositoryimpl.TaxRateRepositoryImpl;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -77,7 +77,10 @@ class PostgreSqlPaginationIntegrationTest extends BaseRepositoryIntegrationTest 
         expenseRepository = new ExpenseRepositoryImpl(getJdbcTemplate());
         auditLogRepository = new AuditLogRepositoryImpl(getJdbcTemplate());
         cashRegisterRepository = new CashRegisterRepositoryImpl(getJdbcTemplate());
-        aiRepository = new JdbcConversationRepository(new NamedParameterJdbcTemplate(getJdbcTemplate()));
+
+        // Reuse the NamedParameterJdbcTemplate created by BaseRepositoryIntegrationTest.
+        aiRepository = new JdbcConversationRepository(getJdbcTemplate());
+
         taxRateRepository = new TaxRateRepositoryImpl(getJdbcTemplate());
         customerRepository = new CustomerRepositoryImpl(getJdbcTemplate());
         supplierRepository = new SupplierRepositoryImpl(getJdbcTemplate());
@@ -90,25 +93,44 @@ class PostgreSqlPaginationIntegrationTest extends BaseRepositoryIntegrationTest 
     }
 
     @Test
-    @DisplayName("Sales findPaged & countPaged: verifies SQL LIMIT, OFFSET, sorting, and status filter")
+    @DisplayName("Sales findPaged & countPaged: verifies pagination, sorting, and status filter")
     void testSalesPagination() {
         getTransactionTemplate().executeWithoutResult(status -> {
             status.setRollbackOnly();
 
             UUID saleUuid = randomUuid();
+
             Sales sale = new Sales(
-                    null, saleUuid, "INV-PAGED-" + (System.currentTimeMillis() % 100000L),
-                    null, "Customer Name", "9876543210",
+                    null,
+                    saleUuid,
+                    "INV-PAGED-" + (System.currentTimeMillis() % 100000L),
+                    null,
+                    "Customer Name",
+                    "9876543210",
                     LocalDate.now(),
-                    BigDecimal.valueOf(100.00), BigDecimal.ZERO, BigDecimal.valueOf(100.00),
-                    BigDecimal.valueOf(9.00), BigDecimal.valueOf(9.00), BigDecimal.ZERO,
-                    BigDecimal.valueOf(18.00), BigDecimal.valueOf(118.00), BigDecimal.valueOf(118.00),
-                    BigDecimal.ZERO, SalesStatus.COMPLETED, SalesPaymentStatus.PAID,
-                    "Pagination test", OffsetDateTime.now(), OffsetDateTime.now()
+                    BigDecimal.valueOf(100.00),
+                    BigDecimal.ZERO,
+                    BigDecimal.valueOf(100.00),
+                    BigDecimal.valueOf(9.00),
+                    BigDecimal.valueOf(9.00),
+                    BigDecimal.ZERO,
+                    BigDecimal.valueOf(18.00),
+                    BigDecimal.valueOf(118.00),
+                    BigDecimal.valueOf(118.00),
+                    BigDecimal.ZERO,
+                    SalesStatus.COMPLETED,
+                    SalesPaymentStatus.PAID,
+                    "Pagination test",
+                    OffsetDateTime.now(),
+                    OffsetDateTime.now()
             );
+
             salesRepository.createSale(sale);
 
-            List<Sales> page0 = salesRepository.findPaged(0, 5, null, "COMPLETED", null, "id", "desc");
+            List<Sales> page0 = salesRepository.findPaged(
+                    0, 5, null, "COMPLETED", null, "id", "desc"
+            );
+
             assertNotNull(page0);
             assertFalse(page0.isEmpty());
             assertTrue(page0.size() <= 5);
@@ -116,35 +138,57 @@ class PostgreSqlPaginationIntegrationTest extends BaseRepositoryIntegrationTest 
             long count = salesRepository.countPaged(null, "COMPLETED", null);
             assertTrue(count >= 1L);
 
-            // Test sorting allowlist
-            List<Sales> sortedByDate = salesRepository.findPaged(0, 2, null, null, null, "saleDate", "asc");
+            List<Sales> sortedByDate = salesRepository.findPaged(
+                    0, 2, null, null, null, "saleDate", "asc"
+            );
+
             assertNotNull(sortedByDate);
         });
     }
 
     @Test
-    @DisplayName("Purchases findPaged & countPaged: verifies SQL LIMIT, OFFSET, supplier join, and status filter")
+    @DisplayName("Purchases findPaged & countPaged: verifies pagination and supplier filtering")
     void testPurchasePagination() {
         getTransactionTemplate().executeWithoutResult(status -> {
             status.setRollbackOnly();
 
             UUID suppUuid = randomUuid();
+
             Supplier supp = new Supplier(
-                    null, suppUuid, "Apex Spares " + (System.currentTimeMillis() % 100000L),
-                    "Suresh", "9876543210", "suresh@apex.com",
-                    "Industrial Area", "Bengaluru", "Karnataka", "560058",
-                    "29ABCDE1234F1Z5", 30, true, null, null
+                    null,
+                    suppUuid,
+                    "Apex Spares " + (System.currentTimeMillis() % 100000L),
+                    "Suresh",
+                    "9876543210",
+                    "suresh@apex.com",
+                    "Industrial Area",
+                    "Bengaluru",
+                    "Karnataka",
+                    "560058",
+                    "29ABCDE1234F1Z5",
+                    30,
+                    true,
+                    null,
+                    null
             );
+
             Supplier createdSupp = supplierRepository.create(supp);
 
             UUID purchaseUuid = randomUuid();
+
             purchaseRepository.createPurchase(
-                    purchaseUuid, "PO-PAGED-" + (System.currentTimeMillis() % 100000L),
-                    createdSupp.id(), "INV-999",
-                    LocalDate.now(), "Pagination PO test"
+                    purchaseUuid,
+                    "PO-PAGED-" + (System.currentTimeMillis() % 100000L),
+                    createdSupp.id(),
+                    "INV-999",
+                    LocalDate.now(),
+                    "Pagination PO test"
             );
 
-            List<Purchase> paged = purchaseRepository.findPaged(0, 5, null, "DRAFT", "id", "desc");
+            List<Purchase> paged = purchaseRepository.findPaged(
+                    0, 5, null, "DRAFT", "id", "desc"
+            );
+
             assertNotNull(paged);
             assertFalse(paged.isEmpty());
 
@@ -154,19 +198,34 @@ class PostgreSqlPaginationIntegrationTest extends BaseRepositoryIntegrationTest 
     }
 
     @Test
-    @DisplayName("Inventory Stock & Low-Stock findPaged: verifies SQL LIMIT, OFFSET, search, and low-stock filter")
+    @DisplayName("Inventory stock and low-stock pagination")
     void testInventoryPagination() {
         getTransactionTemplate().executeWithoutResult(status -> {
             status.setRollbackOnly();
 
-            ProductCategory category = categoryRepository.create(new ProductCategory(
-                    null, randomUuid(), "Filters-" + System.currentTimeMillis(), "Air & Oil Filters",
-                    true, null, null
-            ));
-            ProductBrand brand = brandRepository.create(new ProductBrand(
-                    null, randomUuid(), "Bosch-" + System.currentTimeMillis(), "Bosch Auto",
-                    true, null, null
-            ));
+            ProductCategory category = categoryRepository.create(
+                    new ProductCategory(
+                            null,
+                            randomUuid(),
+                            "Filters-" + System.currentTimeMillis(),
+                            "Air & Oil Filters",
+                            true,
+                            null,
+                            null
+                    )
+            );
+
+            ProductBrand brand = brandRepository.create(
+                    new ProductBrand(
+                            null,
+                            randomUuid(),
+                            "Bosch-" + System.currentTimeMillis(),
+                            "Bosch Auto",
+                            true,
+                            null,
+                            null
+                    )
+            );
 
             Product product = productRepository.create(
                     randomUuid(),
@@ -184,17 +243,25 @@ class PostgreSqlPaginationIntegrationTest extends BaseRepositoryIntegrationTest 
                     "CODE128"
             );
 
-            // Update quantity to low stock level (5 <= 10)
-            inventoryRepository.updateProductQuantity(product.id(), BigDecimal.valueOf(5.00));
+            inventoryRepository.updateProductQuantity(
+                    product.id(),
+                    BigDecimal.valueOf(5.00)
+            );
 
-            var stockPaged = inventoryRepository.findStockPaged(0, 10, "Oil Filter", "productName", "asc");
+            var stockPaged = inventoryRepository.findStockPaged(
+                    0, 10, "Oil Filter", "productName", "asc"
+            );
+
             assertNotNull(stockPaged);
             assertFalse(stockPaged.isEmpty());
 
             long totalStock = inventoryRepository.countStockPaged("Oil Filter");
             assertTrue(totalStock >= 1L);
 
-            var lowStockPaged = inventoryRepository.findLowStockPaged(0, 10, "Oil Filter", "quantity", "asc");
+            var lowStockPaged = inventoryRepository.findLowStockPaged(
+                    0, 10, "Oil Filter", "quantity", "asc"
+            );
+
             assertNotNull(lowStockPaged);
             assertFalse(lowStockPaged.isEmpty());
 
@@ -204,29 +271,54 @@ class PostgreSqlPaginationIntegrationTest extends BaseRepositoryIntegrationTest 
     }
 
     @Test
-    @DisplayName("Expenses findPaged & countPaged: verifies search, status, and paymentMethod filters")
+    @DisplayName("Expenses findPaged & countPaged: verifies search, status, and payment method")
     void testExpensePagination() {
         getTransactionTemplate().executeWithoutResult(status -> {
             status.setRollbackOnly();
 
-            Long userId = userManagementRepository.create("exp_user_" + UUID.randomUUID().toString().substring(0, 6), "hash", randomUuid());
+            Long userId = userManagementRepository.create(
+                    "exp_user_" + UUID.randomUUID().toString().substring(0, 6),
+                    "hash",
+                    randomUuid()
+            );
 
-            ExpenseCategory category = expenseCategoryRepository.create(new ExpenseCategory(
-                    null, randomUuid(), "Office-" + System.currentTimeMillis(), "Office supplies",
-                    true, null, null
-            ));
+            ExpenseCategory category = expenseCategoryRepository.create(
+                    new ExpenseCategory(
+                            null,
+                            randomUuid(),
+                            "Office-" + System.currentTimeMillis(),
+                            "Office supplies",
+                            true,
+                            null,
+                            null
+                    )
+            );
 
             Expense expense = new Expense(
-                    null, randomUuid(), category.id(), category.name(),
-                    LocalDate.now(), "Printer Paper", "A4 paper pack",
-                    BigDecimal.valueOf(450.00), ExpensePaymentMethod.CASH,
+                    null,
+                    randomUuid(),
+                    category.id(),
+                    category.name(),
+                    LocalDate.now(),
+                    "Printer Paper",
+                    "A4 paper pack",
+                    BigDecimal.valueOf(450.00),
+                    ExpensePaymentMethod.CASH,
                     "REF-" + (System.currentTimeMillis() % 10000L),
-                    "Regular monthly supply", ExpenseStatus.ACTIVE,
-                    userId, OffsetDateTime.now(), OffsetDateTime.now(), null
+                    "Regular monthly supply",
+                    ExpenseStatus.ACTIVE,
+                    userId,
+                    OffsetDateTime.now(),
+                    OffsetDateTime.now(),
+                    null
             );
+
             expenseRepository.create(expense);
 
-            List<Expense> paged = expenseRepository.findPaged(0, 5, "Printer", "ACTIVE", "CASH", "id", "desc");
+            List<Expense> paged = expenseRepository.findPaged(
+                    0, 5, "Printer", "ACTIVE", "CASH", "id", "desc"
+            );
+
             assertNotNull(paged);
             assertFalse(paged.isEmpty());
 
@@ -236,52 +328,91 @@ class PostgreSqlPaginationIntegrationTest extends BaseRepositoryIntegrationTest 
     }
 
     @Test
-    @DisplayName("Audit Logs findPaged & countPaged: verifies SQL LIMIT, OFFSET, and action/entityType filters")
+    @DisplayName("Audit logs findPaged & countPaged")
     void testAuditLogPagination() {
         getTransactionTemplate().executeWithoutResult(status -> {
             status.setRollbackOnly();
 
             String entityId = String.valueOf(System.currentTimeMillis());
+
             auditLogRepository.insert(
-                    null, "admin", "CREATE", "TEST_ENTITY", entityId,
-                    "Integration test audit record", null, "{}"
+                    null,
+                    "admin",
+                    "CREATE",
+                    "TEST_ENTITY",
+                    entityId,
+                    "Integration test audit record",
+                    null,
+                    "{}"
             );
 
-            var paged = auditLogRepository.findPaged(0, 5, null, "CREATE", "TEST_ENTITY", "id", "desc");
+            var paged = auditLogRepository.findPaged(
+                    0, 5, null, "CREATE", "TEST_ENTITY", "id", "desc"
+            );
+
             assertNotNull(paged);
             assertFalse(paged.isEmpty());
 
-            long count = auditLogRepository.countPaged(null, "CREATE", "TEST_ENTITY");
+            long count = auditLogRepository.countPaged(
+                    null, "CREATE", "TEST_ENTITY"
+            );
+
             assertTrue(count >= 1L);
         });
     }
 
     @Test
-    @DisplayName("Cash Register Movements findMovementsPaged: verifies SQL LIMIT, OFFSET, and count")
+    @DisplayName("Cash register movements findMovementsPaged")
     void testCashRegisterMovementsPagination() {
         getTransactionTemplate().executeWithoutResult(status -> {
             status.setRollbackOnly();
 
-            Long cashierId = userManagementRepository.create("cashier_" + UUID.randomUUID().toString().substring(0, 6), "hash", randomUuid());
+            Long cashierId = userManagementRepository.create(
+                    "cashier_" + UUID.randomUUID().toString().substring(0, 6),
+                    "hash",
+                    randomUuid()
+            );
 
-            CashRegister register = cashRegisterRepository.createRegister(new CashRegister(
-                    null, randomUuid(), "REG-" + (System.currentTimeMillis() % 100000L),
-                    "Front Counter", "Main billing register", true, null, null
-            ));
+            CashRegister register = cashRegisterRepository.createRegister(
+                    new CashRegister(
+                            null,
+                            randomUuid(),
+                            "REG-" + (System.currentTimeMillis() % 100000L),
+                            "Front Counter",
+                            "Main billing register",
+                            true,
+                            null,
+                            null
+                    )
+            );
 
             CashRegisterSession session = cashRegisterRepository.openSession(
-                    randomUuid(), register.id(), cashierId, BigDecimal.valueOf(1000.00)
+                    randomUuid(),
+                    register.id(),
+                    cashierId,
+                    BigDecimal.valueOf(1000.00)
             );
 
-            cashRegisterRepository.createMovement(new CashRegisterMovement(
-                    null, randomUuid(), session.id(), CashMovementType.IN,
-                    CashMovementSourceType.MANUAL, null, BigDecimal.valueOf(500.00),
-                    "Petty cash top-up", cashierId, OffsetDateTime.now()
-            ));
-
-            List<CashRegisterMovement> paged = cashRegisterRepository.findMovementsPaged(
-                    session.id(), 0, 5, "createdAt", "desc"
+            cashRegisterRepository.createMovement(
+                    new CashRegisterMovement(
+                            null,
+                            randomUuid(),
+                            session.id(),
+                            CashMovementType.IN,
+                            CashMovementSourceType.MANUAL,
+                            null,
+                            BigDecimal.valueOf(500.00),
+                            "Petty cash top-up",
+                            cashierId,
+                            OffsetDateTime.now()
+                    )
             );
+
+            List<CashRegisterMovement> paged =
+                    cashRegisterRepository.findMovementsPaged(
+                            session.id(), 0, 5, "createdAt", "desc"
+                    );
+
             assertNotNull(paged);
             assertFalse(paged.isEmpty());
 
@@ -291,23 +422,35 @@ class PostgreSqlPaginationIntegrationTest extends BaseRepositoryIntegrationTest 
     }
 
     @Test
-    @DisplayName("AI Conversations getConversationsPaged: verifies SQL LIMIT, OFFSET, and userSubject filter")
+    @DisplayName("AI conversations pagination")
     void testAiConversationsPagination() {
         getTransactionTemplate().executeWithoutResult(status -> {
             status.setRollbackOnly();
 
             String userSub = "user-test-" + System.currentTimeMillis();
+
             UUID convoId1 = randomUuid();
             UUID convoId2 = randomUuid();
 
-            aiRepository.createConversation(convoId1, userSub, "Conversation 1");
-            aiRepository.createConversation(convoId2, userSub, "Conversation 2");
+            aiRepository.createConversation(
+                    convoId1, userSub, "Conversation 1"
+            );
 
-            var paged = aiRepository.conversations(userSub, 0, 1, "updatedAt", "desc");
+            aiRepository.createConversation(
+                    convoId2, userSub, "Conversation 2"
+            );
+
+            var paged = aiRepository.conversations(
+                    userSub, 0, 1, "updatedAt", "desc"
+            );
+
             assertNotNull(paged);
             assertEquals(1, paged.size());
 
-            var pagedNext = aiRepository.conversations(userSub, 1, 1, "updatedAt", "desc");
+            var pagedNext = aiRepository.conversations(
+                    userSub, 1, 1, "updatedAt", "desc"
+            );
+
             assertNotNull(pagedNext);
             assertEquals(1, pagedNext.size());
             assertNotEquals(paged.get(0).id(), pagedNext.get(0).id());
@@ -318,19 +461,28 @@ class PostgreSqlPaginationIntegrationTest extends BaseRepositoryIntegrationTest 
     }
 
     @Test
-    @DisplayName("Tax Rates findPaged & countPaged: verifies SQL LIMIT, OFFSET, search, and sorting")
+    @DisplayName("Tax rates findPaged & countPaged")
     void testTaxRatePagination() {
         getTransactionTemplate().executeWithoutResult(status -> {
             status.setRollbackOnly();
 
             String taxName = "GST-TEST-" + (System.currentTimeMillis() % 100000L);
+
             taxRateRepository.create(
-                    randomUuid(), taxName,
-                    BigDecimal.valueOf(18.00), BigDecimal.valueOf(9.00), BigDecimal.valueOf(9.00), BigDecimal.valueOf(18.00),
-                    LocalDate.now(), null
+                    randomUuid(),
+                    taxName,
+                    BigDecimal.valueOf(18.00),
+                    BigDecimal.valueOf(9.00),
+                    BigDecimal.valueOf(9.00),
+                    BigDecimal.valueOf(18.00),
+                    LocalDate.now(),
+                    null
             );
 
-            List<TaxRate> paged = taxRateRepository.findPaged(0, 5, taxName, "effectiveFrom", "desc");
+            List<TaxRate> paged = taxRateRepository.findPaged(
+                    0, 5, taxName, "effectiveFrom", "desc"
+            );
+
             assertNotNull(paged);
             assertFalse(paged.isEmpty());
 
@@ -340,68 +492,102 @@ class PostgreSqlPaginationIntegrationTest extends BaseRepositoryIntegrationTest 
     }
 
     @Test
-    @DisplayName("Master Collections findPaged: Customers, Suppliers, Brands, Categories, and Users")
+    @DisplayName("Master collections pagination")
     void testMasterCollectionsPagination() {
         getTransactionTemplate().executeWithoutResult(status -> {
             status.setRollbackOnly();
 
-            // Customer
-            var custPaged = customerRepository.findPaged(0, 5, null, null, null, "customerName", "asc");
+            // Customers
+            var custPaged = customerRepository.findPaged(
+                    0, 5, null, null, null, "customerName", "asc"
+            );
+
             assertNotNull(custPaged);
+
             long custCount = customerRepository.countPaged(null, null, null);
             assertTrue(custCount >= 0L);
 
-            // Supplier
-            var suppPaged = supplierRepository.findPaged(0, 5, null, null, null, "supplierName", "asc");
+            // Suppliers
+            var suppPaged = supplierRepository.findPaged(
+                    0, 5, null, null, null, "supplierName", "asc"
+            );
+
             assertNotNull(suppPaged);
+
             long suppCount = supplierRepository.countPaged(null, null, null);
             assertTrue(suppCount >= 0L);
 
             // Brands
-            var brandPaged = brandRepository.findPaged(0, 5, null, "name", "asc");
+            var brandPaged = brandRepository.findPaged(
+                    0, 5, null, "name", "asc"
+            );
+
             assertNotNull(brandPaged);
+
             long brandCount = brandRepository.countPaged(null);
             assertTrue(brandCount >= 0L);
 
             // Categories
-            var catPaged = categoryRepository.findPaged(0, 5, null, "name", "asc");
+            var catPaged = categoryRepository.findPaged(
+                    0, 5, null, "name", "asc"
+            );
+
             assertNotNull(catPaged);
+
             long catCount = categoryRepository.countPaged(null);
             assertTrue(catCount >= 0L);
 
             // Users
-            var userPaged = userManagementRepository.findPaged(0, 5, null, "username", "asc");
+            var userPaged = userManagementRepository.findPaged(
+                    0, 5, null, "username", "asc"
+            );
+
             assertNotNull(userPaged);
+
             long userCount = userManagementRepository.countPaged(null);
             assertTrue(userCount >= 0L);
         });
     }
 
     @Test
-    @DisplayName("Daily Closing findPaged & countPaged: verifies SQL LIMIT, OFFSET, date filters and sorting")
+    @DisplayName("Daily closing findPaged & countPaged")
     void testDailyClosingPagination() {
         getTransactionTemplate().executeWithoutResult(status -> {
             status.setRollbackOnly();
 
-            var closings = dailyClosingRepository.findPaged(0, 5, null, null, "businessDate", "desc");
+            var closings = dailyClosingRepository.findPaged(
+                    0, 5, null, null, "businessDate", "desc"
+            );
+
             assertNotNull(closings);
+
             long count = dailyClosingRepository.countPaged(null, null);
             assertTrue(count >= 0L);
 
-            // Test sorting allowlist
-            var sortedByClosedAt = dailyClosingRepository.findPaged(0, 2, null, null, "closedAt", "asc");
+            var sortedByClosedAt = dailyClosingRepository.findPaged(
+                    0, 2, null, null, "closedAt", "asc"
+            );
+
             assertNotNull(sortedByClosedAt);
         });
     }
 
     @Test
-    @DisplayName("Offset boundary: valid large positive offset executes without SQL error")
+    @DisplayName("Large safe offset executes without SQL error")
     void testLargeSafeOffsetExecutesWithoutSqlError() {
         getTransactionTemplate().executeWithoutResult(status -> {
             status.setRollbackOnly();
 
-            // Querying a high offset beyond data range returns empty list cleanly without PostgreSQL error
-            var results = auditLogRepository.findPaged(1_000_000, 20, null, null, null, "createdAt", "desc");
+            var results = auditLogRepository.findPaged(
+                    1_000_000,
+                    20,
+                    null,
+                    null,
+                    null,
+                    "createdAt",
+                    "desc"
+            );
+
             assertNotNull(results);
             assertTrue(results.isEmpty());
         });

@@ -93,7 +93,10 @@ public class IntentUnderstandingService {
             "profit",
             "revenue",
             "balance",
-            "product"
+            "product",
+            "brand", "category", "ledger", "statement", "analytics", "report", "dashboard",
+            "role", "permission", "settings", "tax setup", "tax configuration", "expense category",
+            "sales return", "purchase return", "cash register", "daily closing", "part number"
     ));
 
     private final ChatClient chatClient;
@@ -136,7 +139,17 @@ public class IntentUnderstandingService {
                     .content();
 
             IntentPlan parsed = parseResponse(rawResponse);
-            return parsed != null ? parsed : fallback(currentRequest);
+            if (parsed == null) {
+                return fallback(currentRequest);
+            }
+            // The model may incorrectly label a concrete ERP-data question as GENERAL.
+            // Preserve approved-document routing, but do not let a weak general label
+            // bypass the verified ERP query planner for a known business domain.
+            if (parsed.kind() == IntentKind.GENERAL
+                    && matchesAny(ERP_TERMS, currentRequest.toLowerCase(Locale.ROOT))) {
+                return fallback(currentRequest);
+            }
+            return parsed;
 
         } catch (Exception exception) {
             // Do not log user prompts, conversation history, or raw model output.
