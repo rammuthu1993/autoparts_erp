@@ -714,8 +714,9 @@ public class CashRegisterServiceImpl implements CashRegisterService {
         CashRegisterSession session = cashRegisterRepository
                 .findOpenSessionForUserUpdate(userId)
                 .orElseThrow(() ->
-                        new IllegalStateException(
-                                "No open cash register session found for the current user"
+                        new ResponseStatusException(
+                                HttpStatus.CONFLICT,
+                                "No open cash register session found for the current user. Please open a cash register session first."
                         )
                 );
 

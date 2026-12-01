@@ -220,4 +220,28 @@ class GlobalExceptionHandlerTest {
         assertTrue(
                 response.getBody().message().contains("Reference:"));
     }
+
+    @Test
+    void mapsIllegalArgumentExceptionToBadRequestWithMessage() {
+        var response = handler.handleIllegalArgumentException(
+                new IllegalArgumentException("Message must not be blank"),
+                request()
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        assertEquals("Message must not be blank", response.getBody().message());
+        assertEquals("Bad Request", response.getBody().error());
+    }
+
+    @Test
+    void mapsIllegalStateExceptionToConflictWithMessage() {
+        var response = handler.handleIllegalStateException(
+                new IllegalStateException("No open cash register session found for the current user"),
+                request()
+        );
+
+        assertEquals(HttpStatus.CONFLICT, response.getStatusCode());
+        assertEquals("No open cash register session found for the current user", response.getBody().message());
+        assertEquals("Conflict", response.getBody().error());
+    }
 }

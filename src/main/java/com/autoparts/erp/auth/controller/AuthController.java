@@ -5,6 +5,8 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.web.bind.annotation.*;
@@ -22,7 +24,9 @@ import com.autoparts.erp.auth.dto.VerifyOtpResponse;
 import com.autoparts.erp.auth.security.CurrentUserService;
 import com.autoparts.erp.auth.service.AuthService;
 import com.autoparts.erp.auth.service.PasswordRecoveryService;
+import com.autoparts.erp.auth.service.RefreshTokenCookieService;
 import com.autoparts.erp.auth.service.RefreshTokenService;
+import com.autoparts.erp.security.ratelimit.ClientIpResolver;
 
 @RestController
 @RequestMapping("/api/v1/auth")
@@ -30,47 +34,131 @@ public class AuthController {
 
 	private final AuthService authService;
 	private final RefreshTokenService refreshTokenService;
+	private final RefreshTokenCookieService refreshTokenCookieService;
 	private final PasswordRecoveryService passwordRecoveryService;
 	private final CurrentUserService currentUserService;
+	private final ClientIpResolver clientIpResolver;
 
 	public AuthController(
 			AuthService authService,
 			RefreshTokenService refreshTokenService,
+			RefreshTokenCookieService refreshTokenCookieService,
 			PasswordRecoveryService passwordRecoveryService,
-			CurrentUserService currentUserService
+			CurrentUserService currentUserService,
+			ClientIpResolver clientIpResolver
 	) {
 		this.authService = authService;
 		this.refreshTokenService = refreshTokenService;
+		this.refreshTokenCookieService = refreshTokenCookieService;
 		this.passwordRecoveryService = passwordRecoveryService;
 		this.currentUserService = currentUserService;
+		this.clientIpResolver = clientIpResolver;
 	}
 
 	@SecurityRequirements
 	@PostMapping("/login")
-	public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
-		return ResponseEntity.ok(authService.login(request));
+	public ResponseEntity<LoginResponse> login(
+			@Valid @RequestBody LoginRequest request,
+			HttpServletRequest servletRequest
+	) {
+		LoginResponse loginResponse = authService.login(
+				request,
+				servletRequest.getHeader("User-Agent"),
+				clientIpResolver.resolveClientIp(servletRequest)
+		);
+		ResponseCookie cookie = refreshTokenCookieService.buildRefreshTokenCookie(
+				loginResponse.refreshToken(),
+				loginResponse.refreshExpiresInSeconds()
+		);
+		LoginResponse body = new LoginResponse(
+				loginResponse.accessToken(),
+				null,
+				loginResponse.tokenType(),
+				loginResponse.expiresInSeconds(),
+				loginResponse.refreshExpiresInSeconds(),
+				loginResponse.username()
+		);
+		return ResponseEntity.ok()
+				.header(HttpHeaders.SET_COOKIE, cookie.toString())
+				.body(body);
 	}
 
 	@SecurityRequirements
 	@PostMapping("/refresh")
-	public ResponseEntity<LoginResponse> refresh(@Valid @RequestBody RefreshTokenRequest request) {
+	public ResponseEntity<LoginResponse> refresh(
+			@RequestBody(required = false) RefreshTokenRequest request,
+			HttpServletRequest servletRequest
+	) {
+		String cookieToken = refreshTokenCookieService.extractRefreshToken(servletRequest).orElse(null);
+		if (cookieToken != null) {
+			refreshTokenCookieService.validateCookieRequestOrigin(servletRequest);
+		}
+		String rawRefreshToken = cookieToken != null
+				? cookieToken
+				: (request != null ? request.refreshToken() : null);
 
-		RefreshTokenService.RotatedTokens tokens = refreshTokenService.refresh(request.refreshToken())
-				.orElseThrow(() -> new BadCredentialsException("Invalid or expired refresh token."));
+		if (rawRefreshToken == null || rawRefreshToken.isBlank()) {
+			ResponseCookie clearedCookie = refreshTokenCookieService.clearRefreshTokenCookie();
+			return ResponseEntity.status(401)
+					.header(HttpHeaders.SET_COOKIE, clearedCookie.toString())
+					.build();
+		}
 
-		LoginResponse response = new LoginResponse(tokens.accessToken(), tokens.refreshToken(), "Bearer",
-				tokens.expiresInSeconds(), tokens.refreshExpiresInSeconds(), tokens.username());
+		RefreshTokenService.RotatedTokens tokens = refreshTokenService.refresh(
+						rawRefreshToken,
+						servletRequest.getHeader("User-Agent"),
+						clientIpResolver.resolveClientIp(servletRequest)
+				)
+				.orElse(null);
 
-		return ResponseEntity.ok(response);
+		if (tokens == null) {
+			ResponseCookie clearedCookie = refreshTokenCookieService.clearRefreshTokenCookie();
+			return ResponseEntity.status(401)
+					.header(HttpHeaders.SET_COOKIE, clearedCookie.toString())
+					.build();
+		}
+
+		ResponseCookie rotatedCookie = refreshTokenCookieService.buildRefreshTokenCookie(
+				tokens.refreshToken(),
+				tokens.refreshExpiresInSeconds()
+		);
+
+		LoginResponse response = new LoginResponse(
+				tokens.accessToken(),
+				cookieToken != null ? null : tokens.refreshToken(),
+				"Bearer",
+				tokens.expiresInSeconds(),
+				tokens.refreshExpiresInSeconds(),
+				tokens.username()
+		);
+
+		return ResponseEntity.ok()
+				.header(HttpHeaders.SET_COOKIE, rotatedCookie.toString())
+				.body(response);
 	}
 
 	@SecurityRequirements
 	@PostMapping("/logout")
-	public ResponseEntity<Void> logout(@Valid @RequestBody RefreshTokenRequest request) {
+	public ResponseEntity<Void> logout(
+			@RequestBody(required = false) RefreshTokenRequest request,
+			HttpServletRequest servletRequest
+	) {
+		String cookieToken = refreshTokenCookieService.extractRefreshToken(servletRequest).orElse(null);
+		if (cookieToken != null) {
+			refreshTokenCookieService.validateCookieRequestOrigin(servletRequest);
+		}
+		String rawRefreshToken = cookieToken != null
+				? cookieToken
+				: (request != null ? request.refreshToken() : null);
 
-		refreshTokenService.revokeRefreshToken(request.refreshToken());
+		if (rawRefreshToken != null && !rawRefreshToken.isBlank()) {
+			refreshTokenService.revokeRefreshToken(rawRefreshToken);
+		}
 
-		return ResponseEntity.noContent().build();
+		ResponseCookie clearedCookie = refreshTokenCookieService.clearRefreshTokenCookie();
+		return ResponseEntity.noContent()
+				.header(HttpHeaders.SET_COOKIE, clearedCookie.toString())
+				.build();
 	}
 
 	@PostMapping("/change-password")

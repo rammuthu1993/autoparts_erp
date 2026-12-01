@@ -7,4 +7,8 @@ import com.autoparts.erp.auth.dto.LoginResponse;
 public interface AuthService {
 
     LoginResponse login(LoginRequest request);
+
+    default LoginResponse login(LoginRequest request, String userAgent, String ipAddress) {
+        return login(request);
+    }
 }

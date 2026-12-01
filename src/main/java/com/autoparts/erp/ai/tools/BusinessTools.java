@@ -10,6 +10,8 @@ import java.sql.Types;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Executes permission-checked, parameterized read-only ERP queries across
@@ -99,6 +101,25 @@ public class BusinessTools {
                       COALESCE(SUM(GREATEST(qty-quarantine_qty-scrap_qty,0)*selling_price),0) AS available_stock_retail_value
                     FROM products WHERE active=TRUE
                     """;
+            case "CATEGORY_INVENTORY_VALUE" -> """
+                    SELECT c.name AS category,COUNT(*) AS product_count,COALESCE(SUM(p.qty),0) AS total_units,
+                      COALESCE(SUM(GREATEST(p.qty-p.quarantine_qty-p.scrap_qty,0)*p.purchase_price),0) AS stock_cost_value,
+                      COALESCE(SUM(GREATEST(p.qty-p.quarantine_qty-p.scrap_qty,0)*p.selling_price),0) AS stock_retail_value
+                    FROM products p JOIN product_categories c ON c.id=p.category_id
+                    WHERE p.active=TRUE
+                    GROUP BY c.id,c.name ORDER BY stock_cost_value DESC LIMIT :limit
+                    """;
+            case "PRODUCT_NO_SALES" -> """
+                    SELECT p.product_code,p.part_no,p.name,p.qty AS current_stock,p.selling_price
+                    FROM products p
+                    WHERE p.active=TRUE AND NOT EXISTS (
+                      SELECT 1 FROM sales_products sp JOIN sales s ON s.id=sp.sale_id
+                      WHERE s.status='COMPLETED' AND sp.product_code=p.product_code
+                        AND (CAST(:fromDate AS date) IS NULL OR s.sale_date>=:fromDate)
+                        AND (CAST(:toDate AS date) IS NULL OR s.sale_date<=:toDate)
+                    )
+                    ORDER BY p.qty DESC,p.name LIMIT :limit
+                    """;
             case "INVENTORY_MOVEMENTS" -> """
                     SELECT im.created_at,im.movement_type,im.reference_type,im.reference_id,p.product_code,p.name,
                       im.quantity_change,im.quantity_before,im.quantity_after,im.notes
@@ -107,11 +128,42 @@ public class BusinessTools {
                       AND (CAST(:fromDate AS date) IS NULL OR im.created_at::date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR im.created_at::date<=:toDate)
                     ORDER BY im.created_at DESC LIMIT :limit
                     """;
+            case "PRODUCT_PRICE_HISTORY" -> """
+                    SELECT p.product_code,p.part_no,p.name,pph.purchase_price,pph.selling_price,pph.change_source,pph.effective_at
+                    FROM product_price_history pph JOIN products p ON p.id=pph.product_id
+                    WHERE (:term='%%' OR LOWER(p.name) LIKE :term OR LOWER(p.product_code) LIKE :term OR LOWER(p.part_no) LIKE :term)
+                    ORDER BY pph.effective_at DESC LIMIT :limit
+                    """;
+            case "UNIT_LIST" -> "SELECT unit_code,unit_name,symbol,decimal_allowed,active FROM units WHERE active=TRUE ORDER BY unit_name LIMIT :limit";
+            case "PRODUCT_TAX_MAPPINGS" -> """
+                    SELECT p.product_code,p.name,ptm.hsn_code,tr.tax_name,tr.gst_rate,ptm.effective_from,ptm.effective_to
+                    FROM products p
+                    LEFT JOIN product_tax_mapping ptm ON ptm.product_id=p.id AND (ptm.effective_to IS NULL OR ptm.effective_to>=CURRENT_DATE)
+                    LEFT JOIN tax_rates tr ON tr.id=ptm.tax_rate_id
+                    WHERE p.active=TRUE AND (:term='%%' OR LOWER(p.name) LIKE :term OR LOWER(p.product_code) LIKE :term)
+                    ORDER BY p.name LIMIT :limit
+                    """;
             case "SALES_SUMMARY" -> """
                     SELECT COUNT(*) AS invoice_count,COALESCE(SUM(grand_total),0) AS sales_total,
                       COALESCE(SUM(discount_amount),0) AS discount_total,COALESCE(SUM(total_tax_amount),0) AS tax_total,
                       COALESCE(SUM(paid_amount),0) AS paid_total,COALESCE(SUM(balance_amount),0) AS receivable_balance
                     FROM sales WHERE status='COMPLETED' AND (CAST(:fromDate AS date) IS NULL OR sale_date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR sale_date<=:toDate)
+                    """;
+            case "SALES_MONTHLY_TREND" -> """
+                    SELECT TO_CHAR(DATE_TRUNC('month',sale_date),'YYYY-MM') AS month,
+                      COUNT(*) AS invoice_count,COALESCE(SUM(grand_total),0) AS sales_total,
+                      COALESCE(AVG(grand_total),0) AS avg_invoice_value
+                    FROM sales WHERE status='COMPLETED'
+                      AND (CAST(:fromDate AS date) IS NULL OR sale_date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR sale_date<=:toDate)
+                    GROUP BY DATE_TRUNC('month',sale_date)
+                    ORDER BY sales_total DESC,month DESC LIMIT :limit
+                    """;
+            case "PRODUCT_TOP_REVENUE" -> """
+                    SELECT sp.product_code,sp.product_name,SUM(sp.line_total) AS total_revenue,
+                      SUM(sp.quantity) AS quantity_sold,COUNT(DISTINCT sp.sale_id) AS invoice_count
+                    FROM sales_products sp JOIN sales s ON s.id=sp.sale_id
+                    WHERE s.status='COMPLETED' AND (CAST(:fromDate AS date) IS NULL OR s.sale_date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR s.sale_date<=:toDate)
+                    GROUP BY sp.product_code,sp.product_name ORDER BY total_revenue DESC LIMIT :limit
                     """;
             case "SALES_INVOICE_SEARCH" -> """
                     SELECT s.invoice_number,s.sale_date,s.customer_name,s.customer_phone,s.subtotal,s.discount_amount,
@@ -119,6 +171,13 @@ public class BusinessTools {
                     FROM sales s WHERE (:term='%%' OR LOWER(s.invoice_number) LIKE :term OR LOWER(COALESCE(s.customer_name,'')) LIKE :term OR s.customer_phone LIKE :term)
                       AND (CAST(:fromDate AS date) IS NULL OR s.sale_date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR s.sale_date<=:toDate)
                     ORDER BY s.sale_date DESC,s.id DESC LIMIT :limit
+                    """;
+            case "SALES_INVOICE_ITEMS" -> """
+                    SELECT s.invoice_number,s.sale_date,sp.product_code,sp.product_name,sp.quantity,sp.unit_price,sp.line_total
+                    FROM sales_products sp JOIN sales s ON s.id=sp.sale_id
+                    WHERE (:term='%%' OR LOWER(s.invoice_number) LIKE :term OR LOWER(sp.product_code) LIKE :term OR LOWER(sp.product_name) LIKE :term)
+                      AND (CAST(:fromDate AS date) IS NULL OR s.sale_date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR s.sale_date<=:toDate)
+                    ORDER BY s.sale_date DESC,sp.id DESC LIMIT :limit
                     """;
             case "SALES_TOP_PRODUCTS" -> """
                     SELECT sp.product_code,sp.product_name,SUM(sp.quantity) AS quantity_sold,
@@ -148,6 +207,21 @@ public class BusinessTools {
                       AND (CAST(:fromDate AS date) IS NULL OR pu.purchase_date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR pu.purchase_date<=:toDate)
                     ORDER BY pu.purchase_date DESC,pu.id DESC LIMIT :limit
                     """;
+            case "PURCHASE_ITEMS" -> """
+                    SELECT pu.purchase_number,pu.purchase_date,p.product_code,p.name AS product_name,
+                      pi.quantity,pi.purchase_price,pi.discount_amount,pi.tax_amount,pi.line_total
+                    FROM purchase_items pi JOIN purchases pu ON pu.id=pi.purchase_id JOIN products p ON p.id=pi.product_id
+                    WHERE (:term='%%' OR LOWER(pu.purchase_number) LIKE :term OR LOWER(p.product_code) LIKE :term OR LOWER(p.name) LIKE :term)
+                      AND (CAST(:fromDate AS date) IS NULL OR pu.purchase_date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR pu.purchase_date<=:toDate)
+                    ORDER BY pu.purchase_date DESC,pi.id DESC LIMIT :limit
+                    """;
+            case "PURCHASE_TOP_PRODUCTS" -> """
+                    SELECT p.product_code,p.name AS product_name,SUM(pi.quantity) AS quantity_purchased,
+                      SUM(pi.line_total) AS total_purchase_value,COUNT(DISTINCT pi.purchase_id) AS purchase_count
+                    FROM purchase_items pi JOIN purchases pu ON pu.id=pi.purchase_id JOIN products p ON p.id=pi.product_id
+                    WHERE pu.status='RECEIVED' AND (CAST(:fromDate AS date) IS NULL OR pu.purchase_date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR pu.purchase_date<=:toDate)
+                    GROUP BY p.id,p.product_code,p.name ORDER BY quantity_purchased DESC LIMIT :limit
+                    """;
             case "PURCHASE_PAYMENT_SUMMARY" -> """
                     SELECT pp.payment_method,COUNT(*) AS payment_count,SUM(pp.amount) AS paid_amount
                     FROM purchase_payments pp JOIN purchases pu ON pu.id=pp.purchase_id
@@ -165,6 +239,28 @@ public class BusinessTools {
                     ORDER BY s.sale_date DESC LIMIT :limit
                     """;
             case "CUSTOMER_COUNT" -> "SELECT COUNT(*) AS active_customer_count FROM customers WHERE active=TRUE";
+            case "CUSTOMER_TOP" -> """
+                    SELECT COALESCE(c.customer_code,'WALK-IN') AS customer_code,
+                      COALESCE(c.customer_name,s.customer_name,'Walk-in customer') AS customer_name,
+                      COUNT(*) AS invoice_count,SUM(s.grand_total) AS total_spent,
+                      SUM(s.paid_amount) AS total_paid,SUM(s.balance_amount) AS outstanding_balance
+                    FROM sales s LEFT JOIN customers c ON c.id=s.customer_id
+                    WHERE s.status='COMPLETED'
+                      AND (CAST(:fromDate AS date) IS NULL OR s.sale_date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR s.sale_date<=:toDate)
+                    GROUP BY c.id,c.customer_code,c.customer_name,COALESCE(c.customer_name,s.customer_name,'Walk-in customer')
+                    ORDER BY total_spent DESC LIMIT :limit
+                    """;
+            case "CUSTOMER_TOP_BY_UNITS" -> """
+                    SELECT COALESCE(c.customer_code,'WALK-IN') AS customer_code,
+                      COALESCE(c.customer_name,s.customer_name,'Walk-in customer') AS customer_name,
+                      SUM(sp.quantity) AS total_units_purchased,SUM(sp.line_total) AS total_sales_value,
+                      COUNT(DISTINCT s.id) AS invoice_count
+                    FROM sales_products sp JOIN sales s ON s.id=sp.sale_id LEFT JOIN customers c ON c.id=s.customer_id
+                    WHERE s.status='COMPLETED'
+                      AND (CAST(:fromDate AS date) IS NULL OR s.sale_date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR s.sale_date<=:toDate)
+                    GROUP BY c.id,c.customer_code,c.customer_name,COALESCE(c.customer_name,s.customer_name,'Walk-in customer')
+                    ORDER BY total_units_purchased DESC LIMIT :limit
+                    """;
             case "CUSTOMER_SEARCH" -> """
                     SELECT customer_code,customer_name,phone,email,city,state,customer_type,active
                     FROM customers WHERE (:term='%%' OR LOWER(customer_name) LIKE :term OR LOWER(customer_code) LIKE :term OR phone LIKE :term)
@@ -194,6 +290,29 @@ public class BusinessTools {
                     ORDER BY pu.purchase_date DESC LIMIT :limit
                     """;
             case "SUPPLIER_COUNT" -> "SELECT COUNT(*) AS active_supplier_count FROM suppliers WHERE active=TRUE";
+            case "SUPPLIER_TOP" -> """
+                    SELECT su.supplier_code,su.supplier_name,COUNT(*) AS purchase_count,
+                      COALESCE(SUM(pu.grand_total),0) AS total_purchased
+                    FROM purchases pu JOIN suppliers su ON su.id=pu.supplier_id
+                    WHERE pu.status='RECEIVED'
+                      AND (CAST(:fromDate AS date) IS NULL OR pu.purchase_date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR pu.purchase_date<=:toDate)
+                    GROUP BY su.id,su.supplier_code,su.supplier_name
+                    ORDER BY total_purchased DESC LIMIT :limit
+                    """;
+            case "SUPPLIER_BALANCES" -> """
+                    SELECT su.supplier_code,su.supplier_name,COUNT(*) AS purchase_count,
+                      COALESCE(SUM(pu.grand_total),0) AS purchased_total,
+                      COALESCE(SUM(COALESCE(pay.paid_amount,0)),0) AS paid_total,
+                      COALESCE(SUM(GREATEST(pu.grand_total-COALESCE(pay.paid_amount,0),0)),0) AS outstanding_balance
+                    FROM purchases pu JOIN suppliers su ON su.id=pu.supplier_id
+                    LEFT JOIN (SELECT purchase_id,SUM(amount) paid_amount FROM purchase_payments GROUP BY purchase_id) pay ON pay.purchase_id=pu.id
+                    WHERE pu.status='RECEIVED'
+                      AND (:term='%%' OR LOWER(su.supplier_name) LIKE :term OR LOWER(su.supplier_code) LIKE :term)
+                      AND (CAST(:fromDate AS date) IS NULL OR pu.purchase_date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR pu.purchase_date<=:toDate)
+                    GROUP BY su.id,su.supplier_code,su.supplier_name
+                    HAVING COALESCE(SUM(GREATEST(pu.grand_total-COALESCE(pay.paid_amount,0),0)),0)>0
+                    ORDER BY outstanding_balance DESC LIMIT :limit
+                    """;
             case "SUPPLIER_SEARCH" -> """
                     SELECT supplier_code,supplier_name,contact_person,phone,email,city,state,supplier_type,active
                     FROM suppliers WHERE (:term='%%' OR LOWER(supplier_name) LIKE :term OR LOWER(supplier_code) LIKE :term OR phone LIKE :term)
@@ -219,6 +338,20 @@ public class BusinessTools {
             case "EXPENSE_SUMMARY" -> """
                     SELECT COUNT(*) AS expense_count,COALESCE(SUM(amount),0) AS expense_total
                     FROM expenses WHERE status='ACTIVE' AND (CAST(:fromDate AS date) IS NULL OR expense_date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR expense_date<=:toDate)
+                    """;
+            case "EXPENSE_DETAILS" -> """
+                    SELECT e.expense_date,ec.name AS category,e.title,e.amount,e.payment_method,e.reference_number,e.status
+                    FROM expenses e JOIN expense_categories ec ON ec.id=e.category_id
+                    WHERE (:term='%%' OR LOWER(ec.name) LIKE :term OR LOWER(e.title) LIKE :term)
+                      AND (CAST(:fromDate AS date) IS NULL OR e.expense_date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR e.expense_date<=:toDate)
+                    ORDER BY e.expense_date DESC,e.id DESC LIMIT :limit
+                    """;
+            case "EXPENSE_BY_CATEGORY" -> """
+                    SELECT ec.name AS category,COUNT(*) AS expense_count,COALESCE(SUM(e.amount),0) AS total_amount
+                    FROM expenses e JOIN expense_categories ec ON ec.id=e.category_id
+                    WHERE e.status='ACTIVE'
+                      AND (CAST(:fromDate AS date) IS NULL OR e.expense_date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR e.expense_date<=:toDate)
+                    GROUP BY ec.name ORDER BY total_amount DESC LIMIT :limit
                     """;
             case "SALES_RETURN_SUMMARY" -> """
                     SELECT COUNT(*) AS return_count,COALESCE(SUM(total_return_amount),0) AS returned_amount
@@ -263,6 +396,15 @@ public class BusinessTools {
                       COALESCE(SUM(difference) FILTER(WHERE status='CLOSED'),0) AS net_cash_difference
                     FROM cash_register_sessions WHERE (CAST(:fromDate AS date) IS NULL OR opened_at::date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR opened_at::date<=:toDate)
                     """;
+            case "CASH_MOVEMENTS" -> """
+                    SELECT cr.name AS register_name,crm.movement_type,crm.source_type,crm.amount,crm.description,crm.created_at
+                    FROM cash_register_movements crm
+                    JOIN cash_register_sessions crs ON crs.id=crm.session_id
+                    JOIN cash_registers cr ON cr.id=crs.cash_register_id
+                    WHERE (CAST(:fromDate AS date) IS NULL OR crm.created_at::date>=:fromDate)
+                      AND (CAST(:toDate AS date) IS NULL OR crm.created_at::date<=:toDate)
+                    ORDER BY crm.created_at DESC LIMIT :limit
+                    """;
             case "DAILY_CLOSING_SUMMARY" -> """
                     SELECT business_date,sales_count,sales_total,sales_paid_total,sales_balance_total,purchase_count,purchase_total,
                       expense_count,expense_total,cash_expected_total,cash_actual_total,cash_difference_total,closed_at
@@ -273,6 +415,11 @@ public class BusinessTools {
                     SELECT tax_name,gst_rate,cgst_rate,sgst_rate,igst_rate,effective_from,effective_to,active
                     FROM tax_rates WHERE active=TRUE AND (effective_to IS NULL OR effective_to>=CURRENT_DATE)
                     ORDER BY gst_rate,effective_from DESC LIMIT :limit
+                    """;
+            case "USER_LIST" -> """
+                    SELECT u.username,u.enabled,COALESCE(STRING_AGG(r.name, ', ' ORDER BY r.name),'NONE') AS roles
+                    FROM users u LEFT JOIN user_roles ur ON ur.user_id=u.id LEFT JOIN roles r ON r.id=ur.role_id
+                    GROUP BY u.id,u.username,u.enabled ORDER BY u.username LIMIT :limit
                     """;
             case "ROLE_LIST" -> "SELECT name,description,created_at FROM roles ORDER BY name LIMIT :limit";
             case "PERMISSION_LIST" -> "SELECT module,code,name,description,action,enabled FROM permissions WHERE enabled=TRUE AND (:term='%%' OR LOWER(module) LIKE :term OR LOWER(code) LIKE :term OR LOWER(name) LIKE :term) ORDER BY module,action LIMIT :limit";
@@ -300,6 +447,99 @@ public class BusinessTools {
                     """;
             default -> throw new IllegalArgumentException("Unsupported ERP tool: " + toolName);
         };
+    }
+
+    private static final Map<String, Set<String>> APPROVED_SCHEMA = Map.ofEntries(
+            Map.entry("customers", Set.of("id", "customer_code", "customer_name", "phone", "city", "state", "active")),
+            Map.entry("suppliers", Set.of("id", "supplier_code", "supplier_name", "phone", "city", "state", "active")),
+            Map.entry("products", Set.of("id", "product_code", "part_no", "name", "qty", "minimum_stock", "selling_price", "purchase_price", "brand_id", "category_id", "active")),
+            Map.entry("product_brands", Set.of("id", "name", "active")),
+            Map.entry("product_categories", Set.of("id", "name", "active")),
+            Map.entry("sales", Set.of("id", "invoice_number", "sale_date", "customer_id", "customer_name", "grand_total", "paid_amount", "balance_amount", "status")),
+            Map.entry("sales_products", Set.of("id", "sale_id", "product_code", "product_name", "quantity", "line_total")),
+            Map.entry("purchases", Set.of("id", "purchase_number", "purchase_date", "supplier_id", "grand_total", "status")),
+            Map.entry("purchase_items", Set.of("id", "purchase_id", "product_id", "quantity", "line_total")),
+            Map.entry("expenses", Set.of("id", "category_id", "expense_date", "title", "amount", "payment_method", "status")),
+            Map.entry("expense_categories", Set.of("id", "name", "active"))
+    );
+
+    private static final Map<String, String> TABLE_PERMISSIONS = Map.ofEntries(
+            Map.entry("customers", "CUSTOMERS.VIEW"),
+            Map.entry("suppliers", "SUPPLIERS.VIEW"),
+            Map.entry("products", "PRODUCTS.VIEW"),
+            Map.entry("product_brands", "BRANDS.VIEW"),
+            Map.entry("product_categories", "CATEGORIES.VIEW"),
+            Map.entry("sales", "SALES.VIEW"),
+            Map.entry("sales_products", "SALES.VIEW"),
+            Map.entry("purchases", "PURCHASES.VIEW"),
+            Map.entry("purchase_items", "PURCHASES.VIEW"),
+            Map.entry("expenses", "EXPENSES.VIEW"),
+            Map.entry("expense_categories", "EXPENSES.VIEW")
+    );
+
+    private static final Set<String> APPROVED_JOINS = Set.of(
+            "sales->customers:customer_id=id",
+            "sales_products->sales:sale_id=id",
+            "purchases->suppliers:supplier_id=id",
+            "purchase_items->purchases:purchase_id=id",
+            "purchase_items->products:product_id=id",
+            "products->product_brands:brand_id=id",
+            "products->product_categories:category_id=id",
+            "expenses->expense_categories:category_id=id"
+    );
+
+    private static final Pattern NON_SELECT_SQL = Pattern.compile(
+            "(?i)\\b(insert|update|delete|drop|alter|truncate|create|grant|revoke|execute)\\b"
+    );
+
+    public String compileSafeDynamicQuery(DynamicQuerySpec spec, AiSecurityService.AiUser user) {
+        if (spec == null || spec.table() == null || !APPROVED_SCHEMA.containsKey(spec.table())) {
+            throw new IllegalArgumentException("Unknown or unapproved ERP table.");
+        }
+        security.requirePermission(user.subject(), TABLE_PERMISSIONS.get(spec.table()));
+        Set<String> baseCols = APPROVED_SCHEMA.get(spec.table());
+        if (spec.columns() == null || spec.columns().isEmpty()) {
+            throw new IllegalArgumentException("At least one column must be selected.");
+        }
+        for (String col : spec.columns()) {
+            if (col == null || NON_SELECT_SQL.matcher(col).find()) {
+                throw new IllegalArgumentException("Invalid or unsafe SQL expression.");
+            }
+            if (!baseCols.contains(col) && (spec.joinTable() == null
+                    || !APPROVED_SCHEMA.getOrDefault(spec.joinTable(), Set.of()).contains(col))) {
+                throw new IllegalArgumentException("Unknown or unauthorized column: " + col);
+            }
+        }
+        if (spec.joinTable() != null && !spec.joinTable().isBlank()) {
+            if (!APPROVED_SCHEMA.containsKey(spec.joinTable())) {
+                throw new IllegalArgumentException("Unknown join table.");
+            }
+            security.requirePermission(user.subject(), TABLE_PERMISSIONS.get(spec.joinTable()));
+            String joinKey = spec.table() + "->" + spec.joinTable() + ":" + spec.joinLeftCol() + "=" + spec.joinRightCol();
+            if (!APPROVED_JOINS.contains(joinKey)) {
+                throw new IllegalArgumentException("Invalid join relationship: " + joinKey);
+            }
+        }
+        int safeLimit = Math.max(1, Math.min(spec.limit() <= 0 ? 20 : spec.limit(), 100));
+        String cols = String.join(", ", spec.columns());
+        StringBuilder sql = new StringBuilder("SELECT ").append(cols).append(" FROM ").append(spec.table());
+        if (spec.joinTable() != null && !spec.joinTable().isBlank()) {
+            sql.append(" JOIN ").append(spec.joinTable())
+                    .append(" ON ").append(spec.table()).append('.').append(spec.joinLeftCol())
+                    .append(" = ").append(spec.joinTable()).append('.').append(spec.joinRightCol());
+        }
+        sql.append(" LIMIT ").append(safeLimit);
+        return sql.toString();
+    }
+
+    public record DynamicQuerySpec(
+            String table,
+            List<String> columns,
+            String joinTable,
+            String joinLeftCol,
+            String joinRightCol,
+            int limit
+    ) {
     }
 
     public record ToolInvocation(

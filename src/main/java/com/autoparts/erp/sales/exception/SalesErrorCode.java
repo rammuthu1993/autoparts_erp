@@ -57,7 +57,10 @@ public enum SalesErrorCode implements ApiErrorCodeDefinition {
 	SALES_CANCELLATION_REFUND_NOT_FOUND(HttpStatus.NOT_FOUND, "Cancellation refund record not found"),
 
 	SALES_CANCELLATION_PERIOD_LOCKED(HttpStatus.CONFLICT,
-			"Cannot cancel invoice in a closed accounting period");
+			"Cannot cancel invoice in a closed accounting period"),
+
+	CASH_REGISTER_REQUIRED(HttpStatus.CONFLICT,
+			"Create at least one active cash register before creating or completing a sales invoice");
 	
 
 	private final HttpStatus status;

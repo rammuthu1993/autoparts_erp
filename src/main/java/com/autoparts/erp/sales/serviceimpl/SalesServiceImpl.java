@@ -21,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.autoparts.erp.auth.security.annotation.RequiresPermission;
 
 import com.autoparts.erp.auth.security.annotation.SalesAccess;
+import com.autoparts.erp.cashregister.dto.CashRegisterResponse;
 import com.autoparts.erp.cashregister.enums.CashMovementSourceType;
 import com.autoparts.erp.cashregister.enums.CashMovementType;
 import com.autoparts.erp.cashregister.service.CashRegisterService;
@@ -175,6 +176,7 @@ public class SalesServiceImpl implements SalesService {
             request.saleDate()
         );
 
+        requireActiveCashRegisterExists();
         validateRequest(request);
         validateInitialPayments(request.payments());
         requireConfiguredSalesStatus(SalesStatus.DRAFT);
@@ -262,6 +264,7 @@ public class SalesServiceImpl implements SalesService {
     @Transactional
     @RequiresPermission("SALES.CREATE")
     public SalesResponse updateDraft(UUID saleUuid, SalesCreateRequest request) {
+        requireActiveCashRegisterExists();
         validateRequest(request);
         validateInitialPayments(request.payments());
 
@@ -650,6 +653,7 @@ public class SalesServiceImpl implements SalesService {
             "Sales invoice completion started for UUID {}",
             saleUuid
         );
+        requireActiveCashRegisterExists();
         requireConfiguredSalesStatus(SalesStatus.COMPLETED);
 
         Sales sale = salesRepository.findByUuidForUpdate(saleUuid)
@@ -2101,5 +2105,14 @@ public class SalesServiceImpl implements SalesService {
 
         // 9. Return updated invoice with payment history.
         return findByUuid(saleUuid);
+    }
+
+    private void requireActiveCashRegisterExists() {
+        List<CashRegisterResponse> registers = cashRegisterService.findAllRegisters();
+        boolean hasActiveRegister = registers != null && registers.stream()
+            .anyMatch(CashRegisterResponse::active);
+        if (!hasActiveRegister) {
+            throw new ApiException(SalesErrorCode.CASH_REGISTER_REQUIRED);
+        }
     }
 }

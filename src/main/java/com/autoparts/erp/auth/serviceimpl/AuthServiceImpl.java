@@ -58,6 +58,11 @@ public class AuthServiceImpl implements AuthService {
 
 	@Override
 	public LoginResponse login(LoginRequest request) {
+		return login(request, null, null);
+	}
+
+	@Override
+	public LoginResponse login(LoginRequest request, String userAgent, String ipAddress) {
 
 		String username = request.username().trim();
 
@@ -93,8 +98,9 @@ public class AuthServiceImpl implements AuthService {
 
 		AuthenticatedUserDetails userDetails = (AuthenticatedUserDetails) authentication.getPrincipal();
 
-		RefreshTokenService.IssuedRefreshToken refreshToken = refreshTokenService
-				.createRefreshToken(userDetails.getUserId());
+		RefreshTokenService.IssuedRefreshToken refreshToken = (userAgent == null && ipAddress == null)
+				? refreshTokenService.createRefreshToken(userDetails.getUserId())
+				: refreshTokenService.createRefreshToken(userDetails.getUserId(), userAgent, ipAddress);
 
 		String accessToken = jwtService.generateAccessToken(authentication);
 

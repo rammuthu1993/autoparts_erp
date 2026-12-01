@@ -211,14 +211,38 @@ public class GlobalExceptionHandler {
         return buildError(HttpStatus.BAD_REQUEST, "Bad Request", message, request);
     }
 
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<ApiError> handleIllegalArgumentException(
+            IllegalArgumentException exception, HttpServletRequest request) {
+        String message = exception.getMessage();
+        if (message == null || message.isBlank()) {
+            message = "Invalid request parameters.";
+        }
+        log.warn("Invalid request argument: path={}, message={}",
+                request.getRequestURI(), message);
+        return buildError(HttpStatus.BAD_REQUEST, "Bad Request", message, request);
+    }
+
+    @ExceptionHandler(IllegalStateException.class)
+    public ResponseEntity<ApiError> handleIllegalStateException(
+            IllegalStateException exception, HttpServletRequest request) {
+        String message = exception.getMessage();
+        if (message == null || message.isBlank()) {
+            message = "The requested operation cannot be completed in the current state.";
+        }
+        log.warn("Business state conflict: path={}, message={}",
+                request.getRequestURI(), message);
+        return buildError(HttpStatus.CONFLICT, "Conflict", message, request);
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiError> handleUnexpectedException(
             Exception exception,
             HttpServletRequest request) {
 
         String incidentId = UUID.randomUUID().toString();
-        log.error("Unhandled request failure. incidentId={}, path={}",
-                incidentId, request.getRequestURI(), exception);
+        log.error("Unhandled request failure. incidentId={}, path={}, type={}, message={}",
+                incidentId, request.getRequestURI(), exception.getClass().getSimpleName(), exception.getMessage());
 
         ApiError error = new ApiError(
                 Instant.now(),

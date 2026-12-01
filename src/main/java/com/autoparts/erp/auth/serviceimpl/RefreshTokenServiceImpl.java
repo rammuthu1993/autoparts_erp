@@ -55,6 +55,12 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
 	@Override
 	@Transactional
 	public IssuedRefreshToken createRefreshToken(Long userId) {
+		return createRefreshToken(userId, null, null);
+	}
+
+	@Override
+	@Transactional
+	public IssuedRefreshToken createRefreshToken(Long userId, String userAgent, String ipAddress) {
 
 		String rawToken = generateSecureToken();
 		String tokenHash = hashToken(rawToken);
@@ -63,7 +69,14 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
 
 		Instant expiresAt = Instant.now().plus(refreshTokenLifetime);
 
-		refreshTokenRepository.insert(userId, tokenHash, tokenFamily, expiresAt);
+		refreshTokenRepository.insert(
+				userId,
+				tokenHash,
+				tokenFamily,
+				expiresAt,
+				sanitizeUserAgent(userAgent),
+				sanitizeIpAddress(ipAddress)
+		);
 
 		return new IssuedRefreshToken(rawToken, refreshTokenLifetime.toSeconds());
 	}
@@ -74,6 +87,12 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
 	@Override
 	@Transactional
 	public Optional<RotatedTokens> refresh(String rawToken) {
+		return refresh(rawToken, null, null);
+	}
+
+	@Override
+	@Transactional
+	public Optional<RotatedTokens> refresh(String rawToken, String userAgent, String ipAddress) {
 
 		if (rawToken == null || rawToken.isBlank() || rawToken.length() > 256) {
 			return Optional.empty();
@@ -142,7 +161,14 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
 		// Keep the same token family during rotation.
 		Instant newExpiresAt = now.plus(refreshTokenLifetime);
 
-		refreshTokenRepository.insert(existingToken.userId(), newTokenHash, existingToken.tokenFamily(), newExpiresAt);
+		refreshTokenRepository.insert(
+				existingToken.userId(),
+				newTokenHash,
+				existingToken.tokenFamily(),
+				newExpiresAt,
+				sanitizeUserAgent(userAgent),
+				sanitizeIpAddress(ipAddress)
+		);
 
 		Authentication authentication = UsernamePasswordAuthenticationToken.authenticated(userDetails, null,
 				userDetails.getAuthorities());
@@ -208,5 +234,21 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
 
 			throw new IllegalStateException("SHA-256 algorithm is unavailable.", exception);
 		}
+	}
+
+	private String sanitizeUserAgent(String userAgent) {
+		if (userAgent == null || userAgent.isBlank()) {
+			return null;
+		}
+		String trimmed = userAgent.trim();
+		return trimmed.length() > 255 ? trimmed.substring(0, 255) : trimmed;
+	}
+
+	private String sanitizeIpAddress(String ipAddress) {
+		if (ipAddress == null || ipAddress.isBlank()) {
+			return null;
+		}
+		String trimmed = ipAddress.trim();
+		return trimmed.length() > 64 ? trimmed.substring(0, 64) : trimmed;
 	}
 }

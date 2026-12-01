@@ -43,7 +43,7 @@ public class ResponseService {
             }
             BusinessTools.ToolResult r = o.result();
             if (r.rows().isEmpty()) {
-                sb.append("I couldn't find matching records for **").append(r.description()).append("** in the ERP database.");
+                sb.append(formatEmptyResult(r.description(), o.invocation()));
             } else if (r.rows().size() == 1) {
                 sb.append(formatSingleRow(r.description(), r.rows().get(0)));
             } else {
@@ -62,6 +62,22 @@ public class ResponseService {
                 ? rawText.trim()
                 : "I couldn't generate a response. Please try again.";
         return new OrchestratedResponse(security.filterOutput(safe), List.of());
+    }
+
+    private static String formatEmptyResult(String description, BusinessTools.ToolInvocation inv) {
+        StringBuilder msg = new StringBuilder("No records found for **").append(description).append("**");
+        if (inv != null) {
+            if (inv.searchTerm() != null && !inv.searchTerm().isBlank()) {
+                msg.append(" matching '").append(inv.searchTerm()).append('\'');
+            }
+            if (inv.dateFrom() != null && inv.dateTo() != null) {
+                msg.append(" for period ").append(inv.dateFrom()).append(" to ").append(inv.dateTo());
+            } else if (inv.dateFrom() != null) {
+                msg.append(" from ").append(inv.dateFrom());
+            }
+        }
+        msg.append('.');
+        return msg.toString();
     }
 
     private static String formatSingleRow(String title, Map<String, Object> row) {

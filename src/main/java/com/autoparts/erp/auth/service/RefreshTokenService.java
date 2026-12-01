@@ -6,7 +6,15 @@ public interface RefreshTokenService {
 
     IssuedRefreshToken createRefreshToken(Long userId);
 
+    default IssuedRefreshToken createRefreshToken(Long userId, String userAgent, String ipAddress) {
+        return createRefreshToken(userId);
+    }
+
     Optional<RotatedTokens> refresh(String rawToken);
+
+    default Optional<RotatedTokens> refresh(String rawToken, String userAgent, String ipAddress) {
+        return refresh(rawToken);
+    }
 
     void revokeRefreshToken(String rawToken);
 

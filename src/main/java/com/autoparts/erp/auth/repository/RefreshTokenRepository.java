@@ -20,6 +20,17 @@ public interface RefreshTokenRepository {
             Instant expiresAt
     );
 
+    default void insert(
+            Long userId,
+            String tokenHash,
+            UUID tokenFamily,
+            Instant expiresAt,
+            String userAgent,
+            String ipAddress
+    ) {
+        insert(userId, tokenHash, tokenFamily, expiresAt);
+    }
+
     int revokeAndReplace(
             Long id,
             Instant revokedAt,

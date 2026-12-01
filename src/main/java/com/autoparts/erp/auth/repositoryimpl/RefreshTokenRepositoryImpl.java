@@ -46,15 +46,18 @@ public class RefreshTokenRepositoryImpl
             user_id,
             token_hash,
             token_family,
-            expires_at
+            expires_at,
+            user_agent,
+            ip_address
         )
-        VALUES (:userId, :tokenHash, :tokenFamily, :expiresAt)
+        VALUES (:userId, :tokenHash, :tokenFamily, :expiresAt, :userAgent, :ipAddress)
         """;
 
     private static final String REVOKE_AND_REPLACE_SQL = """
         UPDATE refresh_tokens
         SET
             revoked_at = :revokedAt,
+            last_used_at = :revokedAt,
             replaced_by_token_hash = :replacementTokenHash
         WHERE id = :id
           AND revoked_at IS NULL
@@ -100,11 +103,25 @@ public class RefreshTokenRepositoryImpl
             UUID tokenFamily,
             Instant expiresAt
     ) {
+        insert(userId, tokenHash, tokenFamily, expiresAt, null, null);
+    }
+
+    @Override
+    public void insert(
+            Long userId,
+            String tokenHash,
+            UUID tokenFamily,
+            Instant expiresAt,
+            String userAgent,
+            String ipAddress
+    ) {
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("userId", userId)
                 .addValue("tokenHash", tokenHash)
                 .addValue("tokenFamily", tokenFamily)
-                .addValue("expiresAt", java.sql.Timestamp.from(expiresAt));
+                .addValue("expiresAt", java.sql.Timestamp.from(expiresAt))
+                .addValue("userAgent", userAgent)
+                .addValue("ipAddress", ipAddress);
 
         jdbcTemplate.update(INSERT_SQL, params);
     }
