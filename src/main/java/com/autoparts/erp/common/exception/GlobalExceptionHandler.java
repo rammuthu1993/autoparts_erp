@@ -22,10 +22,10 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.server.ResponseStatusException;
 
-import com.autoparts.erp.ai.exception.AiExecutionInProgressException;
-import com.autoparts.erp.ai.exception.AiProviderResponseException;
-import com.autoparts.erp.ai.exception.AiProviderTimeoutException;
-import com.autoparts.erp.ai.exception.AiRateLimitExceededException;
+import com.autoparts.erp.ai.resilience.AiExecutionInProgressException;
+import com.autoparts.erp.ai.resilience.AiProviderResponseException;
+import com.autoparts.erp.ai.resilience.AiProviderTimeoutException;
+import com.autoparts.erp.ai.resilience.AiRateLimitExceededException;
 import org.springframework.http.HttpHeaders;
 import com.autoparts.erp.common.response.ApiError;
 import java.util.concurrent.CancellationException;

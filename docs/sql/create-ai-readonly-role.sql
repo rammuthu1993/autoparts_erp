@@ -68,10 +68,12 @@ GRANT SELECT ON TABLE
     public.inventory_movements,
     public.products,
     public.purchase_products,
+    public.purchase_payments,
     public.purchase_return_products,
     public.purchase_returns,
     public.purchases,
     public.sales,
+    public.sales_invoice_cancellations,
     public.sales_payments,
     public.sales_products,
     public.sales_refunds,
@@ -85,6 +87,15 @@ GRANT SELECT ON TABLE
     public.knowledge_chunks
 TO autoparts_ai_reader;
 
+-- Read-only catalogue/admin data used by the fixed tax, role, and permission tools.
+GRANT SELECT (tax_name, gst_rate, cgst_rate, sgst_rate, igst_rate,
+              effective_from, effective_to, active)
+    ON TABLE public.tax_rates TO autoparts_ai_reader;
+GRANT SELECT (name, description, created_at)
+    ON TABLE public.roles TO autoparts_ai_reader;
+GRANT SELECT (module, code, name, description, action, enabled)
+    ON TABLE public.permissions TO autoparts_ai_reader;
+
 -- Product search and brand/category catalogue tools need only the identifiers
 -- used for joins and the display fields. Do not grant table-wide SELECT:
 -- these masters may gain additional columns in future migrations.
@@ -92,6 +103,17 @@ GRANT SELECT (id, name, description, active)
     ON TABLE public.product_categories TO autoparts_ai_reader;
 GRANT SELECT (id, name, description, active)
     ON TABLE public.product_brands TO autoparts_ai_reader;
+
+-- SETTINGS_SUMMARY reads only these non-secret, explicitly selected settings fields.
+GRANT SELECT (business_name, legal_name, gstin, pan, registered_address, shop_address,
+              city, state, state_code, pincode, phone, email, currency, time_zone)
+    ON TABLE public.business_profile_settings TO autoparts_ai_reader;
+GRANT SELECT (invoice_prefix, number_padding, fy_reset_policy, print_page_size, copy_count,
+              show_gst_breakdown, show_hsn_sac, terms_and_conditions, footer_text)
+    ON TABLE public.invoice_document_settings TO autoparts_ai_reader;
+GRANT SELECT (fy_label, start_date, end_date, period_lock_date,
+              prevent_locked_period_edits, is_current)
+    ON TABLE public.financial_year_settings TO autoparts_ai_reader;
 
 -- FinancialLookupTool only needs the user identifier and username. Never grant
 -- table-level SELECT on users (which would expose password hashes and tokens).

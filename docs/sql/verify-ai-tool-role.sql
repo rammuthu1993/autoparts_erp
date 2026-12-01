@@ -15,9 +15,9 @@ DECLARE
         'cash_register_sessions', 'cash_registers', 'customers',
         'daily_closings', 'expense_categories', 'expenses',
         'inventory_adjustments', 'inventory_movements', 'products',
-        'purchase_products', 'purchase_return_products', 'purchase_returns',
+        'purchase_payments', 'purchase_products', 'purchase_return_products', 'purchase_returns',
         'purchases', 'sales', 'sales_payments', 'sales_products',
-        'sales_refunds', 'sales_return_products', 'sales_returns',
+        'sales_invoice_cancellations', 'sales_refunds', 'sales_return_products', 'sales_returns',
         'supplier_credit_applications', 'supplier_credits', 'supplier_refunds',
         'suppliers', 'knowledge_documents', 'knowledge_chunks'
     ];
@@ -99,16 +99,57 @@ BEGIN
     END IF;
 
     -- PRODUCT_SEARCH joins these masters and reads only their display columns.
-    IF NOT has_column_privilege(current_role_name, 'public.product_brands', 'id', 'SELECT')
-       OR NOT has_column_privilege(current_role_name, 'public.product_brands', 'name', 'SELECT')
-       OR NOT has_column_privilege(current_role_name, 'public.product_categories', 'id', 'SELECT')
-       OR NOT has_column_privilege(current_role_name, 'public.product_categories', 'name', 'SELECT') THEN
-        RAISE EXCEPTION 'AI reader role is missing required product brand/category column privileges';
+    IF EXISTS (
+        SELECT 1
+        FROM (VALUES
+            ('product_brands', 'id'), ('product_brands', 'name'),
+            ('product_brands', 'description'), ('product_brands', 'active'),
+            ('product_categories', 'id'), ('product_categories', 'name'),
+            ('product_categories', 'description'), ('product_categories', 'active'),
+            ('tax_rates', 'tax_name'), ('tax_rates', 'gst_rate'),
+            ('tax_rates', 'cgst_rate'), ('tax_rates', 'sgst_rate'),
+            ('tax_rates', 'igst_rate'), ('tax_rates', 'effective_from'),
+            ('tax_rates', 'effective_to'), ('tax_rates', 'active'),
+            ('roles', 'name'), ('roles', 'description'), ('roles', 'created_at'),
+            ('permissions', 'module'), ('permissions', 'code'), ('permissions', 'name'),
+            ('permissions', 'description'), ('permissions', 'action'), ('permissions', 'enabled'),
+            ('business_profile_settings', 'business_name'), ('business_profile_settings', 'legal_name'),
+            ('business_profile_settings', 'gstin'), ('business_profile_settings', 'pan'),
+            ('business_profile_settings', 'registered_address'), ('business_profile_settings', 'shop_address'),
+            ('business_profile_settings', 'city'), ('business_profile_settings', 'state'),
+            ('business_profile_settings', 'state_code'), ('business_profile_settings', 'pincode'),
+            ('business_profile_settings', 'phone'), ('business_profile_settings', 'email'),
+            ('business_profile_settings', 'currency'), ('business_profile_settings', 'time_zone'),
+            ('invoice_document_settings', 'invoice_prefix'), ('invoice_document_settings', 'number_padding'),
+            ('invoice_document_settings', 'fy_reset_policy'), ('invoice_document_settings', 'print_page_size'),
+            ('invoice_document_settings', 'copy_count'), ('invoice_document_settings', 'show_gst_breakdown'),
+            ('invoice_document_settings', 'show_hsn_sac'), ('invoice_document_settings', 'terms_and_conditions'),
+            ('invoice_document_settings', 'footer_text'),
+            ('financial_year_settings', 'fy_label'), ('financial_year_settings', 'start_date'),
+            ('financial_year_settings', 'end_date'), ('financial_year_settings', 'period_lock_date'),
+            ('financial_year_settings', 'prevent_locked_period_edits'),
+            ('financial_year_settings', 'is_current')
+        ) AS required_column(table_name, column_name)
+        WHERE NOT has_column_privilege(
+            current_role_name,
+            format('public.%I', required_column.table_name),
+            required_column.column_name,
+            'SELECT'
+        )
+    ) THEN
+        RAISE EXCEPTION 'AI reader role is missing one or more required column-level SELECT grants';
     END IF;
 
-    IF has_table_privilege(current_role_name, 'public.product_brands', 'SELECT')
-       OR has_table_privilege(current_role_name, 'public.product_categories', 'SELECT') THEN
-        RAISE EXCEPTION 'AI reader role must use column-level, not table-level, SELECT for product brands/categories';
+    IF EXISTS (
+        SELECT 1
+        FROM unnest(ARRAY[
+            'product_brands', 'product_categories', 'tax_rates', 'roles',
+            'permissions', 'business_profile_settings', 'invoice_document_settings',
+            'financial_year_settings'
+        ]) AS restricted_table(table_name)
+        WHERE has_table_privilege(current_role_name, format('public.%I', restricted_table.table_name), 'SELECT')
+    ) THEN
+        RAISE EXCEPTION 'AI reader role must use column-level SELECT for restricted catalogue/admin/settings tables';
     END IF;
 
     RAISE NOTICE 'PASS: AI reader role is non-privileged, non-inheriting, read-only, and users access is column-restricted.';

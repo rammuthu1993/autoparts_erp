@@ -11,9 +11,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
 
-import com.autoparts.erp.ai.exception.AiExecutionInProgressException;
-import com.autoparts.erp.ai.exception.AiProviderResponseException;
-import com.autoparts.erp.ai.exception.AiProviderTimeoutException;
+import com.autoparts.erp.ai.resilience.AiExecutionInProgressException;
+import com.autoparts.erp.ai.resilience.AiProviderResponseException;
+import com.autoparts.erp.ai.resilience.AiProviderTimeoutException;
 
 class GlobalExceptionHandlerTest {
 

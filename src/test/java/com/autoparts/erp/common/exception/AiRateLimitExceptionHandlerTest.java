@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 
-import com.autoparts.erp.ai.exception.AiRateLimitExceededException;
+import com.autoparts.erp.ai.resilience.AiRateLimitExceededException;
 
 class AiRateLimitExceptionHandlerTest {
 
