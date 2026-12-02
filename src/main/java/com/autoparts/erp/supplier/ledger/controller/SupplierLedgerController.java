@@ -1,6 +1,7 @@
 package com.autoparts.erp.supplier.ledger.controller;
 
 import com.autoparts.erp.auth.security.annotation.RequiresPermission;
+import com.autoparts.erp.cashregister.enums.FundType;
 import com.autoparts.erp.supplier.ledger.dto.SupplierLedgerResponse;
 import com.autoparts.erp.supplier.ledger.service.SupplierLedgerService;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -35,6 +36,9 @@ public class SupplierLedgerController {
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
             LocalDate toDate,
 
+            @RequestParam(required = false)
+            FundType fundType,
+
             @RequestParam(defaultValue = "0") int page,
 
             @RequestParam(defaultValue = "20") int size
@@ -44,6 +48,7 @@ public class SupplierLedgerController {
                         supplierUuid,
                         fromDate,
                         toDate,
+                        fundType,
                         page,
                         size
                 )

@@ -1,5 +1,6 @@
 package com.autoparts.erp.expense.management.repositoryimpl;
 
+import com.autoparts.erp.cashregister.enums.FundType;
 import com.autoparts.erp.expense.management.model.Expense;
 import com.autoparts.erp.expense.management.model.ExpensePaymentMethod;
 import com.autoparts.erp.expense.management.model.ExpenseStatus;
@@ -24,8 +25,10 @@ public class ExpenseRepositoryImpl implements ExpenseRepository {
         this.jdbcTemplate = jdbcTemplate;
     }
 
-    private final RowMapper<Expense> rowMapper = (rs, rowNum) ->
-        new Expense(
+    private final RowMapper<Expense> rowMapper = (rs, rowNum) -> {
+        String rawFund = rs.getString("fund_type");
+        FundType fundType = rawFund != null ? FundType.valueOf(rawFund) : null;
+        return new Expense(
             rs.getLong("id"),
             rs.getObject("uuid", UUID.class),
             rs.getLong("category_id"),
@@ -35,6 +38,7 @@ public class ExpenseRepositoryImpl implements ExpenseRepository {
             rs.getString("description"),
             rs.getBigDecimal("amount"),
             ExpensePaymentMethod.valueOf(rs.getString("payment_method")),
+            fundType,
             rs.getString("reference_number"),
             rs.getString("notes"),
             ExpenseStatus.valueOf(rs.getString("status")),
@@ -43,6 +47,7 @@ public class ExpenseRepositoryImpl implements ExpenseRepository {
             rs.getObject("updated_at", java.time.OffsetDateTime.class),
             rs.getObject("cancelled_at", java.time.OffsetDateTime.class)
         );
+    };
 
     private static final String SELECT_EXPENSE = """
         SELECT
@@ -55,6 +60,7 @@ public class ExpenseRepositoryImpl implements ExpenseRepository {
             e.description,
             e.amount,
             e.payment_method,
+            e.fund_type,
             e.reference_number,
             e.notes,
             e.status,
@@ -79,6 +85,7 @@ public class ExpenseRepositoryImpl implements ExpenseRepository {
                 description,
                 amount,
                 payment_method,
+                fund_type,
                 reference_number,
                 notes,
                 created_by
@@ -91,6 +98,7 @@ public class ExpenseRepositoryImpl implements ExpenseRepository {
                 :description,
                 :amount,
                 :paymentMethod,
+                :fundType,
                 :referenceNumber,
                 :notes,
                 :createdBy
@@ -108,6 +116,7 @@ public class ExpenseRepositoryImpl implements ExpenseRepository {
                 .addValue("description", expense.description())
                 .addValue("amount", expense.amount())
                 .addValue("paymentMethod", expense.paymentMethod().name())
+                .addValue("fundType", expense.fundType() != null ? expense.fundType().name() : null)
                 .addValue("referenceNumber", expense.referenceNumber())
                 .addValue("notes", expense.notes())
                 .addValue("createdBy", expense.createdBy());
@@ -240,6 +249,7 @@ public class ExpenseRepositoryImpl implements ExpenseRepository {
                 description = :description,
                 amount = :amount,
                 payment_method = :paymentMethod,
+                fund_type = :fundType,
                 reference_number = :referenceNumber,
                 notes = :notes,
                 updated_at = CURRENT_TIMESTAMP
@@ -254,6 +264,7 @@ public class ExpenseRepositoryImpl implements ExpenseRepository {
                 .addValue("description", expense.description())
                 .addValue("amount", expense.amount())
                 .addValue("paymentMethod", expense.paymentMethod().name())
+                .addValue("fundType", expense.fundType() != null ? expense.fundType().name() : null)
                 .addValue("referenceNumber", expense.referenceNumber())
                 .addValue("notes", expense.notes())
                 .addValue("uuid", expense.uuid());

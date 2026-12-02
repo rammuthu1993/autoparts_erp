@@ -13,9 +13,43 @@ public record DashboardSummaryResponse(
 
         PurchaseSummary purchases,
 
-        ExpenseSummary expenses
+        ExpenseSummary expenses,
+
+        FundSummary funds
 
 ) {
+
+    public DashboardSummaryResponse(
+            LocalDate fromDate,
+            LocalDate toDate,
+            SalesSummary sales,
+            PurchaseSummary purchases,
+            ExpenseSummary expenses) {
+        this(fromDate, toDate, sales, purchases, expenses, null);
+    }
+
+    public record FundBreakdown(
+            BigDecimal currentBalance,
+            BigDecimal openingBalance,
+            BigDecimal totalIn,
+            BigDecimal totalOut,
+            BigDecimal salesIn,
+            BigDecimal purchaseOut,
+            BigDecimal expenseOut,
+            BigDecimal refundOut,
+            BigDecimal manualIn,
+            BigDecimal manualOut,
+            BigDecimal transferIn,
+            BigDecimal transferOut,
+            boolean sessionOpen
+    ) {}
+
+    public record FundSummary(
+            FundBreakdown pettyCash,
+            FundBreakdown account,
+            BigDecimal combinedBalance,
+            BigDecimal totalTransfers
+    ) {}
 
     public record SalesSummary(
 

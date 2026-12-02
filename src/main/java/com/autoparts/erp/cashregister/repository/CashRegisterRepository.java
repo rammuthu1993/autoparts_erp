@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.autoparts.erp.cashregister.enums.FundType;
 import com.autoparts.erp.cashregister.model.CashRegister;
 import com.autoparts.erp.cashregister.model.CashRegisterMovement;
 import com.autoparts.erp.cashregister.model.CashRegisterSession;
@@ -21,13 +22,27 @@ public interface CashRegisterRepository {
 
     List<CashRegister> findAllRegisters();
 
-    Optional<CashRegisterSession> findOpenSessionForUpdate(UUID registerUuid);
+    default Optional<CashRegisterSession> findOpenSessionForUpdate(UUID registerUuid) {
+        return findOpenSessionForUpdate(registerUuid, FundType.PETTY_CASH);
+    }
+
+    Optional<CashRegisterSession> findOpenSessionForUpdate(UUID registerUuid, FundType fundType);
+
+    default CashRegisterSession openSession(
+        UUID sessionUuid,
+        Long registerId,
+        Long userId,
+        BigDecimal openingBalance
+    ) {
+        return openSession(sessionUuid, registerId, userId, openingBalance, FundType.PETTY_CASH);
+    }
 
     CashRegisterSession openSession(
         UUID sessionUuid,
         Long registerId,
         Long userId,
-        BigDecimal openingBalance
+        BigDecimal openingBalance,
+        FundType fundType
     );
 
     Optional<CashRegisterSession> findSessionByUuid(UUID sessionUuid);
@@ -67,8 +82,20 @@ public interface CashRegisterRepository {
     );
 
     Optional<CashRegisterSession> findLatestSession(UUID registerUuid);
-    
-    Optional<CashRegisterSession> findOpenSessionForUserUpdate(Long userId);
+
+    Optional<CashRegisterSession> findLatestSession(UUID registerUuid, FundType fundType);
+
+    default Optional<CashRegisterSession> findOpenSessionForUserUpdate(Long userId) {
+        return findOpenSessionForUserUpdate(userId, FundType.PETTY_CASH);
+    }
+
+    Optional<CashRegisterSession> findOpenSessionForUserUpdate(Long userId, FundType fundType);
+
+    Optional<CashRegisterSession> findOpenSessionByFundTypeForUpdate(FundType fundType);
+
+    List<CashRegisterSession> findAllOpenSessions();
+
+    boolean existsMovementForDirection(String sourceType, UUID sourceUuid, String movementType);
 
     Optional<CashRegisterMovement> findMovementBySource(
         String sourceType,
@@ -85,8 +112,20 @@ public interface CashRegisterRepository {
         String differenceReason
     );
 
+    default List<CashRegisterSession> findSessionsPaged(
+        UUID registerUuid,
+        String status,
+        java.time.LocalDate fromDate,
+        java.time.LocalDate toDate,
+        int offset,
+        int limit
+    ) {
+        return findSessionsPaged(registerUuid, null, status, fromDate, toDate, offset, limit);
+    }
+
     List<CashRegisterSession> findSessionsPaged(
         UUID registerUuid,
+        FundType fundType,
         String status,
         java.time.LocalDate fromDate,
         java.time.LocalDate toDate,
@@ -94,8 +133,18 @@ public interface CashRegisterRepository {
         int limit
     );
 
+    default long countSessionsPaged(
+        UUID registerUuid,
+        String status,
+        java.time.LocalDate fromDate,
+        java.time.LocalDate toDate
+    ) {
+        return countSessionsPaged(registerUuid, null, status, fromDate, toDate);
+    }
+
     long countSessionsPaged(
         UUID registerUuid,
+        FundType fundType,
         String status,
         java.time.LocalDate fromDate,
         java.time.LocalDate toDate

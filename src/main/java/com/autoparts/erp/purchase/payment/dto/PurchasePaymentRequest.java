@@ -3,6 +3,7 @@ package com.autoparts.erp.purchase.payment.dto;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 
+import com.autoparts.erp.cashregister.enums.FundType;
 import com.autoparts.erp.purchase.enums.PurchasePaymentMethod;
 
 import jakarta.validation.constraints.DecimalMin;
@@ -27,6 +28,18 @@ public record PurchasePaymentRequest(
     OffsetDateTime paymentDate,
 
     @Size(max = 500, message = "Notes cannot exceed 500 characters")
-    String notes
+    String notes,
 
-) {}
+    FundType fundType
+
+) {
+    public PurchasePaymentRequest(
+        PurchasePaymentMethod paymentMethod,
+        BigDecimal amount,
+        String referenceNumber,
+        OffsetDateTime paymentDate,
+        String notes
+    ) {
+        this(paymentMethod, amount, referenceNumber, paymentDate, notes, null);
+    }
+}

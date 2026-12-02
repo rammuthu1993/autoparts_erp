@@ -9,7 +9,33 @@ public record DailyClosingPreviewResponse(
     boolean canClose,
     boolean hasOpenSessions,
     long openSessionCount,
+    boolean hasOpenPettyCashSession,
+    boolean hasOpenAccountSession,
     DailyClosingSummary summary,
     List<CashRegisterClosingResponse> cashRegisters,
     List<String> validationErrors
-) {}
+) {
+    public DailyClosingPreviewResponse(
+        LocalDate businessDate,
+        boolean alreadyClosed,
+        boolean canClose,
+        boolean hasOpenSessions,
+        long openSessionCount,
+        DailyClosingSummary summary,
+        List<CashRegisterClosingResponse> cashRegisters,
+        List<String> validationErrors
+    ) {
+        this(
+            businessDate,
+            alreadyClosed,
+            canClose,
+            hasOpenSessions,
+            openSessionCount,
+            false,
+            false,
+            summary,
+            cashRegisters,
+            validationErrors
+        );
+    }
+}

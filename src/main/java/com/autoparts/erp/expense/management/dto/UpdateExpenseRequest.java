@@ -1,5 +1,6 @@
 package com.autoparts.erp.expense.management.dto;
 
+import com.autoparts.erp.cashregister.enums.FundType;
 import com.autoparts.erp.expense.management.model.ExpensePaymentMethod;
 
 import jakarta.validation.constraints.DecimalMin;
@@ -40,6 +41,20 @@ public record UpdateExpenseRequest(
     String referenceNumber,
 
     @Size(max = 500, message = "Notes cannot exceed 500 characters")
-    String notes
+    String notes,
+
+    FundType fundType
 ) {
+    public UpdateExpenseRequest(
+        UUID categoryUuid,
+        LocalDate expenseDate,
+        String title,
+        String description,
+        BigDecimal amount,
+        ExpensePaymentMethod paymentMethod,
+        String referenceNumber,
+        String notes
+    ) {
+        this(categoryUuid, expenseDate, title, description, amount, paymentMethod, referenceNumber, notes, null);
+    }
 }

@@ -18,6 +18,7 @@ import com.autoparts.erp.auth.security.annotation.AuthenticatedUser;
 import com.autoparts.erp.auth.security.CurrentUserService;
 import com.autoparts.erp.cashregister.enums.CashMovementSourceType;
 import com.autoparts.erp.cashregister.enums.CashMovementType;
+import com.autoparts.erp.cashregister.enums.FundType;
 import com.autoparts.erp.cashregister.service.CashRegisterService;
 import com.autoparts.erp.common.exception.ApiException;
 import com.autoparts.erp.purchase.exception.PurchaseErrorCode;
@@ -127,12 +128,16 @@ public class PurchasePaymentServiceImpl
             currentUserService.getCurrentUserId();
 
         // 8. Create payment.
+        FundType resolvedFund = request.fundType() != null
+            ? request.fundType()
+            : ("CASH".equals(request.paymentMethod().name()) ? FundType.PETTY_CASH : FundType.ACCOUNT);
 
         PurchasePayment payment = new PurchasePayment(
             null,
             UUID.randomUUID(),
             purchase.purchaseId(),
             request.paymentMethod(),
+            resolvedFund,
             paymentAmount,
             clean(request.referenceNumber()),
             request.paymentDate() == null
@@ -148,23 +153,26 @@ public class PurchasePaymentServiceImpl
         PurchasePayment savedPayment =
             repository.create(payment);
 
-        // 10. Update Cash Register only for CASH payments.
-
-        if ("CASH".equals(request.paymentMethod().name())) {
-
+        // 10. Update Cash Register / Fund balance.
+        if (request.fundType() != null || "CASH".equals(request.paymentMethod().name())) {
             cashRegisterService.recordTransactionMovement(
+                resolvedFund,
                 CashMovementType.OUT,
                 CashMovementSourceType.PURCHASE_PAYMENT,
                 savedPayment.uuid(),
                 savedPayment.amount(),
-                "Cash paid to supplier for purchase "
+                "Supplier payment (" + resolvedFund.name() + ") for purchase "
                     + purchase.purchaseNumber()
             );
-
-            log.info(
-                "Cash register OUT movement recorded. Payment UUID: {}, Amount: {}",
+        } else if (cashRegisterService.findActiveSessions().stream().anyMatch(s -> s.fundType() == resolvedFund)) {
+            cashRegisterService.recordTransactionMovement(
+                resolvedFund,
+                CashMovementType.OUT,
+                CashMovementSourceType.PURCHASE_PAYMENT,
                 savedPayment.uuid(),
-                savedPayment.amount()
+                savedPayment.amount(),
+                "Supplier payment (" + resolvedFund.name() + ") for purchase "
+                    + purchase.purchaseNumber()
             );
         }
 
@@ -271,6 +279,7 @@ public class PurchasePaymentServiceImpl
         return new PurchasePaymentResponse(
             payment.uuid(),
             payment.paymentMethod(),
+            payment.fundType(),
             payment.amount(),
             payment.referenceNumber(),
             payment.paymentDate(),

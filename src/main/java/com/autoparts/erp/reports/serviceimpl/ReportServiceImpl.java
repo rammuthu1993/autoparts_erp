@@ -36,7 +36,8 @@ public class ReportServiceImpl implements ReportService {
         var sales = reportRepository.getSalesSummary(fromDate, toDate, fromTimestamp, toTimestamp);
         var purchases = reportRepository.getPurchaseSummary(fromDate, toDate, fromTimestamp, toTimestamp);
         var expenses = reportRepository.getExpenseSummary(fromDate, toDate);
-        return new DashboardSummaryResponse(fromDate, toDate, sales, purchases, expenses);
+        var funds = reportRepository.getFundSummary(fromDate, toDate, fromTimestamp, toTimestamp);
+        return new DashboardSummaryResponse(fromDate, toDate, sales, purchases, expenses, funds);
     }
 
     @Override

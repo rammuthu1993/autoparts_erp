@@ -1,6 +1,7 @@
 
 package com.autoparts.erp.dailyclosing.service;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.UUID;
 
@@ -13,6 +14,15 @@ public interface DailyClosingService {
         LocalDate businessDate,
         String notes
     );
+
+    default DailyClosingResponse closeBusinessDate(
+        LocalDate businessDate,
+        String notes,
+        BigDecimal accountActualBalance,
+        String accountReconciliationNotes
+    ) {
+        return closeBusinessDate(businessDate, notes);
+    }
 
     DailyClosingResponse findByBusinessDate(
         LocalDate businessDate

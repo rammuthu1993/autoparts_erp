@@ -11,9 +11,12 @@ import com.autoparts.erp.cashregister.dto.CashSessionResponse;
 import com.autoparts.erp.cashregister.dto.CloseCashSessionRequest;
 import com.autoparts.erp.cashregister.dto.CreateCashMovementRequest;
 import com.autoparts.erp.cashregister.dto.CreateCashRegisterRequest;
+import com.autoparts.erp.cashregister.dto.FundTransferRequest;
+import com.autoparts.erp.cashregister.dto.FundTransferResponse;
 import com.autoparts.erp.cashregister.dto.OpenCashSessionRequest;
 import com.autoparts.erp.cashregister.enums.CashMovementSourceType;
 import com.autoparts.erp.cashregister.enums.CashMovementType;
+import com.autoparts.erp.cashregister.enums.FundType;
 import com.autoparts.erp.common.dto.PageResponse;
 
 public interface CashRegisterService {
@@ -34,10 +37,14 @@ public interface CashRegisterService {
 
     Optional<CashSessionResponse> findLatestSession(UUID registerUuid);
 
+    Optional<CashSessionResponse> findLatestSession(UUID registerUuid, FundType fundType);
+
     CashMovementResponse createMovement(
         UUID sessionUuid,
         CreateCashMovementRequest request
     );
+
+    FundTransferResponse transferFunds(FundTransferRequest request);
 
     List<CashMovementResponse> findMovements(UUID sessionUuid);
 
@@ -48,17 +55,40 @@ public interface CashRegisterService {
         String sortBy,
         String sortDir
     );
-    
+
+    default void recordTransactionMovement(
+        CashMovementType movementType,
+        CashMovementSourceType sourceType,
+        UUID sourceUuid,
+        BigDecimal amount,
+        String description
+    ) {
+        recordTransactionMovement(FundType.PETTY_CASH, movementType, sourceType, sourceUuid, amount, description);
+    }
+
     void recordTransactionMovement(
-    	    CashMovementType movementType,
-    	    CashMovementSourceType sourceType,
-    	    UUID sourceUuid,
-    	    BigDecimal amount,
-    	    String description
-    	);
+        FundType fundType,
+        CashMovementType movementType,
+        CashMovementSourceType sourceType,
+        UUID sourceUuid,
+        BigDecimal amount,
+        String description
+    );
+
+    default PageResponse<CashSessionResponse> findSessionsPaged(
+        UUID registerUuid,
+        String status,
+        java.time.LocalDate fromDate,
+        java.time.LocalDate toDate,
+        int page,
+        int size
+    ) {
+        return findSessionsPaged(registerUuid, null, status, fromDate, toDate, page, size);
+    }
 
     PageResponse<CashSessionResponse> findSessionsPaged(
         UUID registerUuid,
+        FundType fundType,
         String status,
         java.time.LocalDate fromDate,
         java.time.LocalDate toDate,
@@ -67,4 +97,6 @@ public interface CashRegisterService {
     );
 
     java.util.Optional<CashSessionResponse> findMyActiveSession();
+
+    List<CashSessionResponse> findActiveSessions();
 }

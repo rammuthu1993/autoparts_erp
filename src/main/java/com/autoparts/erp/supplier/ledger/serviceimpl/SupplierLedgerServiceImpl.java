@@ -2,6 +2,7 @@
 package com.autoparts.erp.supplier.ledger.serviceimpl;
 
 import com.autoparts.erp.auth.security.annotation.SalesAccess;
+import com.autoparts.erp.cashregister.enums.FundType;
 import com.autoparts.erp.common.exception.ApiException;
 import com.autoparts.erp.supplier.ledger.dto.SupplierLedgerEntry;
 import com.autoparts.erp.supplier.ledger.dto.SupplierLedgerResponse;
@@ -44,6 +45,19 @@ public class SupplierLedgerServiceImpl implements SupplierLedgerService {
         int page,
         int size
     ) {
+        return getSupplierLedger(supplierUuid, fromDate, toDate, null, page, size);
+    }
+
+    @Override
+    @SalesAccess
+    public SupplierLedgerResponse getSupplierLedger(
+        UUID supplierUuid,
+        LocalDate fromDate,
+        LocalDate toDate,
+        FundType fundType,
+        int page,
+        int size
+    ) {
 
         validateFilters(fromDate, toDate, page, size);
 
@@ -68,7 +82,8 @@ public class SupplierLedgerServiceImpl implements SupplierLedgerService {
         long totalElements = repository.countEntries(
             supplier.id(),
             fromDate,
-            toDate
+            toDate,
+            fundType
         );
 
         int offset = Math.multiplyExact(page, size);
@@ -77,6 +92,7 @@ public class SupplierLedgerServiceImpl implements SupplierLedgerService {
             supplier.id(),
             fromDate,
             toDate,
+            fundType,
             openingBalance,
             size,
             offset

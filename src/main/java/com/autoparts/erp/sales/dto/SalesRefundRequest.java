@@ -2,6 +2,7 @@ package com.autoparts.erp.sales.dto;
 
 import java.math.BigDecimal;
 
+import com.autoparts.erp.cashregister.enums.FundType;
 import com.autoparts.erp.sales.enums.PaymentMethod;
 
 import jakarta.validation.constraints.DecimalMin;
@@ -30,6 +31,17 @@ public record SalesRefundRequest(
         max = 500,
         message = "Notes cannot exceed 500 characters"
     )
-    String notes
+    String notes,
 
-) {}
+    FundType fundType
+
+) {
+    public SalesRefundRequest(
+        PaymentMethod paymentMethod,
+        BigDecimal amount,
+        String referenceNumber,
+        String notes
+    ) {
+        this(paymentMethod, amount, referenceNumber, notes, null);
+    }
+}

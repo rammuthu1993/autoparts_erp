@@ -164,13 +164,15 @@ public class CashRegisterServiceImpl implements CashRegisterService {
             throw badRequest("Invalid opening balance");
         }
 
+        FundType fundType = request.fundType() != null ? request.fundType() : FundType.PETTY_CASH;
+
         if (cashRegisterRepository
-                .findOpenSessionForUpdate(registerUuid)
+                .findOpenSessionForUpdate(registerUuid, fundType)
                 .isPresent()) {
 
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
-                    "This register already has an open session"
+                    "An open " + fundLabel(fundType) + " session already exists for this register"
             );
         }
 
@@ -182,7 +184,8 @@ public class CashRegisterServiceImpl implements CashRegisterService {
                     UUID.randomUUID(),
                     register.id(),
                     currentUserService.getCurrentUserId(),
-                    money(request.openingBalance())
+                    money(request.openingBalance()),
+                    fundType
             );
             if (request.openingNotes() != null && !request.openingNotes().isBlank()) {
                 cashRegisterRepository.updateSessionOpeningNotes(session.id(), request.openingNotes().trim());
@@ -192,7 +195,7 @@ public class CashRegisterServiceImpl implements CashRegisterService {
 
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
-                    "This register already has an open session"
+                    "An open " + fundLabel(fundType) + " session already exists for this register"
             );
         }
 
@@ -201,18 +204,19 @@ public class CashRegisterServiceImpl implements CashRegisterService {
                 "CREATE",
                 "CASH_REGISTER_SESSION",
                 session.uuid().toString(),
-                "Cash register session opened",
+                "Cash register session opened (" + fundType.name() + ")",
                 null,
                 Map.of(
                         "sessionUuid", session.uuid().toString(),
                         "registerUuid", registerUuid.toString(),
                         "registerCode", register.registerCode(),
+                        "fundType", fundType.name(),
                         "openingBalance", money(request.openingBalance()),
                         "status", session.status().name()
                 )
         );
 
-        return toSessionResponse(session);
+        return findLatestSessionForSession(session.uuid());
     }
 
     // ---------------------------------------------------------
@@ -239,7 +243,7 @@ public class CashRegisterServiceImpl implements CashRegisterService {
             throw badRequest("Cash session is already closed");
         }
 
-        boolean useDenoms = Boolean.TRUE.equals(request.useDenominations());
+        boolean useDenoms = session.fundType() == FundType.PETTY_CASH && Boolean.TRUE.equals(request.useDenominations());
         int d500 = request.denomination500() != null ? request.denomination500() : 0;
         int d200 = request.denomination200() != null ? request.denomination200() : 0;
         int d100 = request.denomination100() != null ? request.denomination100() : 0;
@@ -337,10 +341,15 @@ public class CashRegisterServiceImpl implements CashRegisterService {
     @SalesAccess
     @RequiresPermission("CASH_REGISTER.VIEW")
     public java.util.Optional<CashSessionResponse> findLatestSession(UUID registerUuid) {
-        // A register without any session is a normal state, not a missing resource.
-        // Returning Optional allows the controller to respond with HTTP 204 instead of
-        // 404, preventing the global HTTP error interceptor from showing a false alarm.
         return cashRegisterRepository.findLatestSession(registerUuid)
+                .map(this::toSessionResponse);
+    }
+
+    @Override
+    @SalesAccess
+    @RequiresPermission("CASH_REGISTER.VIEW")
+    public java.util.Optional<CashSessionResponse> findLatestSession(UUID registerUuid, FundType fundType) {
+        return cashRegisterRepository.findLatestSession(registerUuid, fundType)
                 .map(this::toSessionResponse);
     }
 
@@ -413,14 +422,25 @@ public class CashRegisterServiceImpl implements CashRegisterService {
             );
         }
 
+        BigDecimal amount = money(request.amount());
+        if (request.movementType() == CashMovementType.OUT) {
+            BigDecimal available = calculateExpectedBalance(session);
+            if (available.compareTo(amount) < 0) {
+                throw badRequest("Insufficient " + fundLabel(session.fundType()) + " balance. Available: ₹" + available);
+            }
+        }
+
         CashRegisterMovement movement = new CashRegisterMovement(
                 null,
                 UUID.randomUUID(),
                 session.id(),
+                session.fundType(),
                 request.movementType(),
                 request.sourceType(),
                 request.sourceUuid(),
-                money(request.amount()),
+                null,
+                clean(request.referenceNumber()),
+                amount,
                 clean(request.description()),
                 currentUserService.getCurrentUserId(),
                 null
@@ -459,6 +479,106 @@ public class CashRegisterServiceImpl implements CashRegisterService {
                     "Duplicate cash movement"
             );
         }
+    }
+
+    @Override
+    @Transactional
+    @AdminOrManager
+    @RequiresPermission("CASH_REGISTER.OPEN")
+    public FundTransferResponse transferFunds(FundTransferRequest request) {
+        if (request.fromFundType() == null || request.toFundType() == null) {
+            throw badRequest("Source and destination fund types are required");
+        }
+        if (request.fromFundType() == request.toFundType()) {
+            throw badRequest("Source and destination fund types must be different");
+        }
+        if (request.amount() == null || request.amount().compareTo(BigDecimal.ZERO) <= 0) {
+            throw badRequest("Transfer amount must be greater than zero");
+        }
+
+        BigDecimal transferAmount = money(request.amount());
+        UUID idempotencySource = request.idempotencyKey();
+        if (idempotencySource != null && cashRegisterRepository.existsMovementForDirection(
+                CashMovementSourceType.FUND_TRANSFER.name(),
+                idempotencySource,
+                CashMovementType.OUT.name()
+        )) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Duplicate fund transfer request");
+        }
+
+        // Lock both fund sessions in deterministic enum order to prevent deadlocks.
+        FundType first = request.fromFundType().ordinal() < request.toFundType().ordinal()
+                ? request.fromFundType()
+                : request.toFundType();
+        FundType second = first == request.fromFundType() ? request.toFundType() : request.fromFundType();
+
+        CashRegisterSession firstSession = cashRegisterRepository.findOpenSessionByFundTypeForUpdate(first)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "Open " + fundLabel(first) + " session is required before transferring funds."
+                ));
+        CashRegisterSession secondSession = cashRegisterRepository.findOpenSessionByFundTypeForUpdate(second)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "Open " + fundLabel(second) + " session is required before transferring funds."
+                ));
+
+        CashRegisterSession sourceSession = first == request.fromFundType() ? firstSession : secondSession;
+        CashRegisterSession destSession = first == request.toFundType() ? firstSession : secondSession;
+
+        BigDecimal sourceBalance = calculateExpectedBalance(sourceSession);
+        if (sourceBalance.compareTo(transferAmount) < 0) {
+            throw badRequest("Insufficient " + fundLabel(request.fromFundType()) + " balance. Available: ₹" + sourceBalance);
+        }
+
+        UUID transferRef = UUID.randomUUID();
+        UUID sourceUuid = idempotencySource != null ? idempotencySource : transferRef;
+        String refNo = clean(request.referenceNumber());
+        String desc = clean(request.description());
+        String outDesc = desc != null
+                ? "Transfer to " + fundLabel(request.toFundType()) + ": " + desc
+                : "Transfer to " + fundLabel(request.toFundType());
+        String inDesc = desc != null
+                ? "Transfer from " + fundLabel(request.fromFundType()) + ": " + desc
+                : "Transfer from " + fundLabel(request.fromFundType());
+        Long userId = currentUserService.getCurrentUserId();
+
+        CashRegisterMovement outSaved = cashRegisterRepository.createMovement(new CashRegisterMovement(
+                null, UUID.randomUUID(), sourceSession.id(), request.fromFundType(),
+                CashMovementType.OUT, CashMovementSourceType.FUND_TRANSFER,
+                sourceUuid, transferRef, refNo, transferAmount, outDesc, userId, null
+        ));
+        CashRegisterMovement inSaved = cashRegisterRepository.createMovement(new CashRegisterMovement(
+                null, UUID.randomUUID(), destSession.id(), request.toFundType(),
+                CashMovementType.IN, CashMovementSourceType.FUND_TRANSFER,
+                sourceUuid, transferRef, refNo, transferAmount, inDesc, userId, null
+        ));
+
+        auditLogService.log(
+                "TRANSFER",
+                "FUND_TRANSFER",
+                transferRef.toString(),
+                "Fund transfer from " + request.fromFundType().name() + " to " + request.toFundType().name(),
+                null,
+                Map.of(
+                        "transferReference", transferRef.toString(),
+                        "fromFundType", request.fromFundType().name(),
+                        "toFundType", request.toFundType().name(),
+                        "amount", transferAmount,
+                        "referenceNumber", refNo != null ? refNo : ""
+                )
+        );
+
+        return new FundTransferResponse(
+                transferRef,
+                request.fromFundType(),
+                request.toFundType(),
+                transferAmount,
+                refNo,
+                desc,
+                toMovementResponse(outSaved),
+                toMovementResponse(inSaved)
+        );
     }
 
     // ---------------------------------------------------------
@@ -558,10 +678,13 @@ public class CashRegisterServiceImpl implements CashRegisterService {
             );
         }
 
+        FundType fundType = session.fundType() != null ? session.fundType() : FundType.PETTY_CASH;
+
         return new CashSessionResponse(
                 session.uuid(),
                 null,
                 session.registerName(),
+                fundType,
                 session.openingBalance(),
                 money(cashIn),
                 money(cashOut),
@@ -570,7 +693,11 @@ public class CashRegisterServiceImpl implements CashRegisterService {
                 session.differenceAmount(),
                 session.status(),
                 session.openedAt(),
-                session.closedAt()
+                session.closedAt(),
+                session.openedByUsername(),
+                session.closedByUsername(),
+                session.openingNotes(),
+                session.differenceReason()
         );
     }
 
@@ -602,9 +729,12 @@ public class CashRegisterServiceImpl implements CashRegisterService {
 
         return new CashMovementResponse(
                 movement.uuid(),
+                movement.fundType() != null ? movement.fundType() : FundType.PETTY_CASH,
                 movement.movementType(),
                 movement.sourceType(),
                 movement.sourceUuid(),
+                movement.transferReference(),
+                movement.referenceNumber(),
                 movement.amount(),
                 movement.description(),
                 movement.createdAt()
@@ -670,6 +800,7 @@ public class CashRegisterServiceImpl implements CashRegisterService {
     @Transactional
     @SalesAccess
     public void recordTransactionMovement(
+            FundType fundType,
             CashMovementType movementType,
             CashMovementSourceType sourceType,
             UUID sourceUuid,
@@ -702,6 +833,7 @@ public class CashRegisterServiceImpl implements CashRegisterService {
             );
         }
 
+        FundType targetFund = fundType != null ? fundType : FundType.PETTY_CASH;
         BigDecimal movementAmount = amount.setScale(
                 MONEY_SCALE,
                 RoundingMode.HALF_UP
@@ -710,13 +842,14 @@ public class CashRegisterServiceImpl implements CashRegisterService {
         // 2. Get authenticated user.
         Long userId = currentUserService.getCurrentUserId();
 
-        // 3. Find and lock the user's open cash session.
+        // 3. Find and lock the open session for the requested fund.
         CashRegisterSession session = cashRegisterRepository
-                .findOpenSessionForUserUpdate(userId)
+                .findOpenSessionForUserUpdate(userId, targetFund)
+                .or(() -> cashRegisterRepository.findOpenSessionByFundTypeForUpdate(targetFund))
                 .orElseThrow(() ->
                         new ResponseStatusException(
                                 HttpStatus.CONFLICT,
-                                "No open cash register session found for the current user. Please open a cash register session first."
+                                "No open " + fundLabel(targetFund) + " session found. Please open a " + fundLabel(targetFund) + " session first."
                         )
                 );
 
@@ -739,36 +872,59 @@ public class CashRegisterServiceImpl implements CashRegisterService {
             return;
         }
 
-        // 5. Create cash movement.
+        // 5. Validate sufficient fund balance for non-reversal OUT movements.
+        if (movementType == CashMovementType.OUT && sourceType != CashMovementSourceType.ADJUSTMENT) {
+            BigDecimal available = calculateExpectedBalance(session);
+            if (available.compareTo(movementAmount) < 0) {
+                throw badRequest("Insufficient " + fundLabel(targetFund) + " balance. Available: ₹" + available);
+            }
+        }
+
+        // 6. Create cash movement.
         CashRegisterMovement movement = new CashRegisterMovement(
                 null,
                 UUID.randomUUID(),
                 session.id(),
+                targetFund,
                 movementType,
                 sourceType,
                 sourceUuid,
+                null,
+                null,
                 movementAmount,
                 description,
                 userId,
                 null
         );
 
-        // 6. Save movement.
+        // 7. Save movement.
         cashRegisterRepository.createMovement(movement);
 
         logger.info(
-                "Cash movement recorded. Session ID: {}, Type: {}, Source: {}, Amount: {}",
+                "Cash movement recorded. Session ID: {}, Fund: {}, Type: {}, Source: {}, Amount: {}",
                 session.id(),
+                targetFund,
                 movementType,
                 sourceType,
                 movementAmount
         );
     }
 
+    private BigDecimal calculateExpectedBalance(CashRegisterSession session) {
+        BigDecimal in = cashRegisterRepository.calculateTotalByType(session.id(), CashMovementType.IN.name());
+        BigDecimal out = cashRegisterRepository.calculateTotalByType(session.id(), CashMovementType.OUT.name());
+        return money(session.openingBalance().add(in).subtract(out));
+    }
+
+    private String fundLabel(FundType fundType) {
+        return fundType == FundType.ACCOUNT ? "Account" : "Petty Cash";
+    }
+
     @Override
     @RequiresPermission("CASH_REGISTER.VIEW")
     public PageResponse<CashSessionResponse> findSessionsPaged(
             UUID registerUuid,
+            FundType fundType,
             String status,
             java.time.LocalDate fromDate,
             java.time.LocalDate toDate,
@@ -780,10 +936,10 @@ public class CashRegisterServiceImpl implements CashRegisterService {
         int offset = PaginationUtils.calculateOffsetForNormalized(safePage, safeSize);
 
         List<CashSessionResponse> content = cashRegisterRepository.findSessionsPaged(
-                registerUuid, status, fromDate, toDate, offset, safeSize
+                registerUuid, fundType, status, fromDate, toDate, offset, safeSize
         ).stream().map(this::toSessionResponse).toList();
 
-        long total = cashRegisterRepository.countSessionsPaged(registerUuid, status, fromDate, toDate);
+        long total = cashRegisterRepository.countSessionsPaged(registerUuid, fundType, status, fromDate, toDate);
         return PageResponse.of(content, safePage, safeSize, total);
     }
 
@@ -792,5 +948,14 @@ public class CashRegisterServiceImpl implements CashRegisterService {
     public java.util.Optional<CashSessionResponse> findMyActiveSession() {
         Long userId = currentUserService.getCurrentUserId();
         return cashRegisterRepository.findOpenSessionForUser(userId).map(this::toSessionResponse);
+    }
+
+    @Override
+    @RequiresPermission("CASH_REGISTER.VIEW")
+    public List<CashSessionResponse> findActiveSessions() {
+        return cashRegisterRepository.findAllOpenSessions()
+                .stream()
+                .map(this::toSessionResponse)
+                .toList();
     }
 }

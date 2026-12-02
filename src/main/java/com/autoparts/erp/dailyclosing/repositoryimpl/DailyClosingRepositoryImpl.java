@@ -16,6 +16,7 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.autoparts.erp.cashregister.enums.FundType;
 import com.autoparts.erp.dailyclosing.dto.CashRegisterClosingResponse;
 import com.autoparts.erp.dailyclosing.dto.DailyClosingResponse;
 import com.autoparts.erp.dailyclosing.dto.DailyClosingSummary;
@@ -88,6 +89,19 @@ public class DailyClosingRepositoryImpl
         Long closedBy,
         String notes
     ) {
+        return createClosing(businessDate, start, end, closedBy, notes, null, null);
+    }
+
+    @Override
+    public DailyClosingResponse createClosing(
+        LocalDate businessDate,
+        OffsetDateTime start,
+        OffsetDateTime end,
+        Long closedBy,
+        String notes,
+        BigDecimal accountActualBalance,
+        String accountReconciliationNotes
+    ) {
 
         UUID closingUuid = UUID.randomUUID();
 
@@ -96,6 +110,14 @@ public class DailyClosingRepositoryImpl
             start,
             end
         );
+
+        BigDecimal accountActualTotal = accountActualBalance != null
+            ? accountActualBalance
+            : summary.accountActualTotal();
+        BigDecimal accountDifferenceTotal = accountActualTotal.subtract(summary.accountExpectedTotal());
+        BigDecimal combinedActualTotal = summary.pettyCashActualTotal().add(accountActualTotal);
+        BigDecimal combinedDifferenceTotal = summary.pettyCashDifferenceTotal().add(accountDifferenceTotal);
+        boolean hasAccountVerification = accountActualBalance != null || (accountReconciliationNotes != null && !accountReconciliationNotes.isBlank());
 
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("closingUuid", closingUuid)
@@ -136,8 +158,24 @@ public class DailyClosingRepositoryImpl
                 .addValue("cashInTotal", summary.cashInTotal())
                 .addValue("cashOutTotal", summary.cashOutTotal())
                 .addValue("cashExpectedTotal", summary.cashExpectedTotal())
-                .addValue("cashActualTotal", summary.cashActualTotal())
-                .addValue("cashDifferenceTotal", summary.cashDifferenceTotal());
+                .addValue("cashActualTotal", combinedActualTotal)
+                .addValue("cashDifferenceTotal", combinedDifferenceTotal)
+                .addValue("pettyCashOpeningTotal", summary.pettyCashOpeningTotal())
+                .addValue("pettyCashInTotal", summary.pettyCashInTotal())
+                .addValue("pettyCashOutTotal", summary.pettyCashOutTotal())
+                .addValue("pettyCashExpectedTotal", summary.pettyCashExpectedTotal())
+                .addValue("pettyCashActualTotal", summary.pettyCashActualTotal())
+                .addValue("pettyCashDifferenceTotal", summary.pettyCashDifferenceTotal())
+                .addValue("accountOpeningTotal", summary.accountOpeningTotal())
+                .addValue("accountInTotal", summary.accountInTotal())
+                .addValue("accountOutTotal", summary.accountOutTotal())
+                .addValue("accountExpectedTotal", summary.accountExpectedTotal())
+                .addValue("accountActualTotal", accountActualTotal)
+                .addValue("accountDifferenceTotal", accountDifferenceTotal)
+                .addValue("fundTransferTotal", summary.fundTransferTotal())
+                .addValue("accountVerifiedBy", hasAccountVerification ? closedBy : null)
+                .addValue("accountVerifiedAt", hasAccountVerification ? OffsetDateTime.now() : null)
+                .addValue("accountReconciliationNotes", accountReconciliationNotes);
 
         Long closingId = jdbcTemplate.queryForObject(
             """
@@ -190,7 +228,26 @@ public class DailyClosingRepositoryImpl
                 cash_out_total,
                 cash_expected_total,
                 cash_actual_total,
-                cash_difference_total
+                cash_difference_total,
+
+                petty_cash_opening_total,
+                petty_cash_in_total,
+                petty_cash_out_total,
+                petty_cash_expected_total,
+                petty_cash_actual_total,
+                petty_cash_difference_total,
+
+                account_opening_total,
+                account_in_total,
+                account_out_total,
+                account_expected_total,
+                account_actual_total,
+                account_difference_total,
+
+                fund_transfer_total,
+                account_verified_by,
+                account_verified_at,
+                account_reconciliation_notes
             )
             VALUES (
                 :closingUuid, :businessDate, :closedBy, :notes,
@@ -202,7 +259,10 @@ public class DailyClosingRepositoryImpl
                 :purchaseCashTotal, :purchaseUpiTotal, :purchaseCardTotal, :purchaseBankTotal,
                 :expenseCount, :expenseTotal,
                 :expenseCashTotal, :expenseUpiTotal, :expenseCardTotal, :expenseBankTotal,
-                :registerCount, :cashOpeningTotal, :cashInTotal, :cashOutTotal, :cashExpectedTotal, :cashActualTotal, :cashDifferenceTotal
+                :registerCount, :cashOpeningTotal, :cashInTotal, :cashOutTotal, :cashExpectedTotal, :cashActualTotal, :cashDifferenceTotal,
+                :pettyCashOpeningTotal, :pettyCashInTotal, :pettyCashOutTotal, :pettyCashExpectedTotal, :pettyCashActualTotal, :pettyCashDifferenceTotal,
+                :accountOpeningTotal, :accountInTotal, :accountOutTotal, :accountExpectedTotal, :accountActualTotal, :accountDifferenceTotal,
+                :fundTransferTotal, :accountVerifiedBy, :accountVerifiedAt, :accountReconciliationNotes
             )
             RETURNING id
             """,
@@ -466,62 +526,25 @@ public class DailyClosingRepositoryImpl
         // CASH REGISTER SESSION TOTALS
         // -------------------------------------------------
 
-        CashTotals cash = jdbcTemplate.queryForObject(
+        CashTotals cash = queryCashTotalsByFund(windowParams, null);
+        CashTotals pettyCash = queryCashTotalsByFund(windowParams, FundType.PETTY_CASH);
+        CashTotals account = queryCashTotalsByFund(windowParams, FundType.ACCOUNT);
+
+        BigDecimal fundTransferTotal = jdbcTemplate.queryForObject(
             """
-            SELECT
-                COUNT(*) AS register_count,
-
-                COALESCE(SUM(s.opening_balance), 0)
-                    AS opening_total,
-
-                COALESCE(SUM(m.cash_in), 0)
-                    AS cash_in_total,
-
-                COALESCE(SUM(m.cash_out), 0)
-                    AS cash_out_total,
-
-                COALESCE(SUM(s.expected_closing_balance), 0)
-                    AS expected_total,
-
-                COALESCE(SUM(s.actual_closing_balance), 0)
-                    AS actual_total,
-
-                COALESCE(SUM(s.difference_amount), 0)
-                    AS difference_total
-
-            FROM cash_register_sessions s
-
-            LEFT JOIN (
-                SELECT
-                    session_id,
-
-                    COALESCE(SUM(amount) FILTER (
-                        WHERE movement_type = 'IN'
-                    ), 0) AS cash_in,
-
-                    COALESCE(SUM(amount) FILTER (
-                        WHERE movement_type = 'OUT'
-                    ), 0) AS cash_out
-
-                FROM cash_register_movements
-                GROUP BY session_id
-            ) m ON m.session_id = s.id
-
-            WHERE s.opened_at >= :start
-              AND s.opened_at < :end
-              AND s.status = 'CLOSED'
+            SELECT COALESCE(SUM(amount), 0)
+            FROM cash_register_movements
+            WHERE created_at >= :start
+              AND created_at < :end
+              AND source_type = 'FUND_TRANSFER'
+              AND movement_type = 'OUT'
             """,
             windowParams,
-            (rs, rowNum) -> new CashTotals(
-                rs.getLong("register_count"),
-                money(rs, "opening_total"),
-                money(rs, "cash_in_total"),
-                money(rs, "cash_out_total"),
-                money(rs, "expected_total"),
-                money(rs, "actual_total"),
-                money(rs, "difference_total")
-            )
+            BigDecimal.class
         );
+        if (fundTransferTotal == null) {
+            fundTransferTotal = BigDecimal.ZERO;
+        }
 
         return new DailyClosingSummary(
             sales.salesCount(),
@@ -566,7 +589,63 @@ public class DailyClosingRepositoryImpl
             cash.cashOut(),
             cash.expected(),
             cash.actual(),
-            cash.difference()
+            cash.difference(),
+
+            pettyCash.opening(),
+            pettyCash.cashIn(),
+            pettyCash.cashOut(),
+            pettyCash.expected(),
+            pettyCash.actual(),
+            pettyCash.difference(),
+
+            account.opening(),
+            account.cashIn(),
+            account.cashOut(),
+            account.expected(),
+            account.actual(),
+            account.difference(),
+
+            fundTransferTotal
+        );
+    }
+
+    private CashTotals queryCashTotalsByFund(MapSqlParameterSource windowParams, FundType fundType) {
+        MapSqlParameterSource params = new MapSqlParameterSource(windowParams.getValues())
+            .addValue("fundType", fundType != null ? fundType.name() : null);
+        return jdbcTemplate.queryForObject(
+            """
+            SELECT
+                COUNT(*) AS register_count,
+                COALESCE(SUM(s.opening_balance), 0) AS opening_total,
+                COALESCE(SUM(m.cash_in), 0) AS cash_in_total,
+                COALESCE(SUM(m.cash_out), 0) AS cash_out_total,
+                COALESCE(SUM(s.expected_closing_balance), 0) AS expected_total,
+                COALESCE(SUM(s.actual_closing_balance), 0) AS actual_total,
+                COALESCE(SUM(s.difference_amount), 0) AS difference_total
+            FROM cash_register_sessions s
+            LEFT JOIN (
+                SELECT
+                    session_id,
+                    COALESCE(SUM(amount) FILTER (WHERE movement_type = 'IN'), 0) AS cash_in,
+                    COALESCE(SUM(amount) FILTER (WHERE movement_type = 'OUT'), 0) AS cash_out
+                FROM cash_register_movements
+                GROUP BY session_id
+            ) m ON m.session_id = s.id
+            WHERE s.opened_at >= :start
+              AND s.opened_at < :end
+              AND s.status = 'CLOSED'
+              AND (CAST(:fundType AS VARCHAR) IS NULL OR s.fund_type = :fundType)
+            """,
+            params,
+            (rs, rowNum) -> new CashTotals(
+                rs.getLong("register_count"),
+                money(rs, "opening_total"),
+                money(rs, "cash_in_total"),
+                money(rs, "cash_out_total"),
+                money(rs, "expected_total"),
+                money(rs, "actual_total"),
+                money(rs, "difference_total")
+            )
         );
     }
 
@@ -592,6 +671,7 @@ public class DailyClosingRepositoryImpl
                     daily_closing_id,
                     cash_register_session_id,
                     register_name,
+                    fund_type,
                     opening_balance,
                     total_cash_in,
                     total_cash_out,
@@ -603,6 +683,7 @@ public class DailyClosingRepositoryImpl
                     :closingId,
                     s.id,
                     r.name,
+                    s.fund_type,
                     s.opening_balance,
                     :totalCashIn,
                     :totalCashOut,
@@ -632,6 +713,7 @@ public class DailyClosingRepositoryImpl
             SELECT
                 s.uuid AS session_uuid,
                 r.name AS register_name,
+                s.fund_type,
                 s.opening_balance,
                 s.expected_closing_balance,
                 s.actual_closing_balance,
@@ -668,16 +750,20 @@ public class DailyClosingRepositoryImpl
             ORDER BY r.name, s.opened_at
             """,
             params,
-            (rs, rowNum) -> new CashRegisterClosingResponse(
-                rs.getObject("session_uuid", UUID.class),
-                rs.getString("register_name"),
-                rs.getBigDecimal("opening_balance"),
-                rs.getBigDecimal("cash_in"),
-                rs.getBigDecimal("cash_out"),
-                rs.getBigDecimal("expected_closing_balance"),
-                rs.getBigDecimal("actual_closing_balance"),
-                rs.getBigDecimal("difference_amount")
-            )
+            (rs, rowNum) -> {
+                String ft = rs.getString("fund_type");
+                return new CashRegisterClosingResponse(
+                    rs.getObject("session_uuid", UUID.class),
+                    rs.getString("register_name"),
+                    ft != null ? FundType.valueOf(ft) : FundType.PETTY_CASH,
+                    rs.getBigDecimal("opening_balance"),
+                    rs.getBigDecimal("cash_in"),
+                    rs.getBigDecimal("cash_out"),
+                    rs.getBigDecimal("expected_closing_balance"),
+                    rs.getBigDecimal("actual_closing_balance"),
+                    rs.getBigDecimal("difference_amount")
+                );
+            }
         );
     }
 
@@ -832,7 +918,23 @@ public class DailyClosingRepositoryImpl
             money(rs, "cash_out_total"),
             money(rs, "cash_expected_total"),
             money(rs, "cash_actual_total"),
-            money(rs, "cash_difference_total")
+            money(rs, "cash_difference_total"),
+
+            money(rs, "petty_cash_opening_total"),
+            money(rs, "petty_cash_in_total"),
+            money(rs, "petty_cash_out_total"),
+            money(rs, "petty_cash_expected_total"),
+            money(rs, "petty_cash_actual_total"),
+            money(rs, "petty_cash_difference_total"),
+
+            money(rs, "account_opening_total"),
+            money(rs, "account_in_total"),
+            money(rs, "account_out_total"),
+            money(rs, "account_expected_total"),
+            money(rs, "account_actual_total"),
+            money(rs, "account_difference_total"),
+
+            money(rs, "fund_transfer_total")
         );
 
         List<CashRegisterClosingResponse> registers =
@@ -841,6 +943,7 @@ public class DailyClosingRepositoryImpl
                 SELECT
                     s.uuid AS session_uuid,
                     d.register_name,
+                    d.fund_type,
                     d.opening_balance,
                     d.total_cash_in,
                     d.total_cash_out,
@@ -851,20 +954,23 @@ public class DailyClosingRepositoryImpl
                 JOIN cash_register_sessions s
                     ON s.id = d.cash_register_session_id
                 WHERE d.daily_closing_id = :closingId
-                ORDER BY d.register_name
+                ORDER BY d.register_name, d.fund_type
                 """,
                 new MapSqlParameterSource("closingId", closingId),
-                (detailRs, rowNum) ->
-                    new CashRegisterClosingResponse(
+                (detailRs, rowNum) -> {
+                    String ft = detailRs.getString("fund_type");
+                    return new CashRegisterClosingResponse(
                         detailRs.getObject("session_uuid", UUID.class),
                         detailRs.getString("register_name"),
+                        ft != null ? FundType.valueOf(ft) : FundType.PETTY_CASH,
                         detailRs.getBigDecimal("opening_balance"),
                         detailRs.getBigDecimal("total_cash_in"),
                         detailRs.getBigDecimal("total_cash_out"),
                         detailRs.getBigDecimal("expected_closing_balance"),
                         detailRs.getBigDecimal("actual_closing_balance"),
                         detailRs.getBigDecimal("difference_amount")
-                    )
+                    );
+                }
             );
 
         return new DailyClosingResponse(
@@ -873,6 +979,9 @@ public class DailyClosingRepositoryImpl
             rs.getObject("closed_by", Long.class),
             rs.getObject("closed_at", java.time.OffsetDateTime.class),
             rs.getString("notes"),
+            rs.getObject("account_verified_by", Long.class),
+            rs.getObject("account_verified_at", java.time.OffsetDateTime.class),
+            rs.getString("account_reconciliation_notes"),
             summary,
             registers
         );
@@ -956,6 +1065,7 @@ public class DailyClosingRepositoryImpl
             SELECT
                 r.uuid AS register_uuid,
                 r.name AS register_name,
+                s.fund_type,
                 s.uuid AS session_uuid,
                 s.opened_at,
                 s.closed_at,
@@ -971,22 +1081,26 @@ public class DailyClosingRepositoryImpl
             WHERE s.status = 'CLOSED'
               AND s.closed_at >= :start
               AND s.closed_at < :end
-            GROUP BY r.uuid, r.name, s.uuid, s.opened_at, s.closed_at,
+            GROUP BY r.uuid, r.name, s.fund_type, s.uuid, s.opened_at, s.closed_at,
                      s.opening_balance, s.expected_closing_balance,
                      s.actual_closing_balance, s.difference_amount
             ORDER BY s.closed_at ASC
             """,
             new MapSqlParameterSource().addValue("start", start).addValue("end", end),
-            (rs, rowNum) -> new CashRegisterClosingResponse(
-                rs.getObject("session_uuid", UUID.class),
-                rs.getString("register_name"),
-                rs.getBigDecimal("opening_balance"),
-                rs.getBigDecimal("cash_in_total"),
-                rs.getBigDecimal("cash_out_total"),
-                rs.getBigDecimal("expected_closing_balance"),
-                rs.getBigDecimal("actual_closing_balance"),
-                rs.getBigDecimal("difference_amount")
-            )
+            (rs, rowNum) -> {
+                String ft = rs.getString("fund_type");
+                return new CashRegisterClosingResponse(
+                    rs.getObject("session_uuid", UUID.class),
+                    rs.getString("register_name"),
+                    ft != null ? FundType.valueOf(ft) : FundType.PETTY_CASH,
+                    rs.getBigDecimal("opening_balance"),
+                    rs.getBigDecimal("cash_in_total"),
+                    rs.getBigDecimal("cash_out_total"),
+                    rs.getBigDecimal("expected_closing_balance"),
+                    rs.getBigDecimal("actual_closing_balance"),
+                    rs.getBigDecimal("difference_amount")
+                );
+            }
         );
     }
 
@@ -995,6 +1109,16 @@ public class DailyClosingRepositoryImpl
         Long count = jdbcTemplate.queryForObject(
             "SELECT COUNT(*) FROM cash_register_sessions WHERE opened_at < :end AND status = 'OPEN'",
             new MapSqlParameterSource("end", end),
+            Long.class
+        );
+        return count != null ? count : 0L;
+    }
+
+    @Override
+    public long countOpenSessionsByFund(OffsetDateTime end, FundType fundType) {
+        Long count = jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM cash_register_sessions WHERE opened_at < :end AND status = 'OPEN' AND fund_type = :fundType",
+            new MapSqlParameterSource().addValue("end", end).addValue("fundType", fundType.name()),
             Long.class
         );
         return count != null ? count : 0L;

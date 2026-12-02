@@ -6,6 +6,7 @@ import com.autoparts.erp.auth.security.annotation.AuthenticatedUser;
 import com.autoparts.erp.auth.security.annotation.RequiresPermission;
 import com.autoparts.erp.cashregister.enums.CashMovementSourceType;
 import com.autoparts.erp.cashregister.enums.CashMovementType;
+import com.autoparts.erp.cashregister.enums.FundType;
 import com.autoparts.erp.cashregister.service.CashRegisterService;
 import com.autoparts.erp.purchase.returns.dto.*;
 import com.autoparts.erp.purchase.returns.enums.SupplierRefundPaymentMethod;
@@ -394,28 +395,43 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
 
         Long userId = currentUserService.getCurrentUserId();
 
+        FundType resolvedFund = request.fundType() != null
+            ? request.fundType()
+            : (request.paymentMethod() == SupplierRefundPaymentMethod.CASH ? FundType.PETTY_CASH : FundType.ACCOUNT);
+
         repository.createSupplierRefund(
             refundUuid,
             credit.id(),
             request.paymentMethod().name(),
+            resolvedFund.name(),
             amount,
             clean(request.referenceNumber()),
             clean(request.notes()),
             userId
         );
 
-        /*
-         * Only CASH changes the physical cash register balance.
-         * UPI, CARD and BANK refunds are recorded in supplier_refunds.
-         */
-        if (request.paymentMethod() == SupplierRefundPaymentMethod.CASH) {
+        if (resolvedFund == FundType.PETTY_CASH || request.fundType() != null) {
             cashRegisterService.recordTransactionMovement(
+                resolvedFund,
                 CashMovementType.IN,
                 CashMovementSourceType.SUPPLIER_REFUND,
                 refundUuid,
                 amount,
-                "Cash refund received from supplier"
+                "Refund received from supplier (" + request.paymentMethod().name() + ")"
             );
+        } else {
+            try {
+                cashRegisterService.recordTransactionMovement(
+                    resolvedFund,
+                    CashMovementType.IN,
+                    CashMovementSourceType.SUPPLIER_REFUND,
+                    refundUuid,
+                    amount,
+                    "Refund received from supplier (" + request.paymentMethod().name() + ")"
+                );
+            } catch (IllegalStateException ex) {
+                // Preserve legacy behavior when Account session is not open for non-CASH refunds
+            }
         }
 
         return buildCreditResponse(credit.uuid());

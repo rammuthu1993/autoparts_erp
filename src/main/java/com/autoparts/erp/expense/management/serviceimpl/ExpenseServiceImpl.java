@@ -8,6 +8,7 @@ import com.autoparts.erp.auth.security.CurrentUserService;
 import com.autoparts.erp.audit.service.AuditLogService;
 import com.autoparts.erp.cashregister.enums.CashMovementSourceType;
 import com.autoparts.erp.cashregister.enums.CashMovementType;
+import com.autoparts.erp.cashregister.enums.FundType;
 import com.autoparts.erp.cashregister.service.CashRegisterService;
 import com.autoparts.erp.common.dto.PageResponse;
 import com.autoparts.erp.common.util.PaginationUtils;
@@ -71,6 +72,7 @@ public class ExpenseServiceImpl implements ExpenseService {
             getActiveCategory(request.categoryUuid());
 
         Long currentUserId = currentUserService.getCurrentUserId();
+        FundType resolvedFund = resolveFundType(request.fundType(), request.paymentMethod());
 
         Expense expense = new Expense(
             null,
@@ -82,6 +84,7 @@ public class ExpenseServiceImpl implements ExpenseService {
             clean(request.description()),
             request.amount(),
             request.paymentMethod(),
+            resolvedFund,
             clean(request.referenceNumber()),
             clean(request.notes()),
             ExpenseStatus.ACTIVE,
@@ -93,14 +96,23 @@ public class ExpenseServiceImpl implements ExpenseService {
 
         Expense created = expenseRepository.create(expense);
 
-        // Record cash outflow only for CASH expenses.
-        if (created.paymentMethod() == ExpensePaymentMethod.CASH) {
+        if (request.fundType() != null || created.paymentMethod() == ExpensePaymentMethod.CASH) {
             cashRegisterService.recordTransactionMovement(
+                resolvedFund,
                 CashMovementType.OUT,
                 CashMovementSourceType.EXPENSE,
                 created.uuid(),
                 created.amount(),
-                "Cash expense: " + created.title()
+                "Expense (" + resolvedFund.name() + "): " + created.title()
+            );
+        } else {
+            recordMovementIfSessionOpen(
+                resolvedFund,
+                CashMovementType.OUT,
+                CashMovementSourceType.EXPENSE,
+                created.uuid(),
+                created.amount(),
+                "Expense (" + resolvedFund.name() + "): " + created.title()
             );
         }
 
@@ -185,6 +197,9 @@ public class ExpenseServiceImpl implements ExpenseService {
 
         ExpenseCategory category =
             getActiveCategory(request.categoryUuid());
+        FundType resolvedFund = request.fundType() != null
+            ? request.fundType()
+            : (existing.fundType() != null ? existing.fundType() : resolveFundType(null, request.paymentMethod()));
 
         Expense updatedExpense = new Expense(
             existing.id(),
@@ -196,6 +211,7 @@ public class ExpenseServiceImpl implements ExpenseService {
             clean(request.description()),
             request.amount(),
             request.paymentMethod(),
+            resolvedFund,
             clean(request.referenceNumber()),
             clean(request.notes()),
             existing.status(),
@@ -254,14 +270,20 @@ public class ExpenseServiceImpl implements ExpenseService {
             );
         }
 
-        // Reverse the original cash outflow when cancelling a cash expense.
-        if (existing.paymentMethod() == ExpensePaymentMethod.CASH) {
-            recordCashAdjustment(
-                CashMovementType.IN,
-                existing.amount(),
-                existing.uuid(),
-                "Cash expense cancelled and reversed"
-            );
+        // Reverse the original fund outflow when cancelling an expense.
+        FundType originalFund = existing.fundType() != null
+            ? existing.fundType()
+            : (existing.paymentMethod() == ExpensePaymentMethod.CASH ? FundType.PETTY_CASH : null);
+        if (originalFund != null) {
+            if (existing.paymentMethod() == ExpensePaymentMethod.CASH || hasOpenSession(originalFund)) {
+                recordCashAdjustment(
+                    originalFund,
+                    CashMovementType.IN,
+                    existing.amount(),
+                    existing.uuid(),
+                    "Expense cancelled and reversed"
+                );
+            }
         }
 
         Map<String, Object> newValues = new LinkedHashMap<>();
@@ -292,96 +314,85 @@ public class ExpenseServiceImpl implements ExpenseService {
         Expense existing,
         Expense updated
     ) {
+        FundType oldFund = existing.fundType() != null
+            ? existing.fundType()
+            : (existing.paymentMethod() == ExpensePaymentMethod.CASH ? FundType.PETTY_CASH : null);
+        FundType newFund = updated.fundType() != null
+            ? updated.fundType()
+            : (updated.paymentMethod() == ExpensePaymentMethod.CASH ? FundType.PETTY_CASH : null);
 
-        boolean wasCash =
-            existing.paymentMethod() == ExpensePaymentMethod.CASH;
+        if (oldFund == null && newFund == null) {
+            return;
+        }
 
-        boolean isCash =
-            updated.paymentMethod() == ExpensePaymentMethod.CASH;
-
-        // CASH -> CASH
-        if (wasCash && isCash) {
-
-            int comparison =
-                updated.amount().compareTo(existing.amount());
-
+        if (oldFund == newFund && oldFund != null) {
+            int comparison = updated.amount().compareTo(existing.amount());
             if (comparison > 0) {
-
-                BigDecimal difference =
-                    updated.amount().subtract(existing.amount());
-
-                recordCashAdjustment(
-                    CashMovementType.OUT,
-                    difference,
-                    existing.uuid(),
-                    "Additional cash expense amount"
-                );
-
+                BigDecimal difference = updated.amount().subtract(existing.amount());
+                if (updated.paymentMethod() == ExpensePaymentMethod.CASH || hasOpenSession(newFund)) {
+                    recordCashAdjustment(newFund, CashMovementType.OUT, difference, existing.uuid(), "Additional expense amount");
+                }
             } else if (comparison < 0) {
-
-                BigDecimal difference =
-                    existing.amount().subtract(updated.amount());
-
-                recordCashAdjustment(
-                    CashMovementType.IN,
-                    difference,
-                    existing.uuid(),
-                    "Cash expense amount reduced"
-                );
+                BigDecimal difference = existing.amount().subtract(updated.amount());
+                if (updated.paymentMethod() == ExpensePaymentMethod.CASH || hasOpenSession(newFund)) {
+                    recordCashAdjustment(newFund, CashMovementType.IN, difference, existing.uuid(), "Expense amount reduced");
+                }
             }
-
             return;
         }
 
-        // CASH -> UPI / CARD / BANK
-        if (wasCash) {
-
-            recordCashAdjustment(
-                CashMovementType.IN,
-                existing.amount(),
-                existing.uuid(),
-                "Cash expense reversed due to payment method change"
-            );
-
-            return;
+        if (oldFund != null && (existing.paymentMethod() == ExpensePaymentMethod.CASH || hasOpenSession(oldFund))) {
+            recordCashAdjustment(oldFund, CashMovementType.IN, existing.amount(), existing.uuid(), "Expense reversed due to fund change");
         }
-
-        // UPI / CARD / BANK -> CASH
-        if (isCash) {
-
-            recordCashAdjustment(
-                CashMovementType.OUT,
-                updated.amount(),
-                existing.uuid(),
-                "Expense changed to CASH payment"
-            );
+        if (newFund != null && (updated.paymentMethod() == ExpensePaymentMethod.CASH || hasOpenSession(newFund))) {
+            recordCashAdjustment(newFund, CashMovementType.OUT, updated.amount(), existing.uuid(), "Expense moved to " + newFund.name());
         }
     }
 
-    /**
-     * Records an immutable compensating movement.
-     *
-     * A new UUID is used for every adjustment because the
-     * cash movement table enforces unique source_type/source_uuid.
-     */
     private void recordCashAdjustment(
+        FundType fundType,
         CashMovementType movementType,
         BigDecimal amount,
         UUID expenseUuid,
         String description
     ) {
-
-        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
+        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0 || fundType == null) {
             return;
         }
 
         cashRegisterService.recordTransactionMovement(
+            fundType,
             movementType,
             CashMovementSourceType.ADJUSTMENT,
             UUID.randomUUID(),
             amount,
             description + " - Expense UUID: " + expenseUuid
         );
+    }
+
+    private FundType resolveFundType(FundType requested, ExpensePaymentMethod method) {
+        if (requested != null) {
+            return requested;
+        }
+        return method == ExpensePaymentMethod.CASH ? FundType.PETTY_CASH : FundType.ACCOUNT;
+    }
+
+    private boolean hasOpenSession(FundType fundType) {
+        return cashRegisterService.findActiveSessions().stream()
+            .anyMatch(s -> s.fundType() == fundType);
+    }
+
+    private void recordMovementIfSessionOpen(
+        FundType fundType,
+        CashMovementType movementType,
+        CashMovementSourceType sourceType,
+        UUID sourceUuid,
+        BigDecimal amount,
+        String description
+    ) {
+        if (hasOpenSession(fundType)) {
+            cashRegisterService.recordTransactionMovement(fundType, movementType, sourceType, sourceUuid, amount, description);
+        }
     }
 
     private ExpenseCategory getActiveCategory(UUID categoryUuid) {

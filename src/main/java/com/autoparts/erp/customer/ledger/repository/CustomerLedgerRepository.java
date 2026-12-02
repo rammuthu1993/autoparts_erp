@@ -1,5 +1,6 @@
 package com.autoparts.erp.customer.ledger.repository;
 
+import com.autoparts.erp.cashregister.enums.FundType;
 import com.autoparts.erp.customer.ledger.dto.CustomerLedgerEntry;
 import com.autoparts.erp.customer.ledger.dto.CustomerLedgerSummary;
 
@@ -34,11 +35,32 @@ public interface CustomerLedgerRepository {
             int offset
     );
 
+    default List<CustomerLedgerEntry> findEntries(
+            Long customerId,
+            LocalDate fromDate,
+            LocalDate toDate,
+            FundType fundType,
+            BigDecimal openingBalance,
+            int limit,
+            int offset
+    ) {
+        return findEntries(customerId, fromDate, toDate, openingBalance, limit, offset);
+    }
+
     long countEntries(
             Long customerId,
             LocalDate fromDate,
             LocalDate toDate
     );
+
+    default long countEntries(
+            Long customerId,
+            LocalDate fromDate,
+            LocalDate toDate,
+            FundType fundType
+    ) {
+        return countEntries(customerId, fromDate, toDate);
+    }
 
     record CustomerInfo(
             Long id,

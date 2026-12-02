@@ -25,5 +25,18 @@ public record CreateCashMovementRequest(
     BigDecimal amount,
 
     @Size(max = 500)
-    String description
-) {}
+    String description,
+
+    @Size(max = 100)
+    String referenceNumber
+) {
+    public CreateCashMovementRequest(
+        CashMovementType movementType,
+        CashMovementSourceType sourceType,
+        UUID sourceUuid,
+        BigDecimal amount,
+        String description
+    ) {
+        this(movementType, sourceType, sourceUuid, amount, description, null);
+    }
+}

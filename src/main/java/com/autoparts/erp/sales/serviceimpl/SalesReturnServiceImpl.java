@@ -24,6 +24,7 @@ import com.autoparts.erp.auth.security.annotation.AdminOrManager;
 import com.autoparts.erp.auth.security.annotation.RequiresPermission;
 import com.autoparts.erp.auth.security.annotation.SalesAccess;
 import com.autoparts.erp.audit.service.AuditLogService;
+import com.autoparts.erp.cashregister.enums.FundType;
 import com.autoparts.erp.inventory.service.InventoryService;
 import com.autoparts.erp.sales.dto.SalesRefundRequest;
 import com.autoparts.erp.sales.dto.SalesRefundResponse;
@@ -578,11 +579,16 @@ public class SalesReturnServiceImpl implements SalesReturnService {
             );
         }
 
+        FundType resolvedFund = request.fundType() != null
+                ? request.fundType()
+                : (request.paymentMethod() == PaymentMethod.CASH ? FundType.PETTY_CASH : FundType.ACCOUNT);
+
         SalesRefund refund = new SalesRefund(
                 null,
                 UUID.randomUUID(),
                 salesReturn.id(),
                 request.paymentMethod(),
+                resolvedFund,
                 money(request.amount()),
                 request.referenceNumber(),
                 OffsetDateTime.now(),
@@ -593,10 +599,10 @@ public class SalesReturnServiceImpl implements SalesReturnService {
         // Save refund.
         refund = returnRepository.createRefund(refund);
 
-        // Record cash movement only for CASH refunds.
-        if (refund.paymentMethod() == PaymentMethod.CASH) {
-
+        // Record fund movement for refund.
+        if (resolvedFund == FundType.PETTY_CASH || request.fundType() != null) {
             cashRegisterService.recordTransactionMovement(
+                    resolvedFund,
                     CashMovementType.OUT,
                     CashMovementSourceType.SALES_REFUND,
                     refund.uuid(),
@@ -604,6 +610,21 @@ public class SalesReturnServiceImpl implements SalesReturnService {
                     "Sales refund - Return UUID: "
                             + salesReturn.uuid()
             );
+        } else {
+            try {
+                cashRegisterService.recordTransactionMovement(
+                        resolvedFund,
+                        CashMovementType.OUT,
+                        CashMovementSourceType.SALES_REFUND,
+                        refund.uuid(),
+                        refund.amount(),
+                        "Sales refund (" + refund.paymentMethod().name() + ") - Return UUID: "
+                                + salesReturn.uuid()
+                );
+            } catch (IllegalStateException ex) {
+                logger.debug("Skipping Account movement for sales refund {} without open Account session: {}",
+                        refund.uuid(), ex.getMessage());
+            }
         }
 
         BigDecimal newRefundedAmount =
@@ -773,6 +794,7 @@ public class SalesReturnServiceImpl implements SalesReturnService {
         return new SalesRefundResponse(
                 refund.uuid(),
                 refund.paymentMethod(),
+                refund.fundType(),
                 refund.amount(),
                 refund.referenceNumber(),
                 refund.refundDate(),

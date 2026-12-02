@@ -4,6 +4,7 @@ import com.autoparts.erp.auth.security.annotation.AdminOrManager;
 import com.autoparts.erp.auth.security.annotation.RequiresPermission;
 import com.autoparts.erp.auth.security.annotation.SalesAccess;
 import com.autoparts.erp.cashregister.dto.*;
+import com.autoparts.erp.cashregister.enums.FundType;
 import com.autoparts.erp.cashregister.service.CashRegisterService;
 import com.autoparts.erp.common.annotation.DeprecatedUnpagedEndpoint;
 import com.autoparts.erp.common.dto.PageResponse;
@@ -66,9 +67,12 @@ public class CashRegisterController {
     @RequiresPermission("CASH_REGISTER.VIEW")
     @GetMapping("/{registerUuid}/sessions/latest")
     public ResponseEntity<CashSessionResponse> findLatestSession(
-        @PathVariable UUID registerUuid
+        @PathVariable UUID registerUuid,
+        @RequestParam(required = false) FundType fundType
     ) {
-        return cashRegisterService.findLatestSession(registerUuid)
+        return (fundType != null
+                ? cashRegisterService.findLatestSession(registerUuid, fundType)
+                : cashRegisterService.findLatestSession(registerUuid))
             .map(ResponseEntity::ok)
             .orElseGet(() -> ResponseEntity.noContent().build());
     }
@@ -109,6 +113,7 @@ public class CashRegisterController {
     @GetMapping("/sessions/paged")
     public ResponseEntity<PageResponse<CashSessionResponse>> findSessionsPaged(
             @RequestParam(required = false) UUID registerUuid,
+            @RequestParam(required = false) FundType fundType,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate fromDate,
             @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate toDate,
@@ -116,7 +121,7 @@ public class CashRegisterController {
             @RequestParam(defaultValue = "20") int size
     ) {
         return ResponseEntity.ok(
-            cashRegisterService.findSessionsPaged(registerUuid, status, fromDate, toDate, page, size)
+            cashRegisterService.findSessionsPaged(registerUuid, fundType, status, fromDate, toDate, page, size)
         );
     }
 
@@ -126,5 +131,21 @@ public class CashRegisterController {
         return cashRegisterService.findMyActiveSession()
             .map(ResponseEntity::ok)
             .orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
+    @RequiresPermission("CASH_REGISTER.VIEW")
+    @GetMapping("/sessions/active")
+    public List<CashSessionResponse> findActiveSessions() {
+        return cashRegisterService.findActiveSessions();
+    }
+
+    @AdminOrManager
+    @RequiresPermission("CASH_REGISTER.OPEN")
+    @PostMapping("/transfers")
+    @ResponseStatus(HttpStatus.CREATED)
+    public FundTransferResponse transferFunds(
+        @Valid @RequestBody FundTransferRequest request
+    ) {
+        return cashRegisterService.transferFunds(request);
     }
 }

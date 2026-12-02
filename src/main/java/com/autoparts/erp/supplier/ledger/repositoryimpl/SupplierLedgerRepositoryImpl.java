@@ -1,5 +1,6 @@
 package com.autoparts.erp.supplier.ledger.repositoryimpl;
 
+import com.autoparts.erp.cashregister.enums.FundType;
 import com.autoparts.erp.supplier.ledger.dto.SupplierLedgerEntry;
 import com.autoparts.erp.supplier.ledger.dto.SupplierLedgerSummary;
 import com.autoparts.erp.supplier.ledger.repository.SupplierLedgerRepository;
@@ -25,16 +26,20 @@ public class SupplierLedgerRepositoryImpl
     }
 
     private final RowMapper<SupplierLedgerEntry> entryRowMapper =
-            (rs, rowNum) -> new SupplierLedgerEntry(
-                    rs.getObject("transaction_uuid", UUID.class),
-                    rs.getString("transaction_type"),
-                    rs.getString("reference_number"),
-                    rs.getObject("transaction_date", LocalDate.class),
-                    rs.getBigDecimal("purchase_amount"),
-                    rs.getBigDecimal("payment_amount"),
-                    rs.getBigDecimal("purchase_return_amount"),
-                    rs.getBigDecimal("balance")
-            );
+            (rs, rowNum) -> {
+                String ft = rs.getString("fund_type");
+                return new SupplierLedgerEntry(
+                        rs.getObject("transaction_uuid", UUID.class),
+                        rs.getString("transaction_type"),
+                        ft != null ? FundType.valueOf(ft) : null,
+                        rs.getString("reference_number"),
+                        rs.getObject("transaction_date", LocalDate.class),
+                        rs.getBigDecimal("purchase_amount"),
+                        rs.getBigDecimal("payment_amount"),
+                        rs.getBigDecimal("purchase_return_amount"),
+                        rs.getBigDecimal("balance")
+                );
+            };
 
     @Override
     public Optional<SupplierInfo> findSupplierByUuid(UUID supplierUuid) {
@@ -222,6 +227,19 @@ public class SupplierLedgerRepositoryImpl
             int limit,
             int offset
     ) {
+        return findEntries(supplierId, fromDate, toDate, null, openingBalance, limit, offset);
+    }
+
+    @Override
+    public List<SupplierLedgerEntry> findEntries(
+            Long supplierId,
+            LocalDate fromDate,
+            LocalDate toDate,
+            FundType fundType,
+            BigDecimal openingBalance,
+            int limit,
+            int offset
+    ) {
 
         String sql = """
                 WITH transactions AS (
@@ -230,6 +248,7 @@ public class SupplierLedgerRepositoryImpl
                     SELECT
                         p.uuid AS transaction_uuid,
                         'PURCHASE' AS transaction_type,
+                        NULL::varchar AS fund_type,
                         p.purchase_number AS reference_number,
                         p.purchase_date AS transaction_date,
                         p.grand_total AS purchase_amount,
@@ -248,6 +267,7 @@ public class SupplierLedgerRepositoryImpl
                     SELECT
                         pp.uuid AS transaction_uuid,
                         'PAYMENT' AS transaction_type,
+                        pp.fund_type AS fund_type,
                         COALESCE(
                             pp.reference_number,
                             p.purchase_number
@@ -270,6 +290,7 @@ public class SupplierLedgerRepositoryImpl
                     SELECT
                         pr.uuid AS transaction_uuid,
                         'PURCHASE_RETURN' AS transaction_type,
+                        NULL::varchar AS fund_type,
                         pr.return_number AS reference_number,
                         CAST(pr.return_date AS DATE) AS transaction_date,
                         0::numeric AS purchase_amount,
@@ -289,6 +310,7 @@ public class SupplierLedgerRepositoryImpl
                     FROM transactions
                     WHERE (CAST(:fromDate AS DATE) IS NULL OR transaction_date >= CAST(:fromDate AS DATE))
                       AND (CAST(:toDate AS DATE) IS NULL OR transaction_date <= CAST(:toDate AS DATE))
+                      AND (CAST(:fundType AS VARCHAR) IS NULL OR fund_type = :fundType)
                 ),
 
                 running AS (
@@ -308,6 +330,7 @@ public class SupplierLedgerRepositoryImpl
                 SELECT
                     transaction_uuid,
                     transaction_type,
+                    fund_type,
                     reference_number,
                     transaction_date,
                     purchase_amount,
@@ -326,6 +349,7 @@ public class SupplierLedgerRepositoryImpl
                 .addValue("supplierId", supplierId)
                 .addValue("fromDate", fromDate)
                 .addValue("toDate", toDate)
+                .addValue("fundType", fundType != null ? fundType.name() : null)
                 .addValue("openingBalance", openingBalance)
                 .addValue("limit", limit)
                 .addValue("offset", offset);
@@ -343,12 +367,22 @@ public class SupplierLedgerRepositoryImpl
             LocalDate fromDate,
             LocalDate toDate
     ) {
+        return countEntries(supplierId, fromDate, toDate, null);
+    }
+
+    @Override
+    public long countEntries(
+            Long supplierId,
+            LocalDate fromDate,
+            LocalDate toDate,
+            FundType fundType
+    ) {
 
         String sql = """
                 SELECT COUNT(*)
                 FROM (
 
-                    SELECT p.id
+                    SELECT p.id, NULL::varchar AS fund_type
                     FROM purchases p
                     WHERE p.supplier_id = :supplierId
                       AND p.status = 'RECEIVED'
@@ -357,7 +391,7 @@ public class SupplierLedgerRepositoryImpl
 
                     UNION ALL
 
-                    SELECT pp.id
+                    SELECT pp.id, pp.fund_type AS fund_type
                     FROM purchase_payments pp
                     JOIN purchases p ON p.id = pp.purchase_id
                     WHERE p.supplier_id = :supplierId
@@ -367,7 +401,7 @@ public class SupplierLedgerRepositoryImpl
 
                     UNION ALL
 
-                    SELECT pr.id
+                    SELECT pr.id, NULL::varchar AS fund_type
                     FROM purchase_returns pr
                     JOIN purchases p ON p.id = pr.purchase_id
                     WHERE p.supplier_id = :supplierId
@@ -376,12 +410,14 @@ public class SupplierLedgerRepositoryImpl
                       AND (CAST(:toDate AS DATE) IS NULL OR CAST(pr.return_date AS DATE) <= CAST(:toDate AS DATE))
 
                 ) transactions
+                WHERE (CAST(:fundType AS VARCHAR) IS NULL OR fund_type = :fundType)
                 """;
 
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("supplierId", supplierId)
                 .addValue("fromDate", fromDate)
-                .addValue("toDate", toDate);
+                .addValue("toDate", toDate)
+                .addValue("fundType", fundType != null ? fundType.name() : null);
 
         Long count = jdbcTemplate.queryForObject(
                 sql,

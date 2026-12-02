@@ -13,6 +13,7 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.autoparts.erp.cashregister.enums.FundType;
 import com.autoparts.erp.sales.enums.PaymentMethod;
 import com.autoparts.erp.sales.enums.SalesReturnStatus;
 import com.autoparts.erp.sales.model.SalesRefund;
@@ -109,11 +110,15 @@ public class SalesReturnRepositoryImpl implements SalesReturnRepository {
     private SalesRefund mapSalesRefund(ResultSet rs)
             throws SQLException {
 
+        String fundTypeStr = rs.getString("fund_type");
+        FundType fundType = fundTypeStr != null ? FundType.valueOf(fundTypeStr) : null;
+
         return new SalesRefund(
             rs.getLong("id"),
             rs.getObject("uuid", UUID.class),
             rs.getLong("sales_return_id"),
             PaymentMethod.valueOf(rs.getString("payment_method")),
+            fundType,
             rs.getBigDecimal("amount"),
             rs.getString("reference_number"),
             rs.getObject("refund_date", OffsetDateTime.class),
@@ -257,13 +262,14 @@ public class SalesReturnRepositoryImpl implements SalesReturnRepository {
                 uuid,
                 sales_return_id,
                 payment_method,
+                fund_type,
                 amount,
                 reference_number,
                 refund_date,
                 notes
             )
             VALUES (
-                :uuid, :salesReturnId, :paymentMethod, :amount,
+                :uuid, :salesReturnId, :paymentMethod, :fundType, :amount,
                 :referenceNumber, :refundDate, :notes
             )
             RETURNING *
@@ -273,6 +279,7 @@ public class SalesReturnRepositoryImpl implements SalesReturnRepository {
                 .addValue("uuid", refund.uuid())
                 .addValue("salesReturnId", refund.salesReturnId())
                 .addValue("paymentMethod", refund.paymentMethod().name())
+                .addValue("fundType", refund.fundType() != null ? refund.fundType().name() : null)
                 .addValue("amount", refund.amount())
                 .addValue("referenceNumber", refund.referenceNumber())
                 .addValue("refundDate", refund.refundDate())

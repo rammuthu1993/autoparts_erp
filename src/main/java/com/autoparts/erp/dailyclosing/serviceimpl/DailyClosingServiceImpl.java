@@ -20,6 +20,7 @@ import com.autoparts.erp.auth.security.CurrentUserService;
 import com.autoparts.erp.auth.security.annotation.AdminOrManager;
 import com.autoparts.erp.auth.security.annotation.AuthenticatedUser;
 import com.autoparts.erp.auth.security.annotation.RequiresPermission;
+import com.autoparts.erp.cashregister.enums.FundType;
 import com.autoparts.erp.audit.service.AuditLogService;
 import com.autoparts.erp.common.dto.PageResponse;
 import com.autoparts.erp.common.util.PaginationUtils;
@@ -62,6 +63,19 @@ public class DailyClosingServiceImpl
     public DailyClosingResponse closeBusinessDate(
             LocalDate businessDate,
             String notes
+    ) {
+        return closeBusinessDate(businessDate, notes, null, null);
+    }
+
+    @Override
+    @Transactional
+    @AdminOrManager
+    @RequiresPermission("DAILY_CLOSING.PERFORM")
+    public DailyClosingResponse closeBusinessDate(
+            LocalDate businessDate,
+            String notes,
+            java.math.BigDecimal accountActualBalance,
+            String accountReconciliationNotes
     ) {
 
         if (businessDate == null) {
@@ -107,16 +121,30 @@ public class DailyClosingServiceImpl
                         ? null
                         : notes.trim();
 
+        String cleanAccountNotes =
+                accountReconciliationNotes == null || accountReconciliationNotes.isBlank()
+                        ? null
+                        : accountReconciliationNotes.trim();
+
         try {
 
             // Create daily closing.
-            DailyClosingResponse closing =
-                    repository.createClosing(
+            DailyClosingResponse closing = (accountActualBalance == null && cleanAccountNotes == null)
+                    ? repository.createClosing(
                             businessDate,
                             start,
                             end,
                             userId,
                             cleanNotes
+                    )
+                    : repository.createClosing(
+                            businessDate,
+                            start,
+                            end,
+                            userId,
+                            cleanNotes,
+                            accountActualBalance,
+                            cleanAccountNotes
                     );
 
             // Prepare audit information.
@@ -262,8 +290,18 @@ public class DailyClosingServiceImpl
         OffsetDateTime end = businessDate.plusDays(1).atStartOfDay(businessZone).toOffsetDateTime();
 
         long openSessionCount = repository.countOpenSessions(end);
+        long openPettyCashCount = repository.countOpenSessionsByFund(end, FundType.PETTY_CASH);
+        long openAccountCount = repository.countOpenSessionsByFund(end, FundType.ACCOUNT);
+        boolean hasOpenPettyCashSession = openPettyCashCount > 0;
+        boolean hasOpenAccountSession = openAccountCount > 0;
         boolean hasOpenSessions = openSessionCount > 0;
-        if (hasOpenSessions) {
+        if (hasOpenPettyCashSession) {
+            errors.add("Open Petty Cash session must be closed before daily closing.");
+        }
+        if (hasOpenAccountSession) {
+            errors.add("Open Account session must be closed before daily closing.");
+        }
+        if (hasOpenSessions && !hasOpenPettyCashSession && !hasOpenAccountSession) {
             errors.add(openSessionCount + " open cash register session(s) must be closed before daily closing.");
         }
 
@@ -277,6 +315,8 @@ public class DailyClosingServiceImpl
                 canClose,
                 hasOpenSessions,
                 openSessionCount,
+                hasOpenPettyCashSession,
+                hasOpenAccountSession,
                 summary,
                 cashRegisters,
                 errors

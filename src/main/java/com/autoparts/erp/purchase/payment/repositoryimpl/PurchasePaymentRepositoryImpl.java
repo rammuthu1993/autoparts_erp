@@ -13,6 +13,7 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.autoparts.erp.cashregister.enums.FundType;
 import com.autoparts.erp.purchase.model.PurchasePayment;
 import com.autoparts.erp.purchase.enums.PurchasePaymentMethod;
 import com.autoparts.erp.purchase.payment.repository.PurchasePaymentRepository;
@@ -37,6 +38,8 @@ public class PurchasePaymentRepositoryImpl
             ResultSet rs,
             int rowNum
     ) throws SQLException {
+        String rawFund = rs.getString("fund_type");
+        FundType fundType = rawFund != null ? FundType.valueOf(rawFund) : null;
 
         return new PurchasePayment(
             rs.getLong("id"),
@@ -45,6 +48,7 @@ public class PurchasePaymentRepositoryImpl
             PurchasePaymentMethod.valueOf(
                 rs.getString("payment_method")
             ),
+            fundType,
             rs.getBigDecimal("amount"),
             rs.getString("reference_number"),
             rs.getObject("payment_date", OffsetDateTime.class),
@@ -110,6 +114,7 @@ public class PurchasePaymentRepositoryImpl
                 uuid,
                 purchase_id,
                 payment_method,
+                fund_type,
                 amount,
                 reference_number,
                 payment_date,
@@ -120,6 +125,7 @@ public class PurchasePaymentRepositoryImpl
                 :uuid,
                 :purchaseId,
                 :paymentMethod,
+                :fundType,
                 :amount,
                 :referenceNumber,
                 :paymentDate,
@@ -133,6 +139,7 @@ public class PurchasePaymentRepositoryImpl
                 .addValue("uuid", payment.uuid())
                 .addValue("purchaseId", payment.purchaseId())
                 .addValue("paymentMethod", payment.paymentMethod().name())
+                .addValue("fundType", payment.fundType() != null ? payment.fundType().name() : null)
                 .addValue("amount", payment.amount())
                 .addValue("referenceNumber", payment.referenceNumber())
                 .addValue("paymentDate", payment.paymentDate())

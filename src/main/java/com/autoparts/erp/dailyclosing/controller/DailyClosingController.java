@@ -4,6 +4,7 @@ package com.autoparts.erp.dailyclosing.controller;
 import com.autoparts.erp.auth.security.annotation.AdminOrManager;
 import com.autoparts.erp.auth.security.annotation.RequiresPermission;
 import com.autoparts.erp.common.dto.PageResponse;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.UUID;
 
@@ -40,12 +41,19 @@ public class DailyClosingController {
 
         @RequestParam(required = false)
         @Size(max = 1000)
-        String notes
+        String notes,
+
+        @RequestParam(required = false)
+        BigDecimal accountActualBalance,
+
+        @RequestParam(required = false)
+        @Size(max = 1000)
+        String accountReconciliationNotes
 
     ) {
 
         DailyClosingResponse response =
-            service.closeBusinessDate(businessDate, notes);
+            service.closeBusinessDate(businessDate, notes, accountActualBalance, accountReconciliationNotes);
 
         return ResponseEntity
             .status(HttpStatus.CREATED)

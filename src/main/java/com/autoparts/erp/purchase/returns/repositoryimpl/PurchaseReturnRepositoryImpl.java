@@ -501,6 +501,7 @@ public class PurchaseReturnRepositoryImpl
             UUID uuid,
             Long creditId,
             String paymentMethod,
+            String fundType,
             BigDecimal amount,
             String referenceNumber,
             String notes,
@@ -510,6 +511,7 @@ public class PurchaseReturnRepositoryImpl
                 .addValue("uuid", uuid)
                 .addValue("creditId", creditId)
                 .addValue("paymentMethod", paymentMethod)
+                .addValue("fundType", fundType)
                 .addValue("amount", amount)
                 .addValue("referenceNumber", referenceNumber)
                 .addValue("notes", notes)
@@ -517,11 +519,11 @@ public class PurchaseReturnRepositoryImpl
 
         jdbcTemplate.update("""
             INSERT INTO supplier_refunds (
-                uuid, supplier_credit_id, payment_method,
+                uuid, supplier_credit_id, payment_method, fund_type,
                 amount, reference_number, notes, created_by
             )
             VALUES (
-                :uuid, :creditId, :paymentMethod,
+                :uuid, :creditId, :paymentMethod, :fundType,
                 :amount, :referenceNumber, :notes, :userId
             )
             """,

@@ -2,6 +2,7 @@
 package com.autoparts.erp.customer.ledger.serviceimpl;
 
 import com.autoparts.erp.auth.security.annotation.SalesAccess;
+import com.autoparts.erp.cashregister.enums.FundType;
 import com.autoparts.erp.common.exception.ApiException;
 import com.autoparts.erp.customer.ledger.dto.CustomerLedgerEntry;
 import com.autoparts.erp.customer.ledger.dto.CustomerLedgerResponse;
@@ -39,6 +40,19 @@ public class CustomerLedgerServiceImpl implements CustomerLedgerService {
         int page,
         int size
     ) {
+        return getCustomerLedger(customerUuid, fromDate, toDate, null, page, size);
+    }
+
+    @Override
+    @SalesAccess
+    public CustomerLedgerResponse getCustomerLedger(
+        UUID customerUuid,
+        LocalDate fromDate,
+        LocalDate toDate,
+        FundType fundType,
+        int page,
+        int size
+    ) {
 
         validateFilters(fromDate, toDate, page, size);
 
@@ -63,7 +77,8 @@ public class CustomerLedgerServiceImpl implements CustomerLedgerService {
         long totalElements = repository.countEntries(
             customer.id(),
             fromDate,
-            toDate
+            toDate,
+            fundType
         );
 
         int offset = Math.multiplyExact(page, size);
@@ -72,6 +87,7 @@ public class CustomerLedgerServiceImpl implements CustomerLedgerService {
             customer.id(),
             fromDate,
             toDate,
+            fundType,
             openingBalance,
             size,
             offset

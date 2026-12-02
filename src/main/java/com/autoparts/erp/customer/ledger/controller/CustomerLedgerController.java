@@ -1,6 +1,7 @@
 package com.autoparts.erp.customer.ledger.controller;
 
 import com.autoparts.erp.auth.security.annotation.RequiresPermission;
+import com.autoparts.erp.cashregister.enums.FundType;
 import com.autoparts.erp.customer.ledger.dto.CustomerLedgerResponse;
 import com.autoparts.erp.customer.ledger.service.CustomerLedgerService;
 
@@ -36,6 +37,9 @@ public class CustomerLedgerController {
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
             LocalDate toDate,
 
+            @RequestParam(required = false)
+            FundType fundType,
+
             @RequestParam(defaultValue = "0") int page,
 
             @RequestParam(defaultValue = "20") int size
@@ -45,6 +49,7 @@ public class CustomerLedgerController {
                         customerUuid,
                         fromDate,
                         toDate,
+                        fundType,
                         page,
                         size
                 )

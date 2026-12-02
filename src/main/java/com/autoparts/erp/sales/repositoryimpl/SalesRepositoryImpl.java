@@ -1,5 +1,6 @@
 package com.autoparts.erp.sales.repositoryimpl;
 
+import com.autoparts.erp.cashregister.enums.FundType;
 import com.autoparts.erp.sales.dto.SalesStatusOption;
 import com.autoparts.erp.sales.dto.SalesSummaryResponse;
 import com.autoparts.erp.sales.enums.PaymentMethod;
@@ -120,17 +121,22 @@ public class SalesRepositoryImpl implements SalesRepository {
     };
 
     private final RowMapper<SalesPayment> paymentRowMapper =
-        (rs, rowNum) -> new SalesPayment(
-            rs.getLong("id"),
-            rs.getObject("uuid", UUID.class),
-            rs.getLong("sale_id"),
-            PaymentMethod.valueOf(rs.getString("payment_method")),
-            rs.getBigDecimal("amount"),
-            rs.getString("reference_number"),
-            rs.getObject("payment_date", OffsetDateTime.class),
-            rs.getString("notes"),
-            rs.getObject("created_at", OffsetDateTime.class)
-        );
+        (rs, rowNum) -> {
+            String rawFund = rs.getString("fund_type");
+            FundType fundType = rawFund != null ? FundType.valueOf(rawFund) : null;
+            return new SalesPayment(
+                rs.getLong("id"),
+                rs.getObject("uuid", UUID.class),
+                rs.getLong("sale_id"),
+                PaymentMethod.valueOf(rs.getString("payment_method")),
+                fundType,
+                rs.getBigDecimal("amount"),
+                rs.getString("reference_number"),
+                rs.getObject("payment_date", OffsetDateTime.class),
+                rs.getString("notes"),
+                rs.getObject("created_at", OffsetDateTime.class)
+            );
+        };
 
     @Override
     public Sales createSale(Sales sale) {
@@ -589,15 +595,16 @@ public class SalesRepositoryImpl implements SalesRepository {
     public void createSalePayment(SalesPayment payment) {
         String sql = """
             INSERT INTO sales_payments (
-                uuid, sale_id, payment_method, amount, reference_number, payment_date, notes
+                uuid, sale_id, payment_method, fund_type, amount, reference_number, payment_date, notes
             )
-            VALUES (:uuid, :saleId, :paymentMethod, :amount, :referenceNumber, :paymentDate, :notes)
+            VALUES (:uuid, :saleId, :paymentMethod, :fundType, :amount, :referenceNumber, :paymentDate, :notes)
             """;
 
         MapSqlParameterSource params = new MapSqlParameterSource()
             .addValue("uuid", payment.uuid())
             .addValue("saleId", payment.saleId())
             .addValue("paymentMethod", payment.paymentMethod().name())
+            .addValue("fundType", payment.fundType() != null ? payment.fundType().name() : null)
             .addValue("amount", payment.amount())
             .addValue("referenceNumber", payment.referenceNumber())
             .addValue("paymentDate", payment.paymentDate())

@@ -1,6 +1,8 @@
 package com.autoparts.erp.reports.repositoryimpl;
 
 import com.autoparts.erp.reports.dto.DashboardSummaryResponse.ExpenseSummary;
+import com.autoparts.erp.reports.dto.DashboardSummaryResponse.FundBreakdown;
+import com.autoparts.erp.reports.dto.DashboardSummaryResponse.FundSummary;
 import com.autoparts.erp.reports.dto.DashboardSummaryResponse.PurchaseSummary;
 import com.autoparts.erp.reports.dto.DashboardSummaryResponse.SalesSummary;
 import com.autoparts.erp.reports.repository.ReportRepository;
@@ -379,6 +381,107 @@ public class ReportRepositoryImpl implements ReportRepository {
                 rs.getBigDecimal("collections"), rs.getBigDecimal("refunds"),
                 rs.getLong("purchase_count"), rs.getBigDecimal("purchase_value"),
                 rs.getBigDecimal("supplier_payments"), rs.getBigDecimal("expenses")));
+    }
+
+    @Override
+    public FundSummary getFundSummary(
+            LocalDate fromDate,
+            LocalDate toDate,
+            OffsetDateTime fromTimestamp,
+            OffsetDateTime toTimestamp) {
+        FundBreakdown pettyCash = queryFundBreakdown("PETTY_CASH", fromTimestamp, toTimestamp);
+        FundBreakdown account = queryFundBreakdown("ACCOUNT", fromTimestamp, toTimestamp);
+        return new FundSummary(
+                pettyCash,
+                account,
+                pettyCash.currentBalance().add(account.currentBalance()),
+                pettyCash.transferOut().add(account.transferOut())
+        );
+    }
+
+    private FundBreakdown queryFundBreakdown(
+            String fundType,
+            OffsetDateTime fromTimestamp,
+            OffsetDateTime toTimestamp) {
+
+        var params = new MapSqlParameterSource()
+                .addValue("fundType", fundType)
+                .addValue("fromTimestamp", fromTimestamp)
+                .addValue("toTimestamp", toTimestamp);
+
+        String sessionSql = """
+                SELECT
+                    EXISTS (
+                        SELECT 1 FROM cash_register_sessions
+                        WHERE fund_type = :fundType AND status = 'OPEN'
+                    ) AS session_open,
+                    COALESCE((
+                        SELECT s.opening_balance
+                                 + COALESCE((SELECT SUM(m.amount) FROM cash_register_movements m WHERE m.session_id = s.id AND m.movement_type = 'IN'), 0)
+                                 - COALESCE((SELECT SUM(m.amount) FROM cash_register_movements m WHERE m.session_id = s.id AND m.movement_type = 'OUT'), 0)
+                        FROM cash_register_sessions s
+                        WHERE s.fund_type = :fundType AND s.status = 'OPEN'
+                        ORDER BY s.opened_at DESC
+                        LIMIT 1
+                    ), COALESCE((
+                        SELECT s.actual_closing_balance
+                        FROM cash_register_sessions s
+                        WHERE s.fund_type = :fundType AND s.status = 'CLOSED'
+                        ORDER BY s.closed_at DESC
+                        LIMIT 1
+                    ), 0)) AS current_balance,
+                    COALESCE((
+                        SELECT s.opening_balance
+                        FROM cash_register_sessions s
+                        WHERE s.fund_type = :fundType
+                          AND (s.status = 'OPEN' OR (s.opened_at >= :fromTimestamp AND s.opened_at < :toTimestamp))
+                        ORDER BY CASE WHEN s.status = 'OPEN' THEN 0 ELSE 1 END, s.opened_at DESC
+                        LIMIT 1
+                    ), 0) AS opening_balance
+                """;
+
+        var sessionRow = jdbc.queryForMap(sessionSql, params);
+        boolean sessionOpen = Boolean.TRUE.equals(sessionRow.get("session_open"));
+        BigDecimal currentBalance = (BigDecimal) sessionRow.get("current_balance");
+        BigDecimal openingBalance = (BigDecimal) sessionRow.get("opening_balance");
+
+        String movementSql = """
+                SELECT
+                    COALESCE(SUM(amount) FILTER (WHERE movement_type = 'IN'), 0) AS total_in,
+                    COALESCE(SUM(amount) FILTER (WHERE movement_type = 'OUT'), 0) AS total_out,
+                    COALESCE(SUM(amount) FILTER (WHERE movement_type = 'IN' AND source_type = 'SALE_PAYMENT'), 0) AS sales_in,
+                    COALESCE(SUM(amount) FILTER (WHERE movement_type = 'OUT' AND source_type = 'PURCHASE_PAYMENT'), 0) AS purchase_out,
+                    COALESCE(SUM(amount) FILTER (WHERE movement_type = 'OUT' AND source_type = 'EXPENSE'), 0) AS expense_out,
+                    COALESCE(SUM(amount) FILTER (WHERE movement_type = 'OUT' AND source_type IN ('SALES_REFUND', 'SALES_CANCELLATION_REFUND')), 0) AS refund_out,
+                    COALESCE(SUM(amount) FILTER (WHERE movement_type = 'IN' AND source_type = 'MANUAL'), 0) AS manual_in,
+                    COALESCE(SUM(amount) FILTER (WHERE movement_type = 'OUT' AND source_type = 'MANUAL'), 0) AS manual_out,
+                    COALESCE(SUM(amount) FILTER (WHERE movement_type = 'IN' AND source_type = 'FUND_TRANSFER'), 0) AS transfer_in,
+                    COALESCE(SUM(amount) FILTER (WHERE movement_type = 'OUT' AND source_type = 'FUND_TRANSFER'), 0) AS transfer_out
+                FROM cash_register_movements
+                WHERE fund_type = :fundType
+                  AND created_at >= :fromTimestamp
+                  AND created_at < :toTimestamp
+                """;
+
+        return jdbc.queryForObject(
+                movementSql,
+                params,
+                (rs, rowNum) -> new FundBreakdown(
+                        currentBalance != null ? currentBalance : BigDecimal.ZERO,
+                        openingBalance != null ? openingBalance : BigDecimal.ZERO,
+                        rs.getBigDecimal("total_in"),
+                        rs.getBigDecimal("total_out"),
+                        rs.getBigDecimal("sales_in"),
+                        rs.getBigDecimal("purchase_out"),
+                        rs.getBigDecimal("expense_out"),
+                        rs.getBigDecimal("refund_out"),
+                        rs.getBigDecimal("manual_in"),
+                        rs.getBigDecimal("manual_out"),
+                        rs.getBigDecimal("transfer_in"),
+                        rs.getBigDecimal("transfer_out"),
+                        sessionOpen
+                )
+        );
     }
 
     // -------------------------------------------------

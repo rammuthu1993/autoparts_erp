@@ -16,8 +16,24 @@ public record DailyClosingResponse(
 
     String notes,
 
+    Long accountVerifiedBy,
+    OffsetDateTime accountVerifiedAt,
+    String accountReconciliationNotes,
+
     DailyClosingSummary summary,
 
     List<CashRegisterClosingResponse> cashRegisters
 
-) {}
+) {
+    public DailyClosingResponse(
+        UUID uuid,
+        LocalDate businessDate,
+        Long closedBy,
+        OffsetDateTime closedAt,
+        String notes,
+        DailyClosingSummary summary,
+        List<CashRegisterClosingResponse> cashRegisters
+    ) {
+        this(uuid, businessDate, closedBy, closedAt, notes, null, null, null, summary, cashRegisters);
+    }
+}

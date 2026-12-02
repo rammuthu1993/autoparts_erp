@@ -24,6 +24,7 @@ import com.autoparts.erp.auth.security.annotation.SalesAccess;
 import com.autoparts.erp.cashregister.dto.CashRegisterResponse;
 import com.autoparts.erp.cashregister.enums.CashMovementSourceType;
 import com.autoparts.erp.cashregister.enums.CashMovementType;
+import com.autoparts.erp.cashregister.enums.FundType;
 import com.autoparts.erp.cashregister.service.CashRegisterService;
 import com.autoparts.erp.common.dto.PageResponse;
 import com.autoparts.erp.common.util.PaginationUtils;
@@ -225,11 +226,13 @@ public class SalesServiceImpl implements SalesService {
         // Cash Register movements are posted when the sale is completed.
         if (request.payments() != null) {
             for (var paymentRequest : request.payments()) {
+                FundType resolvedFund = resolveDraftPaymentFundType(paymentRequest.paymentMethod(), paymentRequest.fundType());
                 SalesPayment payment = new SalesPayment(
                     null,
                     UUID.randomUUID(),
                     createdSale.id(),
                     paymentRequest.paymentMethod(),
+                    resolvedFund,
                     money(paymentRequest.amount()),
                     paymentRequest.referenceNumber(),
                     OffsetDateTime.now(),
@@ -346,11 +349,13 @@ public class SalesServiceImpl implements SalesService {
 
         if (request.payments() != null) {
             for (var paymentRequest : request.payments()) {
+                FundType resolvedFund = resolveDraftPaymentFundType(paymentRequest.paymentMethod(), paymentRequest.fundType());
                 salesRepository.createSalePayment(new SalesPayment(
                     null,
                     UUID.randomUUID(),
                     existing.id(),
                     paymentRequest.paymentMethod(),
+                    resolvedFund,
                     money(paymentRequest.amount()),
                     paymentRequest.referenceNumber(),
                     OffsetDateTime.now(),
@@ -693,18 +698,7 @@ public class SalesServiceImpl implements SalesService {
             salesRepository.findPaymentsBySaleId(sale.id());
 
         for (SalesPayment payment : payments) {
-
-            if (payment.paymentMethod() != PaymentMethod.CASH) {
-                continue;
-            }
-
-            cashRegisterService.recordTransactionMovement(
-                CashMovementType.IN,
-                CashMovementSourceType.SALE_PAYMENT,
-                payment.uuid(),
-                payment.amount(),
-                "Cash received for invoice " + sale.invoiceNumber()
-            );
+            postSalePaymentToFund(payment, "Received for invoice " + sale.invoiceNumber());
         }
 
         // Update inventory.
@@ -932,6 +926,7 @@ public class SalesServiceImpl implements SalesService {
                 .map(payment -> new SalesPaymentResponse(
                     payment.uuid(),
                     payment.paymentMethod(),
+                    payment.fundType(),
                     payment.amount(),
                     payment.referenceNumber(),
                     payment.paymentDate(),
@@ -1247,6 +1242,20 @@ public class SalesServiceImpl implements SalesService {
                     refund.amount(),
                     "Invoice cancellation refund for " + sale.invoiceNumber()
                 );
+            } else if (refund.paymentMethod() != PaymentMethod.CREDIT
+                    && refund.status() == CancellationRefundStatus.SUCCESSFUL) {
+                try {
+                    cashRegisterService.recordTransactionMovement(
+                        FundType.ACCOUNT,
+                        CashMovementType.OUT,
+                        CashMovementSourceType.SALES_CANCELLATION_REFUND,
+                        refund.uuid(),
+                        refund.amount(),
+                        "Invoice cancellation refund (" + refund.paymentMethod().name() + ") for " + sale.invoiceNumber()
+                    );
+                } catch (IllegalStateException ex) {
+                    logger.debug("Skipping Account movement for legacy cancellation refund {}: {}", refund.uuid(), ex.getMessage());
+                }
             }
         }
 
@@ -1377,7 +1386,7 @@ public class SalesServiceImpl implements SalesService {
 
         List<SalesPaymentResponse> paymentResponses = payments.stream()
             .map(p -> new SalesPaymentResponse(
-                p.uuid(), p.paymentMethod(), p.amount(), p.referenceNumber(), p.paymentDate(), p.notes()
+                p.uuid(), p.paymentMethod(), p.fundType(), p.amount(), p.referenceNumber(), p.paymentDate(), p.notes()
             ))
             .toList();
 
@@ -2031,11 +2040,13 @@ public class SalesServiceImpl implements SalesService {
         requireConfiguredPaymentStatus(paymentStatus);
 
         // 6. Create payment record.
+        FundType resolvedFund = resolveDraftPaymentFundType(request.paymentMethod(), request.fundType());
         SalesPayment payment = new SalesPayment(
             null,
             UUID.randomUUID(),
             sale.id(),
             request.paymentMethod(),
+            resolvedFund,
             paymentAmount,
             request.referenceNumber(),
             OffsetDateTime.now(),
@@ -2045,18 +2056,12 @@ public class SalesServiceImpl implements SalesService {
 
         salesRepository.createSalePayment(payment);
 
-        // 7. Record physical cash only for CASH payments.
-        // This is part of the same database transaction.
-        if (payment.paymentMethod() == PaymentMethod.CASH) {
-
-            cashRegisterService.recordTransactionMovement(
-                CashMovementType.IN,
-                CashMovementSourceType.SALE_PAYMENT,
-                payment.uuid(),
-                payment.amount(),
-                "Cash received for invoice " + sale.invoiceNumber()
-            );
-        }
+        // 7. Record fund movement if cash/bank/UPI/card (skip CREDIT).
+        postSalePaymentToFund(
+            payment,
+            request.fundType() != null,
+            "Received for invoice " + sale.invoiceNumber()
+        );
 
         // 8. Update invoice payment information.
         Sales updatedSale = new Sales(
@@ -2118,6 +2123,56 @@ public class SalesServiceImpl implements SalesService {
 
         // 9. Return updated invoice with payment history.
         return findByUuid(saleUuid);
+    }
+
+    private FundType resolveDraftPaymentFundType(PaymentMethod method, FundType explicitFundType) {
+        if (explicitFundType != null) {
+            return explicitFundType;
+        }
+        if (method == PaymentMethod.CASH) {
+            return FundType.PETTY_CASH;
+        }
+        if (method == PaymentMethod.CREDIT) {
+            return null;
+        }
+        return FundType.ACCOUNT;
+    }
+
+    private void postSalePaymentToFund(SalesPayment payment, String description) {
+        postSalePaymentToFund(payment, false, description);
+    }
+
+    private void postSalePaymentToFund(SalesPayment payment, boolean explicitFundRequested, String description) {
+        if (payment.paymentMethod() == PaymentMethod.CREDIT) {
+            return;
+        }
+        FundType targetFund = payment.fundType() != null
+            ? payment.fundType()
+            : (payment.paymentMethod() == PaymentMethod.CASH ? FundType.PETTY_CASH : FundType.ACCOUNT);
+
+        if (targetFund == FundType.PETTY_CASH || explicitFundRequested) {
+            cashRegisterService.recordTransactionMovement(
+                targetFund,
+                CashMovementType.IN,
+                CashMovementSourceType.SALE_PAYMENT,
+                payment.uuid(),
+                payment.amount(),
+                description
+            );
+        } else {
+            try {
+                cashRegisterService.recordTransactionMovement(
+                    targetFund,
+                    CashMovementType.IN,
+                    CashMovementSourceType.SALE_PAYMENT,
+                    payment.uuid(),
+                    payment.amount(),
+                    description
+                );
+            } catch (IllegalStateException ex) {
+                logger.debug("Skipping Account movement for payment {} without open Account session: {}", payment.uuid(), ex.getMessage());
+            }
+        }
     }
 
     private void requireActiveCashRegisterExists() {

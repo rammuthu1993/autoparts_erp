@@ -17,6 +17,7 @@ import org.springframework.stereotype.Repository;
 import com.autoparts.erp.cashregister.enums.CashMovementSourceType;
 import com.autoparts.erp.cashregister.enums.CashMovementType;
 import com.autoparts.erp.cashregister.enums.CashSessionStatus;
+import com.autoparts.erp.cashregister.enums.FundType;
 import com.autoparts.erp.cashregister.model.CashRegister;
 import com.autoparts.erp.cashregister.model.CashRegisterMovement;
 import com.autoparts.erp.cashregister.model.CashRegisterSession;
@@ -49,14 +50,19 @@ public class CashRegisterRepositoryImpl implements CashRegisterRepository {
             rs.getObject("uuid", UUID.class),
             rs.getLong("cash_register_id"),
             rs.getString("register_name"),
+            FundType.valueOf(rs.getString("fund_type")),
             rs.getLong("opened_by"),
+            rs.getString("opened_by_username"),
             rs.getObject("opened_at", OffsetDateTime.class),
             rs.getBigDecimal("opening_balance"),
+            rs.getString("opening_notes"),
             rs.getObject("closed_by", Long.class),
+            rs.getString("closed_by_username"),
             rs.getObject("closed_at", OffsetDateTime.class),
             rs.getBigDecimal("expected_closing_balance"),
             rs.getBigDecimal("actual_closing_balance"),
             rs.getBigDecimal("difference_amount"),
+            rs.getString("difference_reason"),
             CashSessionStatus.valueOf(rs.getString("status"))
         );
 
@@ -65,9 +71,12 @@ public class CashRegisterRepositoryImpl implements CashRegisterRepository {
             rs.getLong("id"),
             rs.getObject("uuid", UUID.class),
             rs.getLong("session_id"),
+            FundType.valueOf(rs.getString("fund_type")),
             CashMovementType.valueOf(rs.getString("movement_type")),
             CashMovementSourceType.valueOf(rs.getString("source_type")),
             rs.getObject("source_uuid", UUID.class),
+            rs.getObject("transfer_reference", UUID.class),
+            rs.getString("reference_number"),
             rs.getBigDecimal("amount"),
             rs.getString("description"),
             rs.getLong("created_by"),
@@ -141,21 +150,32 @@ public class CashRegisterRepositoryImpl implements CashRegisterRepository {
     private static final String SESSION_SELECT = """
         SELECT
             s.*,
-            r.name AS register_name
+            r.name AS register_name,
+            ou.username AS opened_by_username,
+            cu.username AS closed_by_username
         FROM cash_register_sessions s
         JOIN cash_registers r
             ON r.id = s.cash_register_id
+        LEFT JOIN users ou
+            ON ou.id = s.opened_by
+        LEFT JOIN users cu
+            ON cu.id = s.closed_by
         """;
 
     @Override
     public Optional<CashRegisterSession> findOpenSessionForUpdate(
-        UUID registerUuid
+        UUID registerUuid,
+        FundType fundType
     ) {
-        MapSqlParameterSource params = new MapSqlParameterSource("registerUuid", registerUuid);
+        FundType resolvedFund = fundType != null ? fundType : FundType.PETTY_CASH;
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("registerUuid", registerUuid)
+                .addValue("fundType", resolvedFund.name());
 
         return jdbcTemplate.query(
             SESSION_SELECT + """
                 WHERE r.uuid = :registerUuid
+                  AND s.fund_type = :fundType
                   AND s.status = 'OPEN'
                 FOR UPDATE OF s
                 """,
@@ -169,30 +189,35 @@ public class CashRegisterRepositoryImpl implements CashRegisterRepository {
         UUID sessionUuid,
         Long registerId,
         Long userId,
-        BigDecimal openingBalance
+        BigDecimal openingBalance,
+        FundType fundType
     ) {
+        FundType resolvedFund = fundType != null ? fundType : FundType.PETTY_CASH;
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("sessionUuid", sessionUuid)
                 .addValue("registerId", registerId)
                 .addValue("userId", userId)
-                .addValue("openingBalance", openingBalance);
+                .addValue("openingBalance", openingBalance)
+                .addValue("fundType", resolvedFund.name());
 
         return jdbcTemplate.queryForObject(
             """
             INSERT INTO cash_register_sessions (
                 uuid,
                 cash_register_id,
+                fund_type,
                 opened_by,
                 opening_balance
             )
-            VALUES (:sessionUuid, :registerId, :userId, :openingBalance)
+            VALUES (:sessionUuid, :registerId, :fundType, :userId, :openingBalance)
             RETURNING
-                id, uuid, cash_register_id, opened_by,
-                opened_at, opening_balance, closed_by,
+                id, uuid, cash_register_id, fund_type, opened_by,
+                opened_at, opening_balance, opening_notes, closed_by,
                 closed_at, expected_closing_balance,
-                actual_closing_balance, difference_amount, status,
-                (SELECT name FROM cash_registers WHERE id = cash_register_id)
-                    AS register_name
+                actual_closing_balance, difference_amount, difference_reason, status,
+                (SELECT name FROM cash_registers WHERE id = cash_register_id) AS register_name,
+                (SELECT username FROM users WHERE id = opened_by) AS opened_by_username,
+                NULL::VARCHAR AS closed_by_username
             """,
             params,
             sessionMapper
@@ -261,12 +286,16 @@ public class CashRegisterRepositoryImpl implements CashRegisterRepository {
     public CashRegisterMovement createMovement(
         CashRegisterMovement movement
     ) {
+        FundType resolvedFund = movement.fundType() != null ? movement.fundType() : FundType.PETTY_CASH;
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("uuid", movement.uuid())
                 .addValue("sessionId", movement.sessionId())
+                .addValue("fundType", resolvedFund.name())
                 .addValue("movementType", movement.movementType().name())
                 .addValue("sourceType", movement.sourceType().name())
                 .addValue("sourceUuid", movement.sourceUuid())
+                .addValue("transferReference", movement.transferReference())
+                .addValue("referenceNumber", movement.referenceNumber())
                 .addValue("amount", movement.amount())
                 .addValue("description", movement.description())
                 .addValue("createdBy", movement.createdBy());
@@ -276,19 +305,50 @@ public class CashRegisterRepositoryImpl implements CashRegisterRepository {
             INSERT INTO cash_register_movements (
                 uuid,
                 session_id,
+                fund_type,
                 movement_type,
                 source_type,
                 source_uuid,
+                transfer_reference,
+                reference_number,
                 amount,
                 description,
                 created_by
             )
-            VALUES (:uuid, :sessionId, :movementType, :sourceType, :sourceUuid, :amount, :description, :createdBy)
+            VALUES (
+                :uuid, :sessionId, :fundType, :movementType, :sourceType,
+                :sourceUuid, :transferReference, :referenceNumber,
+                :amount, :description, :createdBy
+            )
             RETURNING *
             """,
             params,
             movementMapper
         );
+    }
+
+    @Override
+    public boolean existsMovementForDirection(String sourceType, UUID sourceUuid, String movementType) {
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("sourceType", sourceType)
+                .addValue("sourceUuid", sourceUuid)
+                .addValue("movementType", movementType);
+
+        Boolean exists = jdbcTemplate.queryForObject(
+            """
+            SELECT EXISTS (
+                SELECT 1
+                FROM cash_register_movements
+                WHERE source_type = :sourceType
+                  AND source_uuid = :sourceUuid
+                  AND movement_type = :movementType
+            )
+            """,
+            params,
+            Boolean.class
+        );
+
+        return Boolean.TRUE.equals(exists);
     }
 
     @Override
@@ -410,82 +470,78 @@ public class CashRegisterRepositoryImpl implements CashRegisterRepository {
             sessionMapper
         ).stream().findFirst();
     }
-    
+
+    @Override
+    public Optional<CashRegisterSession> findLatestSession(
+        UUID registerUuid,
+        FundType fundType
+    ) {
+        FundType resolvedFund = fundType != null ? fundType : FundType.PETTY_CASH;
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("registerUuid", registerUuid)
+                .addValue("fundType", resolvedFund.name());
+
+        return jdbcTemplate.query(
+            SESSION_SELECT + """
+                WHERE r.uuid = :registerUuid
+                  AND s.fund_type = :fundType
+                ORDER BY s.opened_at DESC
+                LIMIT 1
+                """,
+            params,
+            sessionMapper
+        ).stream().findFirst();
+    }
+
     @Override
     public Optional<CashRegisterSession> findOpenSessionForUserUpdate(
-        Long userId
+        Long userId,
+        FundType fundType
     ) {
-
-        String sql = """
-            SELECT
-                s.id,
-                s.uuid,
-                s.cash_register_id,
-                r.name AS register_name,
-                s.opened_by,
-                s.opened_at,
-                s.opening_balance,
-                s.closed_by,
-                s.closed_at,
-                s.expected_closing_balance,
-                s.actual_closing_balance,
-                s.difference_amount,
-                s.status
-            FROM cash_register_sessions s
-            JOIN cash_registers r
-                ON r.id = s.cash_register_id
+        FundType resolvedFund = fundType != null ? fundType : FundType.PETTY_CASH;
+        String sql = SESSION_SELECT + """
             WHERE s.opened_by = :userId
+              AND s.fund_type = :fundType
               AND s.status = 'OPEN'
             ORDER BY s.opened_at DESC
             LIMIT 1
             FOR UPDATE OF s
             """;
 
-        MapSqlParameterSource params = new MapSqlParameterSource("userId", userId);
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("userId", userId)
+                .addValue("fundType", resolvedFund.name());
 
-        List<CashRegisterSession> sessions = jdbcTemplate.query(
+        return jdbcTemplate.query(sql, params, sessionMapper).stream().findFirst();
+    }
+
+    @Override
+    public Optional<CashRegisterSession> findOpenSessionByFundTypeForUpdate(FundType fundType) {
+        FundType resolvedFund = fundType != null ? fundType : FundType.PETTY_CASH;
+        String sql = SESSION_SELECT + """
+            WHERE s.fund_type = :fundType
+              AND s.status = 'OPEN'
+            ORDER BY s.opened_at DESC
+            LIMIT 1
+            FOR UPDATE OF s
+            """;
+
+        return jdbcTemplate.query(
             sql,
-            params,
-            (rs, rowNum) -> mapSession(rs)
-        );
-
-        return sessions.stream().findFirst();
+            new MapSqlParameterSource("fundType", resolvedFund.name()),
+            sessionMapper
+        ).stream().findFirst();
     }
-    
-    private CashRegisterSession mapSession(ResultSet rs)
-            throws SQLException {
 
-        return new CashRegisterSession(
-            rs.getObject("id", Long.class),
-            rs.getObject("uuid", UUID.class),
-            rs.getObject("cash_register_id", Long.class),
-            rs.getString("register_name"),
-            rs.getObject("opened_by", Long.class),
-            rs.getObject("opened_at", OffsetDateTime.class),
-            rs.getBigDecimal("opening_balance"),
-            rs.getObject("closed_by", Long.class),
-            rs.getObject("closed_at", OffsetDateTime.class),
-            rs.getBigDecimal("expected_closing_balance"),
-            rs.getBigDecimal("actual_closing_balance"),
-            rs.getBigDecimal("difference_amount"),
-            CashSessionStatus.valueOf(rs.getString("status"))
-        );
-    }
-    
-    private CashRegisterMovement mapMovement(ResultSet rs)
-            throws SQLException {
-
-        return new CashRegisterMovement(
-            rs.getLong("id"),
-            rs.getObject("uuid", UUID.class),
-            rs.getLong("session_id"),
-            CashMovementType.valueOf(rs.getString("movement_type")),
-            CashMovementSourceType.valueOf(rs.getString("source_type")),
-            rs.getObject("source_uuid", UUID.class),
-            rs.getBigDecimal("amount"),
-            rs.getString("description"),
-            rs.getLong("created_by"),
-            rs.getObject("created_at", OffsetDateTime.class)
+    @Override
+    public List<CashRegisterSession> findAllOpenSessions() {
+        return jdbcTemplate.query(
+            SESSION_SELECT + """
+                WHERE s.status = 'OPEN'
+                ORDER BY s.fund_type ASC, s.opened_at DESC
+                """,
+            new MapSqlParameterSource(),
+            sessionMapper
         );
     }
     
@@ -496,17 +552,7 @@ public class CashRegisterRepositoryImpl implements CashRegisterRepository {
     ) {
 
         String sql = """
-            SELECT
-                id,
-                uuid,
-                session_id,
-                movement_type,
-                source_type,
-                source_uuid,
-                amount,
-                description,
-                created_by,
-                created_at
+            SELECT *
             FROM cash_register_movements
             WHERE source_type = :sourceType
               AND source_uuid = :sourceUuid
@@ -517,28 +563,7 @@ public class CashRegisterRepositoryImpl implements CashRegisterRepository {
                 .addValue("sourceType", sourceType)
                 .addValue("sourceUuid", sourceUuid);
 
-        List<CashRegisterMovement> movements = jdbcTemplate.query(
-            sql,
-            params,
-            (rs, rowNum) -> new CashRegisterMovement(
-                rs.getObject("id", Long.class),
-                rs.getObject("uuid", UUID.class),
-                rs.getObject("session_id", Long.class),
-                CashMovementType.valueOf(
-                    rs.getString("movement_type")
-                ),
-                CashMovementSourceType.valueOf(
-                    rs.getString("source_type")
-                ),
-                rs.getObject("source_uuid", UUID.class),
-                rs.getBigDecimal("amount"),
-                rs.getString("description"),
-                rs.getObject("created_by", Long.class),
-                rs.getObject("created_at", OffsetDateTime.class)
-            )
-        );
-
-        return movements.stream().findFirst();
+        return jdbcTemplate.query(sql, params, movementMapper).stream().findFirst();
     }
 
     @Override
@@ -588,6 +613,7 @@ public class CashRegisterRepositoryImpl implements CashRegisterRepository {
     @Override
     public List<CashRegisterSession> findSessionsPaged(
             UUID registerUuid,
+            FundType fundType,
             String status,
             java.time.LocalDate fromDate,
             java.time.LocalDate toDate,
@@ -596,7 +622,7 @@ public class CashRegisterRepositoryImpl implements CashRegisterRepository {
     ) {
         StringBuilder sql = new StringBuilder(SESSION_SELECT).append(" WHERE 1=1 ");
         MapSqlParameterSource params = new MapSqlParameterSource();
-        applySessionFilters(sql, params, registerUuid, status, fromDate, toDate);
+        applySessionFilters(sql, params, registerUuid, fundType, status, fromDate, toDate);
         sql.append(" ORDER BY s.opened_at DESC, s.id DESC LIMIT :limit OFFSET :offset");
         params.addValue("limit", Math.max(1, Math.min(limit, 100)));
         params.addValue("offset", Math.max(0, offset));
@@ -606,6 +632,7 @@ public class CashRegisterRepositoryImpl implements CashRegisterRepository {
     @Override
     public long countSessionsPaged(
             UUID registerUuid,
+            FundType fundType,
             String status,
             java.time.LocalDate fromDate,
             java.time.LocalDate toDate
@@ -617,7 +644,7 @@ public class CashRegisterRepositoryImpl implements CashRegisterRepository {
             WHERE 1=1
             """);
         MapSqlParameterSource params = new MapSqlParameterSource();
-        applySessionFilters(sql, params, registerUuid, status, fromDate, toDate);
+        applySessionFilters(sql, params, registerUuid, fundType, status, fromDate, toDate);
         Long count = jdbcTemplate.queryForObject(sql.toString(), params, Long.class);
         return count != null ? count : 0L;
     }
@@ -626,6 +653,7 @@ public class CashRegisterRepositoryImpl implements CashRegisterRepository {
             StringBuilder sql,
             MapSqlParameterSource params,
             UUID registerUuid,
+            FundType fundType,
             String status,
             java.time.LocalDate fromDate,
             java.time.LocalDate toDate
@@ -633,6 +661,10 @@ public class CashRegisterRepositoryImpl implements CashRegisterRepository {
         if (registerUuid != null) {
             sql.append(" AND r.uuid = :registerUuid");
             params.addValue("registerUuid", registerUuid);
+        }
+        if (fundType != null) {
+            sql.append(" AND s.fund_type = :fundType");
+            params.addValue("fundType", fundType.name());
         }
         if (status != null && !status.isBlank()) {
             sql.append(" AND s.status = :status");

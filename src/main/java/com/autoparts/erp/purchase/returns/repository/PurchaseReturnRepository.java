@@ -52,11 +52,24 @@ public interface PurchaseReturnRepository {
         UUID uuid,
         Long creditId,
         String paymentMethod,
+        String fundType,
         BigDecimal amount,
         String referenceNumber,
         String notes,
         Long userId
     );
+
+    default void createSupplierRefund(
+        UUID uuid,
+        Long creditId,
+        String paymentMethod,
+        BigDecimal amount,
+        String referenceNumber,
+        String notes,
+        Long userId
+    ) {
+        createSupplierRefund(uuid, creditId, paymentMethod, null, amount, referenceNumber, notes, userId);
+    }
 
     void createCreditApplication(
         UUID uuid,

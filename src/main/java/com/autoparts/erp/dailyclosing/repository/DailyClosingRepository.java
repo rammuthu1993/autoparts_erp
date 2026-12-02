@@ -1,12 +1,14 @@
 
 package com.autoparts.erp.dailyclosing.repository;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.autoparts.erp.cashregister.enums.FundType;
 import com.autoparts.erp.dailyclosing.dto.DailyClosingResponse;
 
 public interface DailyClosingRepository {
@@ -25,6 +27,18 @@ public interface DailyClosingRepository {
         Long closedBy,
         String notes
     );
+
+    default DailyClosingResponse createClosing(
+        LocalDate businessDate,
+        OffsetDateTime start,
+        OffsetDateTime end,
+        Long closedBy,
+        String notes,
+        BigDecimal accountActualBalance,
+        String accountReconciliationNotes
+    ) {
+        return createClosing(businessDate, start, end, closedBy, notes);
+    }
 
     Optional<DailyClosingResponse> findByBusinessDate(
         LocalDate businessDate
@@ -58,4 +72,8 @@ public interface DailyClosingRepository {
     );
 
     long countOpenSessions(OffsetDateTime end);
+
+    default long countOpenSessionsByFund(OffsetDateTime end, FundType fundType) {
+        return 0L;
+    }
 }

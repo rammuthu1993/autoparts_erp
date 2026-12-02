@@ -1,5 +1,6 @@
 package com.autoparts.erp.customer.ledger.repositoryimpl;
 
+import com.autoparts.erp.cashregister.enums.FundType;
 import com.autoparts.erp.customer.ledger.dto.CustomerLedgerEntry;
 import com.autoparts.erp.customer.ledger.dto.CustomerLedgerSummary;
 import com.autoparts.erp.customer.ledger.repository.CustomerLedgerRepository;
@@ -26,16 +27,20 @@ public class CustomerLedgerRepositoryImpl
     }
 
     private final RowMapper<CustomerLedgerEntry> entryRowMapper =
-            (rs, rowNum) -> new CustomerLedgerEntry(
-                    rs.getObject("transaction_uuid", UUID.class),
-                    rs.getString("transaction_type"),
-                    rs.getString("reference_number"),
-                    rs.getObject("transaction_date", LocalDate.class),
-                    rs.getBigDecimal("sales_amount"),
-                    rs.getBigDecimal("payment_amount"),
-                    rs.getBigDecimal("sales_return_amount"),
-                    rs.getBigDecimal("balance")
-            );
+            (rs, rowNum) -> {
+                String ft = rs.getString("fund_type");
+                return new CustomerLedgerEntry(
+                        rs.getObject("transaction_uuid", UUID.class),
+                        rs.getString("transaction_type"),
+                        ft != null ? FundType.valueOf(ft) : null,
+                        rs.getString("reference_number"),
+                        rs.getObject("transaction_date", LocalDate.class),
+                        rs.getBigDecimal("sales_amount"),
+                        rs.getBigDecimal("payment_amount"),
+                        rs.getBigDecimal("sales_return_amount"),
+                        rs.getBigDecimal("balance")
+                );
+            };
 
     @Override
     public Optional<CustomerInfo> findCustomerByUuid(UUID customerUuid) {
@@ -342,6 +347,19 @@ public class CustomerLedgerRepositoryImpl
             int limit,
             int offset
     ) {
+        return findEntries(customerId, fromDate, toDate, null, openingBalance, limit, offset);
+    }
+
+    @Override
+    public List<CustomerLedgerEntry> findEntries(
+            Long customerId,
+            LocalDate fromDate,
+            LocalDate toDate,
+            FundType fundType,
+            BigDecimal openingBalance,
+            int limit,
+            int offset
+    ) {
 
         String sql = """
                 WITH transactions AS (
@@ -350,6 +368,7 @@ public class CustomerLedgerRepositoryImpl
                     SELECT
                         s.uuid AS transaction_uuid,
                         'SALE' AS transaction_type,
+                        NULL::varchar AS fund_type,
                         s.invoice_number AS reference_number,
                         s.sale_date AS transaction_date,
                         s.grand_total AS sales_amount,
@@ -371,6 +390,7 @@ public class CustomerLedgerRepositoryImpl
                     SELECT
                         sp.uuid AS transaction_uuid,
                         'PAYMENT' AS transaction_type,
+                        sp.fund_type AS fund_type,
                         COALESCE(
                             sp.reference_number,
                             s.invoice_number
@@ -396,6 +416,7 @@ public class CustomerLedgerRepositoryImpl
                     SELECT
                         sr.uuid AS transaction_uuid,
                         'SALES_RETURN' AS transaction_type,
+                        NULL::varchar AS fund_type,
                         s.invoice_number AS reference_number,
                         CAST(sr.return_date AS DATE) AS transaction_date,
                         0::numeric AS sales_amount,
@@ -423,6 +444,7 @@ public class CustomerLedgerRepositoryImpl
                     SELECT
                         sf.uuid AS transaction_uuid,
                         'SALES_REFUND' AS transaction_type,
+                        sf.fund_type AS fund_type,
                         COALESCE(sf.reference_number, s.invoice_number) AS reference_number,
                         CAST(sf.refund_date AS DATE) AS transaction_date,
                         sf.amount AS sales_amount,
@@ -446,6 +468,7 @@ public class CustomerLedgerRepositoryImpl
                     SELECT
                         sic.uuid AS transaction_uuid,
                         'INVOICE_CANCELLATION' AS transaction_type,
+                        NULL::varchar AS fund_type,
                         s.invoice_number AS reference_number,
                         CAST(sic.cancelled_at AS DATE) AS transaction_date,
                         0::numeric AS sales_amount,
@@ -466,6 +489,7 @@ public class CustomerLedgerRepositoryImpl
                     SELECT
                         scr.uuid AS transaction_uuid,
                         'CANCELLATION_REFUND' AS transaction_type,
+                        scr.fund_type AS fund_type,
                         COALESCE(scr.reference_number, s.invoice_number) AS reference_number,
                         CAST(scr.refund_date AS DATE) AS transaction_date,
                         scr.amount AS sales_amount,
@@ -492,6 +516,10 @@ public class CustomerLedgerRepositoryImpl
                         CAST(:toDate AS DATE) IS NULL
                         OR transaction_date <= CAST(:toDate AS DATE)
                     )
+                    AND (
+                        CAST(:fundType AS VARCHAR) IS NULL
+                        OR fund_type = :fundType
+                    )
                 ),
 
                 running AS (
@@ -511,6 +539,7 @@ public class CustomerLedgerRepositoryImpl
                 SELECT
                     transaction_uuid,
                     transaction_type,
+                    fund_type,
                     reference_number,
                     transaction_date,
                     sales_amount,
@@ -529,6 +558,7 @@ public class CustomerLedgerRepositoryImpl
                 .addValue("customerId", customerId)
                 .addValue("fromDate", fromDate)
                 .addValue("toDate", toDate)
+                .addValue("fundType", fundType != null ? fundType.name() : null)
                 .addValue("openingBalance", openingBalance)
                 .addValue("limit", limit)
                 .addValue("offset", offset);
@@ -546,13 +576,23 @@ public class CustomerLedgerRepositoryImpl
             LocalDate fromDate,
             LocalDate toDate
     ) {
+        return countEntries(customerId, fromDate, toDate, null);
+    }
+
+    @Override
+    public long countEntries(
+            Long customerId,
+            LocalDate fromDate,
+            LocalDate toDate,
+            FundType fundType
+    ) {
 
         String sql = """
                 SELECT COUNT(*)
                 FROM (
 
                     -- Sales
-                    SELECT s.id
+                    SELECT s.id, NULL::varchar AS fund_type
                     FROM sales s
                     WHERE s.customer_id = :customerId
                       AND s.status = 'COMPLETED'
@@ -562,7 +602,7 @@ public class CustomerLedgerRepositoryImpl
                     UNION ALL
 
                     -- Payments
-                    SELECT sp.id
+                    SELECT sp.id, sp.fund_type AS fund_type
                     FROM sales_payments sp
                     JOIN sales s ON s.id = sp.sale_id
                     WHERE s.customer_id = :customerId
@@ -573,7 +613,7 @@ public class CustomerLedgerRepositoryImpl
                     UNION ALL
 
                     -- Sales returns
-                    SELECT sr.id
+                    SELECT sr.id, NULL::varchar AS fund_type
                     FROM sales_returns sr
                     JOIN sales s ON s.id = sr.sale_id
                     WHERE s.customer_id = :customerId
@@ -586,13 +626,42 @@ public class CustomerLedgerRepositoryImpl
                       AND (CAST(:fromDate AS DATE) IS NULL OR CAST(sr.return_date AS DATE) >= CAST(:fromDate AS DATE))
                       AND (CAST(:toDate AS DATE) IS NULL OR CAST(sr.return_date AS DATE) <= CAST(:toDate AS DATE))
 
+                    UNION ALL
+
+                    -- Sales return refunds
+                    SELECT sf.id, sf.fund_type AS fund_type
+                    FROM sales_refunds sf
+                    JOIN sales_returns sr ON sr.id = sf.sales_return_id
+                    JOIN sales s ON s.id = sr.sale_id
+                    WHERE s.customer_id = :customerId
+                      AND (s.status = 'COMPLETED'
+                           OR (s.status = 'CANCELLED' AND EXISTS (
+                               SELECT 1 FROM sales_invoice_cancellations sic WHERE sic.sale_id = s.id
+                           )))
+                      AND (CAST(:fromDate AS DATE) IS NULL OR CAST(sf.refund_date AS DATE) >= CAST(:fromDate AS DATE))
+                      AND (CAST(:toDate AS DATE) IS NULL OR CAST(sf.refund_date AS DATE) <= CAST(:toDate AS DATE))
+
+                    UNION ALL
+
+                    -- Cancellation refunds
+                    SELECT scr.id, scr.fund_type AS fund_type
+                    FROM sales_cancellation_refunds scr
+                    JOIN sales s ON s.id = scr.sale_id
+                    WHERE s.customer_id = :customerId
+                      AND s.status = 'CANCELLED'
+                      AND scr.status NOT IN ('FAILED', 'REVERSED')
+                      AND (CAST(:fromDate AS DATE) IS NULL OR CAST(scr.refund_date AS DATE) >= CAST(:fromDate AS DATE))
+                      AND (CAST(:toDate AS DATE) IS NULL OR CAST(scr.refund_date AS DATE) <= CAST(:toDate AS DATE))
+
                 ) transactions
+                WHERE (CAST(:fundType AS VARCHAR) IS NULL OR fund_type = :fundType)
                 """;
 
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("customerId", customerId)
                 .addValue("fromDate", fromDate)
-                .addValue("toDate", toDate);
+                .addValue("toDate", toDate)
+                .addValue("fundType", fundType != null ? fundType.name() : null);
 
         Long count = jdbcTemplate.queryForObject(
                 sql,
