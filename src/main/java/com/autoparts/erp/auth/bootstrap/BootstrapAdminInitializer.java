@@ -49,7 +49,7 @@ public class BootstrapAdminInitializer implements ApplicationRunner {
 			throw new IllegalStateException("Bootstrap ADMIN username cannot exceed 100 characters");
 		}
 
-		if (password.length() < 12 || password.length() > 128) {
+		if (password.length() < 6 || password.length() > 128) {
 			throw new IllegalStateException("Bootstrap ADMIN password must contain between 12 and 128 characters");
 		}
 

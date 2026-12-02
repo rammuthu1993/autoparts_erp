@@ -100,6 +100,8 @@ public class ProductServiceImpl implements ProductService {
             // CODE_128 barcode value is derived from the unique productCode.
             String barcode = productCode;
 
+            BigDecimal initialQty = request.qty() != null ? request.qty() : BigDecimal.ZERO;
+
             Product product = repository.create(
                     UUID.randomUUID(),
                     productCode,
@@ -110,6 +112,7 @@ public class ProductServiceImpl implements ProductService {
                     request.brandId(),
                     request.purchasePrice(),
                     request.sellingPrice(),
+                    initialQty,
                     request.minimumStock(),
                     unit,
                     barcode,

@@ -106,7 +106,7 @@ class ProductionProfileFlywayStartupIntegrationTest {
     private DataSource primaryDataSource;
 
     @Test
-    @DisplayName("Production Startup with Flyway: Flyway validates all 33 migrations and app starts in prod profile")
+    @DisplayName("Production Startup with Flyway: Flyway validates all 11 consolidated migrations and app starts in prod profile")
     void testProductionStartupWithFlywayEnabled() throws Exception {
         // 1. Verify profile
         assertTrue(Arrays.asList(environment.getActiveProfiles()).contains("prod"));
@@ -116,7 +116,7 @@ class ProductionProfileFlywayStartupIntegrationTest {
         assertDoesNotThrow(() -> flyway.validate(), "Flyway validation must pass without errors in prod profile");
 
         MigrationInfo[] applied = flyway.info().applied();
-        assertTrue(applied.length >= 33, "All 33 migrations must be applied. Found: " + applied.length);
+        assertEquals(11, applied.length, "All 11 consolidated migrations must be applied. Found: " + applied.length);
 
         // 3. Verify safety: connected to TARGET_DB, never production
         try (Connection conn = primaryDataSource.getConnection();

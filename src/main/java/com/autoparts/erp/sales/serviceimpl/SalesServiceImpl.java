@@ -1994,8 +1994,20 @@ public class SalesServiceImpl implements SalesService {
 
         BigDecimal paymentAmount = money(request.amount());
 
-        // 4. Prevent overpayment.
-        if (paymentAmount.compareTo(sale.balanceAmount()) > 0) {
+        BigDecimal returnedAmount = BigDecimal.ZERO.setScale(MONEY_SCALE);
+        BigDecimal refundedAmount = BigDecimal.ZERO.setScale(MONEY_SCALE);
+        SalesRepository.SaleReturnAggregate agg =
+            salesRepository.findReturnAggregatesBySaleIds(List.of(sale.id())).get(sale.id());
+        if (agg != null) {
+            returnedAmount = money(agg.returnedAmount());
+            refundedAmount = money(agg.refundedAmount());
+        }
+        BigDecimal netInvoiceTotal = money(sale.grandTotal().subtract(returnedAmount).max(BigDecimal.ZERO));
+        BigDecimal netPaidBeforePayment = money(sale.paidAmount().subtract(refundedAmount).max(BigDecimal.ZERO));
+        BigDecimal netPayable = money(netInvoiceTotal.subtract(netPaidBeforePayment).max(BigDecimal.ZERO));
+
+        // 4. Prevent overpayment against net payable after returns & refunds.
+        if (paymentAmount.compareTo(netPayable) > 0) {
             throw new ApiException(
                 SalesErrorCode.SALES_PAYMENT_EXCEEDS_BALANCE
             );
@@ -2010,10 +2022,11 @@ public class SalesServiceImpl implements SalesService {
             sale.grandTotal().subtract(paidAmount)
         );
 
+        BigDecimal netPaidAfterPayment = money(netPaidBeforePayment.add(paymentAmount));
         SalesPaymentStatus paymentStatus =
             calculatePaymentStatus(
-                paidAmount,
-                sale.grandTotal()
+                netPaidAfterPayment,
+                netInvoiceTotal
             );
         requireConfiguredPaymentStatus(paymentStatus);
 

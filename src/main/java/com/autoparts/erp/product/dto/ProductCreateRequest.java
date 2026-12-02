@@ -38,6 +38,10 @@ public record ProductCreateRequest(
         @Digits(integer = 10, fraction = 2)
         BigDecimal sellingPrice,
 
+        @DecimalMin("0.000")
+        @Digits(integer = 9, fraction = 3)
+        BigDecimal qty,
+
         @NotNull
         @DecimalMin("0.000")
         @Digits(integer = 9, fraction = 3)

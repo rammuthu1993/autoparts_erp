@@ -20,12 +20,13 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Verifies that all Flyway database migrations execute cleanly and sequentially
- * from V1 through the latest migration against a genuinely empty dedicated PostgreSQL test database.
+ * Verifies that all consolidated Flyway database migrations execute cleanly and sequentially
+ * from V1 through V11 against a genuinely empty dedicated PostgreSQL test database.
  *
  * Verifies both:
- * 1. Fresh database migration from scratch (V1 to V34).
- * 2. Upgrade migration from existing V29 schema to V30+ with data preservation.
+ * 1. Fresh database migration from scratch (V1 to V11), including all 63 tables, constraints,
+ *    indexes, foreign keys, and V11 master/reference seed data.
+ * 2. Incremental migration from V1 to V11 with pre-existing auth data preservation.
  *
  * Does NOT use pg_dump schema cloning.
  * NEVER connects to the development or production database.
@@ -100,9 +101,35 @@ class FlywayFreshMigrationVerificationTest {
         assertFalse(jdbcUrl.toLowerCase().contains("prod"), "Production-like URL is forbidden");
     }
 
+    private static final java.util.List<String> EXPECTED_TABLES = java.util.List.of(
+            "users", "roles", "user_roles", "permissions", "role_permissions",
+            "refresh_tokens", "user_security_tokens",
+            "units", "product_categories", "product_brands", "products",
+            "product_price_history", "tax_rates", "product_tax_mapping",
+            "customers", "suppliers",
+            "purchases", "purchase_products", "purchase_payments",
+            "purchase_returns", "purchase_return_products",
+            "supplier_credits", "supplier_credit_applications", "supplier_refunds",
+            "sales_statuses", "sales_payment_statuses", "sales_invoice_counters",
+            "sales", "sales_products", "sales_payments",
+            "sales_returns", "sales_return_products", "sales_refunds",
+            "sales_invoice_cancellations", "sales_invoice_cancellation_items", "sales_cancellation_refunds",
+            "inventory_movements", "inventory_adjustments",
+            "cash_registers", "cash_register_sessions", "cash_register_movements",
+            "expense_categories", "expenses",
+            "daily_closings", "daily_closing_cash_registers",
+            "audit_logs", "report_issue_resolutions", "report_targets",
+            "business_profile_settings", "invoice_document_settings",
+            "financial_year_settings", "audit_retention_settings", "api_idempotency_keys",
+            "ai_conversations", "ai_messages", "ai_tool_runs", "ai_agent_runs",
+            "ai_idempotency_keys", "ai_conversation_memory",
+            "ai_security_audit_events", "ai_usage_metrics",
+            "knowledge_documents", "knowledge_chunks"
+    );
+
     @Test
     @EnabledIfSystemProperty(named = "run.destructive.flyway.tests", matches = "true")
-    @DisplayName("Flyway Fresh Migration: Complete sequential migration from V1 to V34 against empty database")
+    @DisplayName("Flyway Fresh Migration: Complete sequential migration from V1 to V11 against empty database")
     void testFreshFlywayMigrationChain() throws Exception {
         String jdbcUrl = setting("TEST_DB_URL");
         String dbUser = setting("TEST_DB_USERNAME");
@@ -133,29 +160,45 @@ class FlywayFreshMigrationVerificationTest {
                 .load();
 
         MigrateResult result = flyway.migrate();
-        assertTrue(result.success, "Flyway migration must succeed from V1 through latest");
-        assertTrue(result.migrationsExecuted >= 30,
-                "All migrations must be executed. Count: " + result.migrationsExecuted);
+        assertTrue(result.success, "Flyway migration must succeed from V1 through V11");
+        assertEquals(11, result.migrationsExecuted,
+                "All 11 consolidated migrations must be executed. Count: " + result.migrationsExecuted);
 
         // 4. Verify all applied migrations have status SUCCESS
         MigrationInfo[] appliedMigrations = flyway.info().applied();
-        assertTrue(appliedMigrations.length >= 33, "All 33 migrations must be applied. Found: " + appliedMigrations.length);
+        assertEquals(11, appliedMigrations.length,
+                "Exactly 11 migrations must be applied. Found: " + appliedMigrations.length);
 
         for (MigrationInfo info : appliedMigrations) {
             assertEquals("SUCCESS", info.getState().name(),
                     "Migration " + info.getScript() + " must be in SUCCESS state");
         }
 
-        // 5. Verify final ai_agent_runs schema: columns, constraints, foreign keys, indexes
+        // 5. Verify tables, constraints, foreign keys, indexes, and V11 seed data
         try (Connection conn = DriverManager.getConnection(jdbcUrl, dbUser, dbPass);
              Statement stmt = conn.createStatement()) {
 
-            // Column verification
+            java.util.Set<String> actualTables = new java.util.HashSet<>();
             try (ResultSet rs = stmt.executeQuery("""
-                SELECT column_name, data_type, is_nullable
+                SELECT table_name
+                FROM information_schema.tables
+                WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
+            """)) {
+                while (rs.next()) {
+                    actualTables.add(rs.getString("table_name"));
+                }
+            }
+            for (String expectedTable : EXPECTED_TABLES) {
+                assertTrue(actualTables.contains(expectedTable), "Missing expected table: " + expectedTable);
+            }
+            assertFalse(actualTables.contains("purchase_items"), "Legacy table purchase_items must not exist");
+            assertFalse(actualTables.contains("sales_items"), "Legacy table sales_items must not exist");
+
+            // Verify ai_agent_runs schema
+            try (ResultSet rs = stmt.executeQuery("""
+                SELECT column_name, is_nullable
                 FROM information_schema.columns
                 WHERE table_schema = 'public' AND table_name = 'ai_agent_runs'
-                ORDER BY ordinal_position
             """)) {
                 boolean hasUserSubject = false;
                 boolean hasAttemptCount = false;
@@ -175,6 +218,22 @@ class FlywayFreshMigrationVerificationTest {
                 assertTrue(hasAttemptCount, "ai_agent_runs must have attempt_count column");
             }
 
+            // Verify refresh_tokens session metadata columns
+            java.util.Set<String> refreshColumns = new java.util.HashSet<>();
+            try (ResultSet rs = stmt.executeQuery("""
+                SELECT column_name
+                FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'refresh_tokens'
+            """)) {
+                while (rs.next()) {
+                    refreshColumns.add(rs.getString("column_name"));
+                }
+            }
+            assertTrue(refreshColumns.containsAll(java.util.List.of(
+                    "token_hash", "token_family", "expires_at", "last_used_at",
+                    "revoked_at", "replaced_by_token_hash", "user_agent", "ip_address"
+            )), "refresh_tokens must include all session metadata columns");
+
             // Check constraints verification
             try (ResultSet rs = stmt.executeQuery("""
                 SELECT conname FROM pg_constraint
@@ -191,31 +250,77 @@ class FlywayFreshMigrationVerificationTest {
                 assertTrue(hasAttemptCheck, "chk_ai_agent_runs_attempt_count constraint must exist");
             }
 
+            // Foreign keys verification
+            java.util.Set<String> fkNames = new java.util.HashSet<>();
+            try (ResultSet rs = stmt.executeQuery("""
+                SELECT conname FROM pg_constraint WHERE contype = 'f'
+            """)) {
+                while (rs.next()) {
+                    fkNames.add(rs.getString(1));
+                }
+            }
+            assertTrue(fkNames.containsAll(java.util.List.of(
+                    "fk_products_category",
+                    "fk_products_brand",
+                    "purchase_products_purchase_id_fkey",
+                    "purchase_products_product_id_fkey",
+                    "fk_sales_status_code",
+                    "fk_sales_payment_status_code"
+            )), "Core foreign key constraints must exist");
+
             // Indexes verification
             try (ResultSet rs = stmt.executeQuery("""
                 SELECT indexname FROM pg_indexes
-                WHERE schemaname = 'public' AND tablename = 'ai_agent_runs'
+                WHERE schemaname = 'public' AND tablename IN ('ai_agent_runs', 'refresh_tokens')
             """)) {
-                boolean hasConvIdx = false;
-                boolean hasUserIdx = false;
-                boolean hasStatusIdx = false;
+                java.util.Set<String> indexes = new java.util.HashSet<>();
                 while (rs.next()) {
-                    String idx = rs.getString(1);
-                    if ("idx_ai_agent_runs_conversation".equals(idx)) hasConvIdx = true;
-                    if ("idx_ai_agent_runs_user".equals(idx)) hasUserIdx = true;
-                    if ("idx_ai_agent_runs_status".equals(idx)) hasStatusIdx = true;
+                    indexes.add(rs.getString(1));
                 }
-                assertTrue(hasConvIdx, "idx_ai_agent_runs_conversation index must exist");
-                assertTrue(hasUserIdx, "idx_ai_agent_runs_user index must exist");
-                assertTrue(hasStatusIdx, "idx_ai_agent_runs_status index must exist");
+                assertTrue(indexes.contains("idx_ai_agent_runs_conversation"));
+                assertTrue(indexes.contains("idx_ai_agent_runs_user"));
+                assertTrue(indexes.contains("idx_ai_agent_runs_status"));
+                assertTrue(indexes.contains("idx_refresh_tokens_family_active"));
             }
+
+            // V11 seed data verification
+            assertCountAtLeast(stmt, "SELECT COUNT(*) FROM roles", 3, "roles");
+            assertCountAtLeast(stmt, "SELECT COUNT(*) FROM permissions", 70, "permissions");
+            assertCountAtLeast(stmt,
+                    "SELECT COUNT(*) FROM role_permissions rp JOIN roles r ON r.id = rp.role_id WHERE r.name = 'ADMIN'",
+                    70, "ADMIN role_permissions");
+            assertCountAtLeast(stmt,
+                    "SELECT COUNT(*) FROM role_permissions rp JOIN roles r ON r.id = rp.role_id WHERE r.name = 'MANAGER'",
+                    50, "MANAGER role_permissions");
+            assertCountAtLeast(stmt,
+                    "SELECT COUNT(*) FROM role_permissions rp JOIN roles r ON r.id = rp.role_id WHERE r.name = 'CASHIER'",
+                    15, "CASHIER role_permissions");
+            assertCountAtLeast(stmt, "SELECT COUNT(*) FROM units", 9, "units");
+            assertCountAtLeast(stmt, "SELECT COUNT(*) FROM tax_rates", 5, "tax_rates");
+            assertCountAtLeast(stmt, "SELECT COUNT(*) FROM sales_statuses", 4, "sales_statuses");
+            assertCountAtLeast(stmt, "SELECT COUNT(*) FROM sales_payment_statuses", 3, "sales_payment_statuses");
+            assertCountAtLeast(stmt, "SELECT COUNT(*) FROM expense_categories", 6, "expense_categories");
+            assertCountAtLeast(stmt, "SELECT COUNT(*) FROM cash_registers", 1, "cash_registers");
+            assertCountAtLeast(stmt, "SELECT COUNT(*) FROM business_profile_settings", 1, "business_profile_settings");
+            assertCountAtLeast(stmt, "SELECT COUNT(*) FROM invoice_document_settings", 1, "invoice_document_settings");
+            assertCountAtLeast(stmt, "SELECT COUNT(*) FROM financial_year_settings", 1, "financial_year_settings");
+            assertCountAtLeast(stmt, "SELECT COUNT(*) FROM audit_retention_settings", 1, "audit_retention_settings");
+        }
+    }
+
+    private static void assertCountAtLeast(Statement stmt, String sql, int minExpected, String label) throws Exception {
+        try (ResultSet rs = stmt.executeQuery(sql)) {
+            assertTrue(rs.next(), "Expected count result for " + label);
+            int actual = rs.getInt(1);
+            assertTrue(actual >= minExpected,
+                    "Expected at least " + minExpected + " rows in " + label + ", found " + actual);
         }
     }
 
     @Test
     @EnabledIfSystemProperty(named = "run.destructive.flyway.tests", matches = "true")
-    @DisplayName("Flyway Upgrade Migration: Existing database with V29 data successfully upgrades to V30+ without data loss")
-    void testUpgradeMigrationFromV29WithDataPreservation() throws Exception {
+    @DisplayName("Flyway Incremental Migration: Database at V1 upgrades cleanly through V11 with data preservation")
+    void testIncrementalMigrationFromV1WithDataPreservation() throws Exception {
         String jdbcUrl = setting("TEST_DB_URL");
         String dbUser = setting("TEST_DB_USERNAME");
         String dbPass = setting("TEST_DB_PASSWORD");
@@ -231,29 +336,27 @@ class FlywayFreshMigrationVerificationTest {
             stmt.execute("GRANT ALL ON SCHEMA public TO public");
         }
 
-        // 2. Migrate only up to V29
-        Flyway flywayV29 = Flyway.configure()
+        // 2. Migrate only up to V1
+        Flyway flywayV1 = Flyway.configure()
                 .dataSource(jdbcUrl, dbUser, dbPass)
                 .locations("classpath:db/migration")
-                .target("29")
+                .target("1")
                 .baselineOnMigrate(false)
                 .cleanDisabled(true)
                 .load();
 
-        MigrateResult resultV29 = flywayV29.migrate();
-        assertTrue(resultV29.success);
+        MigrateResult resultV1 = flywayV1.migrate();
+        assertTrue(resultV1.success);
 
-        // 3. Insert pre-existing conversation and ai_agent_run record under V29 schema
-        UUID convId = UUID.randomUUID();
-        UUID runId = UUID.randomUUID();
+        // 3. Insert pre-existing user under V1 schema
+        UUID userUuid = UUID.randomUUID();
         try (Connection conn = DriverManager.getConnection(jdbcUrl, dbUser, dbPass);
              Statement stmt = conn.createStatement()) {
-
-            stmt.execute("INSERT INTO ai_conversations (id, user_subject, title) VALUES ('" + convId + "', 'pre-existing-user', 'Pre-V30 chat')");
-            stmt.execute("INSERT INTO ai_agent_runs (id, conversation_id, status, attempt_count) VALUES ('" + runId + "', '" + convId + "', 'RUNNING', 0)");
+            stmt.execute("INSERT INTO users (uuid, username, password_hash, enabled) VALUES ('"
+                    + userUuid + "', 'flyway_existing_admin', '$2a$10$placeholderhashplaceholderhashpl', true)");
         }
 
-        // 4. Now run full migration to latest (applying V30, V32, V33, V34)
+        // 4. Now run full migration to V11
         Flyway flywayFull = Flyway.configure()
                 .dataSource(jdbcUrl, dbUser, dbPass)
                 .locations("classpath:db/migration")
@@ -262,18 +365,16 @@ class FlywayFreshMigrationVerificationTest {
                 .load();
 
         MigrateResult resultFull = flywayFull.migrate();
-        assertTrue(resultFull.success, "Upgrade from V29 to latest must succeed");
+        assertTrue(resultFull.success, "Upgrade from V1 to V11 must succeed");
+        assertEquals(11, flywayFull.info().applied().length);
 
-        // 5. Verify that existing data in ai_agent_runs is fully preserved and upgraded
+        // 5. Verify pre-existing user row is preserved
         try (Connection conn = DriverManager.getConnection(jdbcUrl, dbUser, dbPass);
              Statement stmt = conn.createStatement();
-             ResultSet rs = stmt.executeQuery("SELECT id, user_subject, status, attempt_count FROM ai_agent_runs WHERE id = '" + runId + "'")) {
-
-            assertTrue(rs.next(), "Pre-existing ai_agent_run row must be preserved");
-            assertEquals(runId.toString(), rs.getString("id"));
-            assertEquals("SYSTEM", rs.getString("user_subject"), "Existing rows without user_subject must be backfilled to 'SYSTEM'");
-            assertEquals("RUNNING", rs.getString("status"));
-            assertTrue(rs.getInt("attempt_count") >= 1, "attempt_count < 1 must be adjusted to 1 for constraint compliance");
+             ResultSet rs = stmt.executeQuery("SELECT username, enabled FROM users WHERE uuid = '" + userUuid + "'")) {
+            assertTrue(rs.next(), "Pre-existing user row must be preserved");
+            assertEquals("flyway_existing_admin", rs.getString("username"));
+            assertTrue(rs.getBoolean("enabled"));
         }
     }
 

@@ -210,7 +210,7 @@ public class BusinessTools {
             case "PURCHASE_ITEMS" -> """
                     SELECT pu.purchase_number,pu.purchase_date,p.product_code,p.name AS product_name,
                       pi.quantity,pi.purchase_price,pi.discount_amount,pi.tax_amount,pi.line_total
-                    FROM purchase_items pi JOIN purchases pu ON pu.id=pi.purchase_id JOIN products p ON p.id=pi.product_id
+                    FROM purchase_products pi JOIN purchases pu ON pu.id=pi.purchase_id JOIN products p ON p.id=pi.product_id
                     WHERE (:term='%%' OR LOWER(pu.purchase_number) LIKE :term OR LOWER(p.product_code) LIKE :term OR LOWER(p.name) LIKE :term)
                       AND (CAST(:fromDate AS date) IS NULL OR pu.purchase_date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR pu.purchase_date<=:toDate)
                     ORDER BY pu.purchase_date DESC,pi.id DESC LIMIT :limit
@@ -218,7 +218,7 @@ public class BusinessTools {
             case "PURCHASE_TOP_PRODUCTS" -> """
                     SELECT p.product_code,p.name AS product_name,SUM(pi.quantity) AS quantity_purchased,
                       SUM(pi.line_total) AS total_purchase_value,COUNT(DISTINCT pi.purchase_id) AS purchase_count
-                    FROM purchase_items pi JOIN purchases pu ON pu.id=pi.purchase_id JOIN products p ON p.id=pi.product_id
+                    FROM purchase_products pi JOIN purchases pu ON pu.id=pi.purchase_id JOIN products p ON p.id=pi.product_id
                     WHERE pu.status='RECEIVED' AND (CAST(:fromDate AS date) IS NULL OR pu.purchase_date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR pu.purchase_date<=:toDate)
                     GROUP BY p.id,p.product_code,p.name ORDER BY quantity_purchased DESC LIMIT :limit
                     """;
@@ -458,7 +458,7 @@ public class BusinessTools {
             Map.entry("sales", Set.of("id", "invoice_number", "sale_date", "customer_id", "customer_name", "grand_total", "paid_amount", "balance_amount", "status")),
             Map.entry("sales_products", Set.of("id", "sale_id", "product_code", "product_name", "quantity", "line_total")),
             Map.entry("purchases", Set.of("id", "purchase_number", "purchase_date", "supplier_id", "grand_total", "status")),
-            Map.entry("purchase_items", Set.of("id", "purchase_id", "product_id", "quantity", "line_total")),
+            Map.entry("purchase_products", Set.of("id", "purchase_id", "product_id", "quantity", "line_total")),
             Map.entry("expenses", Set.of("id", "category_id", "expense_date", "title", "amount", "payment_method", "status")),
             Map.entry("expense_categories", Set.of("id", "name", "active"))
     );
@@ -472,7 +472,7 @@ public class BusinessTools {
             Map.entry("sales", "SALES.VIEW"),
             Map.entry("sales_products", "SALES.VIEW"),
             Map.entry("purchases", "PURCHASES.VIEW"),
-            Map.entry("purchase_items", "PURCHASES.VIEW"),
+            Map.entry("purchase_products", "PURCHASES.VIEW"),
             Map.entry("expenses", "EXPENSES.VIEW"),
             Map.entry("expense_categories", "EXPENSES.VIEW")
     );
@@ -481,8 +481,8 @@ public class BusinessTools {
             "sales->customers:customer_id=id",
             "sales_products->sales:sale_id=id",
             "purchases->suppliers:supplier_id=id",
-            "purchase_items->purchases:purchase_id=id",
-            "purchase_items->products:product_id=id",
+            "purchase_products->purchases:purchase_id=id",
+            "purchase_products->products:product_id=id",
             "products->product_brands:brand_id=id",
             "products->product_categories:category_id=id",
             "expenses->expense_categories:category_id=id"

@@ -15,6 +15,28 @@ public interface ProductRepository {
 
     boolean brandExistsAndActive(Long brandId);
 
+    default Product create(
+            UUID uuid,
+            String productCode,
+            String partNo,
+            String name,
+            String description,
+            Long categoryId,
+            Long brandId,
+            BigDecimal purchasePrice,
+            BigDecimal sellingPrice,
+            BigDecimal minimumStock,
+            String unit,
+            String barcode,
+            String barcodeType
+    ) {
+        return create(
+                uuid, productCode, partNo, name, description,
+                categoryId, brandId, purchasePrice, sellingPrice,
+                BigDecimal.ZERO, minimumStock, unit, barcode, barcodeType
+        );
+    }
+
     Product create(
             UUID uuid,
             String productCode,
@@ -25,6 +47,7 @@ public interface ProductRepository {
             Long brandId,
             BigDecimal purchasePrice,
             BigDecimal sellingPrice,
+            BigDecimal qty,
             BigDecimal minimumStock,
             String unit,
             String barcode,

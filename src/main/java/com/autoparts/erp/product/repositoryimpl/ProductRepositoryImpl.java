@@ -137,6 +137,7 @@ public class ProductRepositoryImpl implements ProductRepository {
             Long brandId,
             BigDecimal purchasePrice,
             BigDecimal sellingPrice,
+            BigDecimal qty,
             BigDecimal minimumStock,
             String unit,
             String barcode,
@@ -146,13 +147,13 @@ public class ProductRepositoryImpl implements ProductRepository {
                 INSERT INTO products (
                     uuid, product_code, part_no, name, description,
                     category_id, brand_id,
-                    purchase_price, selling_price, minimum_stock, unit,
+                    purchase_price, selling_price, qty, minimum_stock, unit,
                     barcode, barcode_type
                 )
                 VALUES (
                     :uuid, :productCode, :partNo, :name, :description,
                     :categoryId, :brandId,
-                    :purchasePrice, :sellingPrice, :minimumStock, :unit,
+                    :purchasePrice, :sellingPrice, :qty, :minimumStock, :unit,
                     :barcode, :barcodeType
                 )
                 RETURNING id
@@ -168,6 +169,7 @@ public class ProductRepositoryImpl implements ProductRepository {
                 .addValue("brandId", brandId)
                 .addValue("purchasePrice", purchasePrice)
                 .addValue("sellingPrice", sellingPrice)
+                .addValue("qty", qty != null ? qty : BigDecimal.ZERO)
                 .addValue("minimumStock", minimumStock)
                 .addValue("unit", unit)
                 .addValue("barcode", barcode)
