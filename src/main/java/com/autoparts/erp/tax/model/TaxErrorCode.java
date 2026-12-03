@@ -11,6 +11,11 @@ public enum TaxErrorCode implements ApiErrorCodeDefinition {
         "Tax rate not found"
     ),
 
+    DEFAULT_PRODUCT_GST_NOT_CONFIGURED(
+        HttpStatus.CONFLICT,
+        "No current 0% GST rate is available to initialize the default product GST. Configure a current GST rate first."
+    ),
+
     TAX_RATE_ALREADY_EXISTS(
         HttpStatus.CONFLICT,
         "Tax rate configuration already exists"

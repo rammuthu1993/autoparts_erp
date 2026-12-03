@@ -5,6 +5,14 @@ import java.math.BigDecimal;
 
 public record ProductUpdateRequest(
 
+        @NotBlank(message = "Product code is required")
+        @Size(max = 50, message = "Product code cannot exceed 50 characters")
+        @Pattern(
+                regexp = "^[A-Za-z0-9][A-Za-z0-9_-]*$",
+                message = "Product code can contain only letters, numbers, hyphens, and underscores"
+        )
+        String productCode,
+
         @NotBlank(message = "Part number is required")
         @Size(max = 100, message = "Part number cannot exceed 100 characters")
         String partNo,

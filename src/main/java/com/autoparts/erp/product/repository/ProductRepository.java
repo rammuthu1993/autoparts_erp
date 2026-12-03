@@ -74,7 +74,7 @@ public interface ProductRepository {
 
     Optional<Product> findByUuid(UUID uuid);
 
-    boolean update(
+    default boolean update(
             UUID uuid,
             String partNo,
             String name,
@@ -85,6 +85,26 @@ public interface ProductRepository {
             BigDecimal sellingPrice,
             BigDecimal minimumStock,
             String unit
+    ) {
+        Product existing = findByUuid(uuid).orElse(null);
+        if (existing == null) return false;
+        return update(uuid, existing.productCode(), partNo, name, description, categoryId, brandId,
+                purchasePrice, sellingPrice, minimumStock, unit, existing.barcode());
+    }
+
+    boolean update(
+            UUID uuid,
+            String productCode,
+            String partNo,
+            String name,
+            String description,
+            Long categoryId,
+            Long brandId,
+            BigDecimal purchasePrice,
+            BigDecimal sellingPrice,
+            BigDecimal minimumStock,
+            String unit,
+            String barcode
     );
 
     boolean deactivate(UUID uuid);
@@ -94,6 +114,10 @@ public interface ProductRepository {
     boolean existsByPartNo(String partNo);
 
     boolean existsByProductCode(String productCode);
+
+    boolean existsByProductCodeExcludingUuid(String productCode, UUID uuid);
+
+    boolean existsByBarcodeExcludingUuid(String barcode, UUID uuid);
 
     boolean existsByNameExcludingUuid(String name, UUID uuid);
 

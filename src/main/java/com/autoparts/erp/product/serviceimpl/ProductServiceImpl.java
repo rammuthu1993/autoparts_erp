@@ -42,6 +42,14 @@ public class ProductServiceImpl implements ProductService {
     private final AuditLogService auditLogService;
     private final ProductTaxMappingService productTaxMappingService;
     private final TaxRateRepository taxRateRepository;
+    private com.autoparts.erp.settings.repository.AdminSettingsRepository adminSettingsRepository;
+
+    @Autowired(required = false)
+    public void setAdminSettingsRepository(
+            com.autoparts.erp.settings.repository.AdminSettingsRepository adminSettingsRepository
+    ) {
+        this.adminSettingsRepository = adminSettingsRepository;
+    }
 
     public ProductServiceImpl(
             ProductRepository repository,
@@ -69,6 +77,7 @@ public class ProductServiceImpl implements ProductService {
     @AdminOrManager
     @RequiresPermission("PRODUCTS.CREATE")
     public ProductResponse create(ProductCreateRequest request) {
+        String productCode = request.productCode().trim().toUpperCase(java.util.Locale.ROOT);
         String name = request.name().trim();
         String partNo = request.partNo().trim();
         String unit = request.unit().trim();
@@ -88,9 +97,6 @@ public class ProductServiceImpl implements ProductService {
         if (repository.existsByPartNo(partNo)) {
             throw new ApiException(ProductErrorCode.PRODUCT_PART_NO_ALREADY_EXISTS);
         }
-
-        long number = repository.nextProductCodeNumber();
-        String productCode = "GAP-%06d".formatted(number);
 
         if (repository.existsByProductCode(productCode)) {
             throw new ApiException(ProductErrorCode.PRODUCT_CODE_ALREADY_EXISTS);
@@ -119,14 +125,10 @@ public class ProductServiceImpl implements ProductService {
                     BARCODE_TYPE_CODE_128
             );
 
-            // Explicit default policy for product creation: if no taxRateUuid is supplied,
-            // resolve the current standard 18% GST rate before creating the initial mapping.
+            // Default policy for product creation: if no taxRateUuid is supplied,
+            // resolve the configured default GST rate (initially 0.00%).
             LocalDate effectiveFrom = LocalDate.now();
-            UUID resolvedTaxRateUuid = request.taxRateUuid() != null
-                    ? request.taxRateUuid()
-                    : taxRateRepository.findCurrentByGstRate(new BigDecimal("18.00"), effectiveFrom)
-                            .orElseThrow(() -> new ApiException(TaxErrorCode.TAX_RATE_NOT_FOUND))
-                            .uuid();
+            UUID resolvedTaxRateUuid = resolveDefaultTaxRateUuid(request.taxRateUuid(), effectiveFrom);
 
             productTaxMappingService.create(
                     product.uuid(),
@@ -227,8 +229,13 @@ public class ProductServiceImpl implements ProductService {
             throw new ApiException(ProductErrorCode.BRAND_NOT_FOUND);
         }
 
+        String productCode = request.productCode().trim().toUpperCase(java.util.Locale.ROOT);
         String name = request.name().trim();
         String partNo = request.partNo().trim();
+
+        if (repository.existsByProductCodeExcludingUuid(productCode, uuid)) {
+            throw new ApiException(ProductErrorCode.PRODUCT_CODE_ALREADY_EXISTS);
+        }
 
         if (repository.existsByNameExcludingUuid(name, uuid)) {
             throw new ApiException(ProductErrorCode.PRODUCT_NAME_ALREADY_EXISTS);
@@ -238,9 +245,20 @@ public class ProductServiceImpl implements ProductService {
             throw new ApiException(ProductErrorCode.PRODUCT_PART_NO_ALREADY_EXISTS);
         }
 
+        String oldCode = existingProduct.productCode();
+        String existingBarcode = existingProduct.barcode();
+        String newBarcode = (existingBarcode == null || existingBarcode.isBlank() || existingBarcode.equalsIgnoreCase(oldCode))
+                ? productCode
+                : existingBarcode;
+
+        if (repository.existsByBarcodeExcludingUuid(newBarcode, uuid)) {
+            throw new ApiException(ProductErrorCode.INVALID_PRODUCT_DATA);
+        }
+
         try {
             boolean updated = repository.update(
                     uuid,
+                    productCode,
                     partNo,
                     name,
                     request.description(),
@@ -249,7 +267,8 @@ public class ProductServiceImpl implements ProductService {
                     request.purchasePrice(),
                     request.sellingPrice(),
                     request.minimumStock(),
-                    request.unit().trim()
+                    request.unit().trim(),
+                    newBarcode
             );
 
             if (!updated) {
@@ -272,6 +291,26 @@ public class ProductServiceImpl implements ProductService {
         } catch (DuplicateKeyException ex) {
             throw new ApiException(ProductErrorCode.INVALID_PRODUCT_DATA);
         }
+    }
+
+    private UUID resolveDefaultTaxRateUuid(UUID requestedTaxRateUuid, LocalDate effectiveFrom) {
+        if (requestedTaxRateUuid != null) {
+            return requestedTaxRateUuid;
+        }
+        if (adminSettingsRepository != null) {
+            UUID configuredUuid = adminSettingsRepository.getDefaultProductTaxRateUuid();
+            if (configuredUuid != null) {
+                var rate = taxRateRepository.findByUuid(configuredUuid)
+                        .orElseThrow(() -> new ApiException(TaxErrorCode.TAX_RATE_NOT_FOUND));
+                if (!rate.active()) {
+                    throw new ApiException(TaxErrorCode.TAX_RATE_NOT_FOUND);
+                }
+                return rate.uuid();
+            }
+        }
+        return taxRateRepository.findCurrentByGstRate(BigDecimal.ZERO, effectiveFrom)
+                .orElseThrow(() -> new ApiException(TaxErrorCode.TAX_RATE_NOT_FOUND))
+                .uuid();
     }
 
     @Override

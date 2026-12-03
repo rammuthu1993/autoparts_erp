@@ -297,6 +297,7 @@ public class ProductRepositoryImpl implements ProductRepository {
     @Override
     public boolean update(
             UUID uuid,
+            String productCode,
             String partNo,
             String name,
             String description,
@@ -305,11 +306,13 @@ public class ProductRepositoryImpl implements ProductRepository {
             BigDecimal purchasePrice,
             BigDecimal sellingPrice,
             BigDecimal minimumStock,
-            String unit
+            String unit,
+            String barcode
     ) {
         String sql = """
                 UPDATE products
-                SET part_no = :partNo,
+                SET product_code = :productCode,
+                    part_no = :partNo,
                     name = :name,
                     description = :description,
                     category_id = :categoryId,
@@ -318,12 +321,14 @@ public class ProductRepositoryImpl implements ProductRepository {
                     selling_price = :sellingPrice,
                     minimum_stock = :minimumStock,
                     unit = :unit,
+                    barcode = :barcode,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE uuid = :uuid
                   AND active = TRUE
                 """;
 
         MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("productCode", productCode)
                 .addValue("partNo", partNo)
                 .addValue("name", name)
                 .addValue("description", description)
@@ -333,6 +338,7 @@ public class ProductRepositoryImpl implements ProductRepository {
                 .addValue("sellingPrice", sellingPrice)
                 .addValue("minimumStock", minimumStock)
                 .addValue("unit", unit)
+                .addValue("barcode", barcode)
                 .addValue("uuid", uuid);
 
         return jdbcTemplate.update(sql, params) > 0;
@@ -373,9 +379,35 @@ public class ProductRepositoryImpl implements ProductRepository {
     public boolean existsByProductCode(String productCode) {
         Boolean exists = jdbcTemplate.queryForObject("""
                 SELECT EXISTS (
-                    SELECT 1 FROM products WHERE product_code = :productCode
+                    SELECT 1 FROM products WHERE LOWER(product_code) = LOWER(:productCode)
                 )
                 """, new MapSqlParameterSource("productCode", productCode), Boolean.class);
+        return Boolean.TRUE.equals(exists);
+    }
+
+    @Override
+    public boolean existsByProductCodeExcludingUuid(String productCode, UUID uuid) {
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("productCode", productCode)
+                .addValue("uuid", uuid);
+        Boolean exists = jdbcTemplate.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1 FROM products WHERE LOWER(product_code) = LOWER(:productCode) AND uuid <> :uuid
+                )
+                """, params, Boolean.class);
+        return Boolean.TRUE.equals(exists);
+    }
+
+    @Override
+    public boolean existsByBarcodeExcludingUuid(String barcode, UUID uuid) {
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("barcode", barcode)
+                .addValue("uuid", uuid);
+        Boolean exists = jdbcTemplate.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1 FROM products WHERE LOWER(barcode) = LOWER(:barcode) AND uuid <> :uuid
+                )
+                """, params, Boolean.class);
         return Boolean.TRUE.equals(exists);
     }
 

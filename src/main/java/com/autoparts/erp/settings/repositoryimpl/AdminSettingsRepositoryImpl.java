@@ -246,6 +246,33 @@ public class AdminSettingsRepositoryImpl implements AdminSettingsRepository {
         return result != null && result == 1;
     }
 
+    @Override
+    public java.util.UUID getDefaultProductTaxRateUuid() {
+        java.util.List<java.util.UUID> rows = jdbcTemplate.query(
+                "SELECT default_tax_rate_uuid FROM tax_default_settings WHERE id = 1",
+                new MapSqlParameterSource(),
+                (rs, rowNum) -> rs.getObject("default_tax_rate_uuid", java.util.UUID.class)
+        );
+        return rows.isEmpty() ? null : rows.getFirst();
+    }
+
+    @Override
+    public java.util.UUID updateDefaultProductTaxRateUuid(java.util.UUID taxRateUuid) {
+        String sql = """
+                INSERT INTO tax_default_settings (id, default_tax_rate_uuid, updated_at)
+                VALUES (1, :taxRateUuid, CURRENT_TIMESTAMP)
+                ON CONFLICT (id) DO UPDATE
+                SET default_tax_rate_uuid = EXCLUDED.default_tax_rate_uuid,
+                    updated_at = CURRENT_TIMESTAMP
+                RETURNING default_tax_rate_uuid
+                """;
+        return jdbcTemplate.queryForObject(
+                sql,
+                new MapSqlParameterSource("taxRateUuid", taxRateUuid),
+                java.util.UUID.class
+        );
+    }
+
     private static Instant toInstant(Timestamp ts) {
         return ts != null ? ts.toInstant() : null;
     }

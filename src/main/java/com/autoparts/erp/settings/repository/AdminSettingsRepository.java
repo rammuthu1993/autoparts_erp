@@ -5,6 +5,8 @@ import com.autoparts.erp.settings.dto.BusinessProfileSettingsDto;
 import com.autoparts.erp.settings.dto.FinancialYearSettingsDto;
 import com.autoparts.erp.settings.dto.InvoiceSettingsDto;
 
+import java.util.UUID;
+
 public interface AdminSettingsRepository {
 
     BusinessProfileSettingsDto getBusinessProfile();
@@ -24,4 +26,8 @@ public interface AdminSettingsRepository {
     AuditRetentionSettingsDto updateAuditRetentionSettings(AuditRetentionSettingsDto request);
 
     boolean isDatabaseHealthy();
+
+    UUID getDefaultProductTaxRateUuid();
+
+    UUID updateDefaultProductTaxRateUuid(UUID taxRateUuid);
 }
