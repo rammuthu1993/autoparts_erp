@@ -593,7 +593,7 @@ public class InventoryRepositoryImpl implements InventoryRepository {
 
     private static final String VELOCITY_CLASSIFICATION_RULES =
             "Fast Moving: avg daily demand >= 0.50 or (>= 10 units across >= 3/period-scaled days); " +
-            "Medium Moving: avg daily demand >= 0.15 or (>= 3 units across >= 2 days); " +
+            "Medium Moving: avg daily demand >= 0.15 or (>= 3 units across >= 2/period-scaled days); " +
             "Slow Moving: > 0 net units sold below Medium threshold; " +
             "New Product: 0 net sales and added within period/last 30 days; " +
             "Non Moving: 0 net sales on established products.";
@@ -735,6 +735,7 @@ public class InventoryRepositoryImpl implements InventoryRepository {
                     CAST(p.created_at AT TIME ZONE :businessTimeZone AS date) AS created_date,
                     ls.supplier_uuid AS preferred_supplier_uuid,
                     ls.supplier_name AS preferred_supplier_name,
+                    ls.lead_time_days AS supplier_lead_time_days,
                     COALESCE(sc.supplier_count, 0)::bigint AS supplier_count
                 FROM products p
                 LEFT JOIN product_categories pc ON pc.id = p.category_id
@@ -748,7 +749,7 @@ public class InventoryRepositoryImpl implements InventoryRepository {
                 LEFT JOIN incoming_stock inc ON inc.product_id = p.id
                 LEFT JOIN supplier_counts sc ON sc.product_id = p.id
                 LEFT JOIN LATERAL (
-                    SELECT s2.uuid AS supplier_uuid, s2.supplier_name
+                    SELECT s2.uuid AS supplier_uuid, s2.supplier_name, s2.lead_time_days
                     FROM purchase_products pp2
                     JOIN purchases pu2 ON pu2.id = pp2.purchase_id
                     JOIN suppliers s2 ON s2.id = pu2.supplier_id
@@ -777,27 +778,33 @@ public class InventoryRepositoryImpl implements InventoryRepository {
                         ELSE 'STABLE'
                     END AS demand_direction,
                     CASE
-                        WHEN b.available_stock <= 0 OR ROUND(b.units_sold / :periodDays, 3) <= 0 THEN NULL
-                        ELSE ROUND(b.available_stock / (b.units_sold / :periodDays), 1)
+                        WHEN b.units_sold <= 0 THEN NULL
+                        WHEN b.available_stock <= 0 THEN 0
+                        ELSE ROUND(b.available_stock / NULLIF(b.units_sold / :periodDays, 0), 1)
                     END AS days_of_stock_cover,
                     CASE
                         WHEN b.units_sold > 0 AND (
-                            ROUND(b.units_sold / :periodDays, 3) >= 0.50
-                            OR (b.units_sold >= 10 AND b.days_with_sales >= GREATEST(3, (:periodDays / 6)::bigint))
+                            (b.units_sold / :periodDays) >= 0.50
+                            OR (b.units_sold >= 10 AND b.days_with_sales >= GREATEST(1, CEIL(:periodDays * 3 / 30)::bigint))
                         ) THEN 'FAST_MOVING'
                         WHEN b.units_sold > 0 AND (
-                            ROUND(b.units_sold / :periodDays, 3) >= 0.15
-                            OR (b.units_sold >= 3 AND b.days_with_sales >= 2)
+                            (b.units_sold / :periodDays) >= 0.15
+                            OR (b.units_sold >= 3 AND b.days_with_sales >= GREATEST(1, CEIL(:periodDays * 2 / 30)::bigint))
                         ) THEN 'MEDIUM_MOVING'
                         WHEN b.units_sold > 0 THEN 'SLOW_MOVING'
-                        WHEN b.created_date >= LEAST(CAST(:fromDate AS date), (CAST(:toDate AS date) - 29)) THEN 'NEW_PRODUCT'
+                        WHEN b.created_date >= GREATEST(CAST(:fromDate AS date), (CAST(:toDate AS date) - 29)) THEN 'NEW_PRODUCT'
                         ELSE 'NON_MOVING'
                     END AS movement_type,
                     b.minimum_stock AS safety_stock,
-                    ROUND((b.units_sold / :periodDays) * 0 + b.minimum_stock, 3) AS reorder_point,
+                    CASE
+                        WHEN b.supplier_lead_time_days IS NULL THEN NULL
+                        ELSE ROUND((b.units_sold / :periodDays) * b.supplier_lead_time_days
+                                   + b.minimum_stock, 3)
+                    END AS reorder_point,
                     GREATEST(
                         0,
-                        GREATEST(b.minimum_stock * 2, ROUND((b.units_sold / :periodDays) * 30 + b.minimum_stock, 3))
+                        GREATEST(b.minimum_stock * 2,
+                                 ROUND((b.units_sold / :periodDays) * 30 + b.minimum_stock, 3))
                         - b.available_stock
                         - b.confirmed_incoming_stock
                     ) AS suggested_purchase_quantity
@@ -824,7 +831,8 @@ public class InventoryRepositoryImpl implements InventoryRepository {
                     (
                         m.available_stock <= 0
                         OR m.available_stock <= m.minimum_stock
-                        OR (m.available_stock + m.confirmed_incoming_stock) <= m.reorder_point
+                        OR (m.reorder_point IS NOT NULL
+                            AND (m.available_stock + m.confirmed_incoming_stock) <= m.reorder_point)
                         OR (m.days_of_stock_cover IS NOT NULL AND m.days_of_stock_cover <= 14)
                     ) AS reorder_required
                 FROM metrics m
@@ -861,7 +869,7 @@ public class InventoryRepositoryImpl implements InventoryRepository {
             rs.getString("movement_type"),
             rs.getString("stock_status"),
             rs.getBoolean("reorder_required"),
-            null,
+            (Integer) rs.getObject("supplier_lead_time_days"),
             rs.getBigDecimal("safety_stock"),
             rs.getBigDecimal("reorder_point"),
             rs.getBigDecimal("confirmed_incoming_stock"),

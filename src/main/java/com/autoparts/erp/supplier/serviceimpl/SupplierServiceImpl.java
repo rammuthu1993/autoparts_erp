@@ -87,7 +87,8 @@ public class SupplierServiceImpl implements SupplierService {
                 BigDecimal.ZERO,
                 true,
                 null,
-                null
+                null,
+                request.leadTimeDays()
         );
 
         validateDuplicates(supplier.supplierName(), supplier.phone(), supplier.email(), supplier.gstin(), null);
@@ -244,7 +245,8 @@ public class SupplierServiceImpl implements SupplierService {
                 existing.outstandingBalance(),
                 existing.active(),
                 existing.createdAt(),
-                existing.updatedAt()
+                existing.updatedAt(),
+                request.leadTimeDays() == null ? existing.leadTimeDays() : request.leadTimeDays()
         );
 
         validateDuplicates(updated.supplierName(), updated.phone(), updated.email(), updated.gstin(), uuid);
@@ -357,7 +359,8 @@ public class SupplierServiceImpl implements SupplierService {
                 supplier.outstandingBalance(),
                 supplier.active(),
                 supplier.createdAt(),
-                supplier.updatedAt()
+                supplier.updatedAt(),
+                supplier.leadTimeDays()
         );
     }
 
@@ -370,6 +373,7 @@ public class SupplierServiceImpl implements SupplierService {
         values.put("supplierName", supplier.supplierName());
         values.put("supplierType", supplier.supplierType());
         values.put("paymentTermsDays", supplier.paymentTermsDays());
+        values.put("leadTimeDays", supplier.leadTimeDays());
         values.put("active", supplier.active());
         return values;
     }

@@ -48,7 +48,8 @@ public class SupplierRepositoryImpl implements SupplierRepository {
                 : BigDecimal.ZERO,
             rs.getBoolean("active"),
             rs.getObject("created_at", java.time.OffsetDateTime.class),
-            rs.getObject("updated_at", java.time.OffsetDateTime.class)
+            rs.getObject("updated_at", java.time.OffsetDateTime.class),
+            rs.getObject("lead_time_days", Integer.class)
         );
 
     private static final String SELECT_COLUMNS = """
@@ -57,7 +58,7 @@ public class SupplierRepositoryImpl implements SupplierRepository {
                s.email, s.address, s.city, s.state, s.pincode, s.gstin,
                s.gst_registration_type, s.payment_terms_days, s.credit_limit,
                0::NUMERIC(14,2) AS outstanding_balance,
-               s.active, s.created_at, s.updated_at
+               s.active, s.created_at, s.updated_at, s.lead_time_days
         FROM suppliers s
         """;
 
@@ -67,7 +68,7 @@ public class SupplierRepositoryImpl implements SupplierRepository {
                s.email, s.address, s.city, s.state, s.pincode, s.gstin,
                s.gst_registration_type, s.payment_terms_days, s.credit_limit,
                COALESCE(bal.outstanding_balance, 0) AS outstanding_balance,
-               s.active, s.created_at, s.updated_at
+               s.active, s.created_at, s.updated_at, s.lead_time_days
         FROM suppliers s
         LEFT JOIN LATERAL (
             SELECT COALESCE((
@@ -113,7 +114,7 @@ public class SupplierRepositoryImpl implements SupplierRepository {
                 uuid, supplier_code, supplier_name, supplier_type,
                 contact_person, phone, alternate_phone,
                 email, address, city, state, pincode, gstin,
-                gst_registration_type, payment_terms_days, credit_limit
+                gst_registration_type, payment_terms_days, credit_limit, lead_time_days
             )
             VALUES (
                 :uuid,
@@ -121,7 +122,7 @@ public class SupplierRepositoryImpl implements SupplierRepository {
                 :supplierName, :supplierType,
                 :contactPerson, :phone, :alternatePhone,
                 :email, :address, :city, :state, :pincode, :gstin,
-                :gstRegistrationType, :paymentTermsDays, :creditLimit
+                :gstRegistrationType, :paymentTermsDays, :creditLimit, :leadTimeDays
             )
             RETURNING *, 0::NUMERIC(14,2) AS outstanding_balance
             """;
@@ -141,7 +142,8 @@ public class SupplierRepositoryImpl implements SupplierRepository {
                 .addValue("gstin", supplier.gstin())
                 .addValue("gstRegistrationType", supplier.gstRegistrationType())
                 .addValue("paymentTermsDays", supplier.paymentTermsDays())
-                .addValue("creditLimit", supplier.creditLimit());
+                .addValue("creditLimit", supplier.creditLimit())
+                .addValue("leadTimeDays", supplier.leadTimeDays());
 
         return jdbcTemplate.queryForObject(sql, params, ROW_MAPPER);
     }
@@ -284,6 +286,7 @@ public class SupplierRepositoryImpl implements SupplierRepository {
                 gst_registration_type = :gstRegistrationType,
                 payment_terms_days = :paymentTermsDays,
                 credit_limit = :creditLimit,
+                lead_time_days = :leadTimeDays,
                 updated_at = CURRENT_TIMESTAMP
             WHERE uuid = :uuid
               AND active = TRUE
@@ -304,6 +307,7 @@ public class SupplierRepositoryImpl implements SupplierRepository {
                 .addValue("gstRegistrationType", supplier.gstRegistrationType())
                 .addValue("paymentTermsDays", supplier.paymentTermsDays())
                 .addValue("creditLimit", supplier.creditLimit())
+                .addValue("leadTimeDays", supplier.leadTimeDays())
                 .addValue("uuid", uuid);
 
         return jdbcTemplate.update(sql, params) > 0;

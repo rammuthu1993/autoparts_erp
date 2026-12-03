@@ -25,8 +25,18 @@ public record SupplierResponse(
     BigDecimal outstandingBalance,
     boolean active,
     OffsetDateTime createdAt,
-    OffsetDateTime updatedAt
+    OffsetDateTime updatedAt,
+    Integer leadTimeDays
 ) {
+    public SupplierResponse(Long id, UUID uuid, String supplierCode, String supplierName, String supplierType,
+            String contactPerson, String phone, String alternatePhone, String email, String address,
+            String city, String state, String pincode, String gstin, String gstRegistrationType,
+            Integer paymentTermsDays, BigDecimal creditLimit, BigDecimal outstandingBalance,
+            boolean active, OffsetDateTime createdAt, OffsetDateTime updatedAt) {
+        this(id, uuid, supplierCode, supplierName, supplierType, contactPerson, phone, alternatePhone,
+                email, address, city, state, pincode, gstin, gstRegistrationType, paymentTermsDays,
+                creditLimit, outstandingBalance, active, createdAt, updatedAt, null);
+    }
     public SupplierResponse(
         Long id,
         UUID uuid,
@@ -48,7 +58,7 @@ public record SupplierResponse(
             id, uuid, null, supplierName, "DISTRIBUTOR", contactPerson,
             phone, null, email, address, city, state, pincode,
             gstin, null, paymentTermsDays, null, BigDecimal.ZERO,
-            active, createdAt, updatedAt
+            active, createdAt, updatedAt, null
         );
     }
 }

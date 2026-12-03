@@ -69,9 +69,24 @@ public record SupplierCreateRequest(
     String gstRegistrationType,
 
     @DecimalMin(value = "0.00", message = "Credit limit cannot be negative")
-    BigDecimal creditLimit
+    BigDecimal creditLimit,
+
+    @Min(value = 0, message = "Supplier lead time cannot be negative")
+    @Max(value = 365, message = "Supplier lead time cannot exceed 365 days")
+    Integer leadTimeDays
 
 ) {
+    public SupplierCreateRequest(
+        String supplierName, String contactPerson, String phone, String email,
+        String address, String city, String state, String pincode, String gstin,
+        Integer paymentTermsDays, String supplierType, String alternatePhone,
+        String gstRegistrationType, BigDecimal creditLimit
+    ) {
+        this(supplierName, contactPerson, phone, email, address, city, state, pincode,
+                gstin, paymentTermsDays, supplierType, alternatePhone, gstRegistrationType,
+                creditLimit, null);
+    }
+
     public SupplierCreateRequest(
         String supplierName,
         String contactPerson,
@@ -85,6 +100,6 @@ public record SupplierCreateRequest(
         Integer paymentTermsDays
     ) {
         this(supplierName, contactPerson, phone, email, address, city, state, pincode, gstin,
-            paymentTermsDays, "DISTRIBUTOR", null, null, null);
+            paymentTermsDays, "DISTRIBUTOR", null, null, null, null);
     }
 }
