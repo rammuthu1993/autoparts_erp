@@ -1,0 +1,493 @@
+package com.autoparts.erp.sales.serviceimpl;
+
+import com.autoparts.erp.sales.dto.SalesProductResponse;
+import com.autoparts.erp.sales.dto.SalesResponse;
+import com.autoparts.erp.sales.enums.SupplyType;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.font.PDType1Font;
+import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
+import org.springframework.stereotype.Service;
+
+import java.awt.Color;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+
+@Service
+public class SalesInvoicePdfService {
+
+    private static final PDType1Font FONT_REGULAR = new PDType1Font(Standard14Fonts.FontName.HELVETICA);
+    private static final PDType1Font FONT_BOLD = new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD);
+
+    private static final float MARGIN = 34f;
+    private static final float BOTTOM_MARGIN = 46f;
+
+    public byte[] generateInvoicePdf(SalesResponse sale) {
+        PDRectangle pageSize = resolvePageSize(sale);
+        try (PDDocument document = new PDDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            PdfCursor cursor = new PdfCursor(document, pageSize);
+            cursor.newPage();
+
+            drawFirstPageHeader(cursor, sale);
+            drawTableHeader(cursor, sale);
+
+            List<SalesProductResponse> items = sale.products() != null ? sale.products() : List.of();
+            for (int i = 0; i < items.size(); i++) {
+                drawProductRow(cursor, sale, i + 1, items.get(i));
+            }
+
+            drawTotalsAndFooterSection(cursor, sale);
+            cursor.closeCurrentStream();
+
+            stampPageNumbers(document, sale, pageSize);
+            document.save(out);
+            return out.toByteArray();
+        } catch (IOException e) {
+            throw new IllegalStateException("Failed to generate sales invoice PDF", e);
+        }
+    }
+
+    private PDRectangle resolvePageSize(SalesResponse sale) {
+        if (sale.invoiceSettings() != null && "A5".equalsIgnoreCase(sale.invoiceSettings().printPageSize())) {
+            return PDRectangle.A5;
+        }
+        return PDRectangle.A4;
+    }
+
+    private void drawFirstPageHeader(PdfCursor c, SalesResponse sale) throws IOException {
+        SalesResponse.SellerProfileSnapshot seller = sale.sellerProfile();
+        SalesResponse.InvoiceValidationStatus val = sale.invoiceValidation();
+
+        String displayName = seller != null && hasText(seller.businessName())
+                ? seller.businessName()
+                : "Seller business profile not configured";
+        drawCenteredText(c, displayName, FONT_BOLD, 15, c.y, Color.BLACK);
+        c.y -= 16f;
+
+        if (seller != null && hasText(seller.legalName()) && !seller.legalName().equalsIgnoreCase(displayName)) {
+            drawCenteredText(c, "Legal Name: " + seller.legalName(), FONT_REGULAR, 9, c.y, new Color(60, 72, 88));
+            c.y -= 12f;
+        }
+
+        if (seller != null) {
+            String addr = buildSellerAddress(seller);
+            if (hasText(addr)) {
+                for (String line : wrapText(addr, FONT_REGULAR, 8.5f, c.contentWidth)) {
+                    drawCenteredText(c, line, FONT_REGULAR, 8.5f, c.y, new Color(60, 72, 88));
+                    c.y -= 11f;
+                }
+            }
+            List<String> regLine = new ArrayList<>();
+            if (hasText(seller.gstin())) regLine.add("GSTIN: " + seller.gstin());
+            if (hasText(seller.phone())) regLine.add("Ph: " + seller.phone());
+            if (hasText(seller.email())) regLine.add("Email: " + seller.email());
+            if (!regLine.isEmpty()) {
+                drawCenteredText(c, String.join(" | ", regLine), FONT_REGULAR, 8.5f, c.y, new Color(40, 50, 62));
+                c.y -= 12f;
+            }
+        }
+
+        String title = val != null && hasText(val.documentTitle()) ? val.documentTitle() : "SALES INVOICE";
+        drawCenteredText(c, title, FONT_BOLD, 11, c.y, new Color(29, 78, 216));
+        c.y -= 13f;
+
+        if (val != null && !val.sellerProfileComplete() && val.missingSellerFields() != null && !val.missingSellerFields().isEmpty()) {
+            String warn = "Incomplete seller profile (" + String.join(", ", val.missingSellerFields()) + ") - not a valid GST tax invoice";
+            drawCenteredText(c, warn, FONT_BOLD, 8, c.y, new Color(185, 28, 28));
+            c.y -= 11f;
+        }
+
+        drawHorizontalLine(c, c.y);
+        c.y -= 12f;
+
+        // Meta 2-column section
+        float leftX = MARGIN;
+        float rightX = MARGIN + c.contentWidth * 0.52f;
+        float startY = c.y;
+
+        float leftY = startY;
+        leftY = drawKeyVal(c, leftX, leftY, "Invoice No: ", sale.invoiceNumber());
+        leftY = drawKeyVal(c, leftX, leftY, "Invoice Date: ", String.valueOf(sale.saleDate()));
+        if (sale.dueDate() != null) leftY = drawKeyVal(c, leftX, leftY, "Due Date: ", String.valueOf(sale.dueDate()));
+        if (hasText(sale.paymentTerms())) leftY = drawKeyVal(c, leftX, leftY, "Payment Terms: ", sale.paymentTerms());
+        if (hasText(sale.placeOfSupply())) leftY = drawKeyVal(c, leftX, leftY, "Place of Supply: ", sale.placeOfSupply());
+        leftY = drawKeyVal(c, leftX, leftY, "Supply Type: ", sale.supplyType() == SupplyType.INTER_STATE ? "Inter-State (IGST)" : "Intra-State (CGST + SGST)");
+
+        float rightY = startY;
+        String custName = hasText(sale.customerName()) ? sale.customerName() : "Walk-in Customer";
+        rightY = drawKeyVal(c, rightX, rightY, "Bill To: ", custName);
+        if (hasText(sale.customerPhone())) rightY = drawKeyVal(c, rightX, rightY, "Phone: ", sale.customerPhone());
+        if (hasText(sale.customerGstin())) rightY = drawKeyVal(c, rightX, rightY, "Customer GSTIN: ", sale.customerGstin());
+        if (hasText(sale.billingAddress())) {
+            for (String line : wrapText("Billing Address: " + sale.billingAddress(), FONT_REGULAR, 8.5f, c.contentWidth * 0.46f)) {
+                drawText(c, line, FONT_REGULAR, 8.5f, rightX, rightY, Color.BLACK);
+                rightY -= 11f;
+            }
+        }
+        if (hasText(sale.shippingAddress()) && !Objects.equals(sale.shippingAddress(), sale.billingAddress())) {
+            for (String line : wrapText("Shipping Address: " + sale.shippingAddress(), FONT_REGULAR, 8.5f, c.contentWidth * 0.46f)) {
+                drawText(c, line, FONT_REGULAR, 8.5f, rightX, rightY, Color.BLACK);
+                rightY -= 11f;
+            }
+        }
+
+        c.y = Math.min(leftY, rightY) - 4f;
+        drawHorizontalLine(c, c.y);
+        c.y -= 10f;
+    }
+
+    private void drawContinuationHeader(PdfCursor c, SalesResponse sale) throws IOException {
+        SalesResponse.SellerProfileSnapshot seller = sale.sellerProfile();
+        String name = seller != null && hasText(seller.businessName()) ? seller.businessName() : "Sales Invoice";
+        drawText(c, name + " | Invoice: " + sale.invoiceNumber() + " | Date: " + sale.saleDate() + " (Continued)", FONT_BOLD, 8.5f, MARGIN, c.y, new Color(51, 65, 85));
+        c.y -= 10f;
+        drawHorizontalLine(c, c.y);
+        c.y -= 10f;
+    }
+
+    private float[] columnWidths(PdfCursor c, boolean showHsn) {
+        // Sl, Desc, HSN(opt), Qty, Rate, Disc, GST%, Tax, Total
+        float w = c.contentWidth;
+        if (showHsn) {
+            return new float[]{
+                w * 0.05f, // #
+                w * 0.30f, // Desc
+                w * 0.10f, // HSN
+                w * 0.10f, // Qty
+                w * 0.10f, // Rate
+                w * 0.08f, // Disc
+                w * 0.06f, // GST%
+                w * 0.09f, // Tax
+                w * 0.12f  // Total
+            };
+        }
+        return new float[]{
+            w * 0.05f, // #
+            w * 0.38f, // Desc
+            0f,        // HSN hidden
+            w * 0.11f, // Qty
+            w * 0.11f, // Rate
+            w * 0.08f, // Disc
+            w * 0.06f, // GST%
+            w * 0.09f, // Tax
+            w * 0.12f  // Total
+        };
+    }
+
+    private void drawTableHeader(PdfCursor c, SalesResponse sale) throws IOException {
+        boolean showHsn = sale.invoiceSettings() == null || sale.invoiceSettings().showHsnSac();
+        float[] cols = columnWidths(c, showHsn);
+        float headerHeight = 18f;
+
+        c.stream.setNonStrokingColor(new Color(241, 245, 249));
+        c.stream.addRect(MARGIN, c.y - headerHeight + 4f, c.contentWidth, headerHeight);
+        c.stream.fill();
+        c.stream.setNonStrokingColor(Color.BLACK);
+
+        String[] headers = showHsn
+                ? new String[]{"#", "Description / Code", "HSN", "Qty", "Rate", "Disc", "GST%", "Tax", "Total"}
+                : new String[]{"#", "Description / Code", "", "Qty", "Rate", "Disc", "GST%", "Tax", "Total"};
+
+        float x = MARGIN;
+        for (int i = 0; i < headers.length; i++) {
+            if (cols[i] <= 0) continue;
+            boolean right = i >= 3;
+            drawCellText(c, headers[i], FONT_BOLD, 8f, x, c.y - 9f, cols[i], right);
+            x += cols[i];
+        }
+        c.y -= headerHeight;
+        drawHorizontalLine(c, c.y + 4f);
+    }
+
+    private void drawProductRow(PdfCursor c, SalesResponse sale, int slNo, SalesProductResponse item) throws IOException {
+        boolean showHsn = sale.invoiceSettings() == null || sale.invoiceSettings().showHsnSac();
+        float[] cols = columnWidths(c, showHsn);
+
+        String desc = safe(item.productName()) + (hasText(item.productCode()) ? " [" + item.productCode() + "]" : "");
+        List<String> descLines = wrapText(desc, FONT_REGULAR, 8f, cols[1] - 6f);
+        float rowHeight = Math.max(16f, descLines.size() * 10f + 5f);
+
+        if (c.y - rowHeight < BOTTOM_MARGIN) {
+            c.newPage();
+            drawContinuationHeader(c, sale);
+            drawTableHeader(c, sale);
+        }
+
+        float textY = c.y - 9f;
+        float x = MARGIN;
+
+        drawCellText(c, String.valueOf(slNo), FONT_REGULAR, 8f, x, textY, cols[0], false);
+        x += cols[0];
+
+        float descY = textY;
+        for (String line : descLines) {
+            drawText(c, line, FONT_REGULAR, 8f, x + 3f, descY, Color.BLACK);
+            descY -= 10f;
+        }
+        x += cols[1];
+
+        if (showHsn) {
+            drawCellText(c, hasText(item.hsnCode()) ? item.hsnCode() : "-", FONT_REGULAR, 8f, x, textY, cols[2], false);
+            x += cols[2];
+        }
+
+        String qtyStr = formatQty(item.quantity()) + (hasText(item.unit()) ? " " + item.unit() : "");
+        drawCellText(c, qtyStr, FONT_REGULAR, 8f, x, textY, cols[3], true);
+        x += cols[3];
+
+        drawCellText(c, formatMoney(item.unitPrice()), FONT_REGULAR, 8f, x, textY, cols[4], true);
+        x += cols[4];
+
+        drawCellText(c, formatMoney(item.discountAmount()), FONT_REGULAR, 8f, x, textY, cols[5], true);
+        x += cols[5];
+
+        drawCellText(c, formatQty(item.gstRate()) + "%", FONT_REGULAR, 8f, x, textY, cols[6], true);
+        x += cols[6];
+
+        drawCellText(c, formatMoney(item.totalTaxAmount()), FONT_REGULAR, 8f, x, textY, cols[7], true);
+        x += cols[7];
+
+        drawCellText(c, formatMoney(item.lineTotal()), FONT_BOLD, 8f, x, textY, cols[8], true);
+
+        c.y -= rowHeight;
+        c.stream.setStrokingColor(new Color(226, 232, 240));
+        c.stream.moveTo(MARGIN, c.y + 3f);
+        c.stream.lineTo(MARGIN + c.contentWidth, c.y + 3f);
+        c.stream.stroke();
+        c.stream.setStrokingColor(Color.BLACK);
+    }
+
+    private void drawTotalsAndFooterSection(PdfCursor c, SalesResponse sale) throws IOException {
+        float requiredHeight = 195f;
+        if (c.y - requiredHeight < BOTTOM_MARGIN) {
+            c.newPage();
+            drawContinuationHeader(c, sale);
+        }
+
+        c.y -= 10f;
+        float boxWidth = 210f;
+        float boxX = MARGIN + c.contentWidth - boxWidth;
+
+        c.y = drawTotalRow(c, boxX, boxWidth, "Subtotal", formatMoney(sale.subtotal()), false);
+        c.y = drawTotalRow(c, boxX, boxWidth, "Discount", formatMoney(sale.discountAmount()), false);
+        c.y = drawTotalRow(c, boxX, boxWidth, "Taxable Value", formatMoney(sale.taxableAmount()), false);
+
+        boolean showGst = sale.invoiceSettings() == null || sale.invoiceSettings().showGstBreakdown();
+        if (showGst) {
+            if (sale.supplyType() == SupplyType.INTER_STATE || (sale.igstAmount() != null && sale.igstAmount().compareTo(BigDecimal.ZERO) > 0)) {
+                c.y = drawTotalRow(c, boxX, boxWidth, "IGST", formatMoney(sale.igstAmount()), false);
+            } else {
+                c.y = drawTotalRow(c, boxX, boxWidth, "CGST", formatMoney(sale.cgstAmount()), false);
+                c.y = drawTotalRow(c, boxX, boxWidth, "SGST", formatMoney(sale.sgstAmount()), false);
+            }
+        }
+        c.y = drawTotalRow(c, boxX, boxWidth, "Round Off", formatMoney(sale.roundOffAmount()), false);
+        drawHorizontalLine(c, c.y + 6f);
+        c.y = drawTotalRow(c, boxX, boxWidth, "Grand Total (INR)", formatMoney(sale.grandTotal()), true);
+
+        c.y -= 10f;
+        drawText(c, "Amount in Words: " + amountInWordsInr(sale.grandTotal()), FONT_BOLD, 8.5f, MARGIN, c.y, Color.BLACK);
+        c.y -= 14f;
+
+        String terms = sale.invoiceSettings() != null && hasText(sale.invoiceSettings().termsAndConditions())
+                ? sale.invoiceSettings().termsAndConditions()
+                : "1. Goods once sold are subject to the applicable return policy. 2. Please retain this invoice for warranty claims.";
+        drawText(c, "Terms & Conditions:", FONT_BOLD, 8f, MARGIN, c.y, Color.BLACK);
+        c.y -= 10f;
+        for (String line : wrapText(terms, FONT_REGULAR, 7.5f, c.contentWidth)) {
+            drawText(c, line, FONT_REGULAR, 7.5f, MARGIN, c.y, new Color(71, 85, 105));
+            c.y -= 9.5f;
+        }
+
+        c.y -= 22f;
+        drawText(c, "Customer Signature", FONT_REGULAR, 8f, MARGIN, c.y, Color.BLACK);
+        String sigLabel = sale.sellerProfile() != null && hasText(sale.sellerProfile().businessName())
+                ? "For " + sale.sellerProfile().businessName() + " (Authorized Signatory)"
+                : "Authorized Signatory";
+        float sigWidth = FONT_REGULAR.getStringWidth(sanitize(sigLabel)) / 1000f * 8f;
+        drawText(c, sigLabel, FONT_REGULAR, 8f, MARGIN + c.contentWidth - sigWidth, c.y, Color.BLACK);
+    }
+
+    private void stampPageNumbers(PDDocument document, SalesResponse sale, PDRectangle pageSize) throws IOException {
+        int totalPages = document.getNumberOfPages();
+        String footerText = sale.invoiceSettings() != null && hasText(sale.invoiceSettings().footerText())
+                ? sale.invoiceSettings().footerText()
+                : "";
+        for (int i = 0; i < totalPages; i++) {
+            PDPage page = document.getPage(i);
+            try (PDPageContentStream cs = new PDPageContentStream(document, page, PDPageContentStream.AppendMode.APPEND, true, true)) {
+                float y = 24f;
+                if (hasText(footerText)) {
+                    cs.beginText();
+                    cs.setFont(FONT_REGULAR, 7.5f);
+                    cs.setNonStrokingColor(new Color(100, 116, 139));
+                    cs.newLineAtOffset(MARGIN, y);
+                    cs.showText(sanitize(footerText));
+                    cs.endText();
+                }
+                String pageLabel = "Page " + (i + 1) + " of " + totalPages;
+                float labelW = FONT_REGULAR.getStringWidth(pageLabel) / 1000f * 8f;
+                cs.beginText();
+                cs.setFont(FONT_REGULAR, 8f);
+                cs.setNonStrokingColor(new Color(71, 85, 105));
+                cs.newLineAtOffset(pageSize.getWidth() - MARGIN - labelW, y);
+                cs.showText(pageLabel);
+                cs.endText();
+            }
+        }
+    }
+
+    private float drawTotalRow(PdfCursor c, float x, float width, String label, String val, boolean bold) throws IOException {
+        PDType1Font font = bold ? FONT_BOLD : FONT_REGULAR;
+        float size = bold ? 9.5f : 8.5f;
+        drawText(c, label, font, size, x, c.y, Color.BLACK);
+        float valW = font.getStringWidth(sanitize(val)) / 1000f * size;
+        drawText(c, val, font, size, x + width - valW, c.y, Color.BLACK);
+        return c.y - (bold ? 14f : 12f);
+    }
+
+    private float drawKeyVal(PdfCursor c, float x, float y, String key, String value) throws IOException {
+        drawText(c, key, FONT_BOLD, 8.5f, x, y, Color.BLACK);
+        float kw = FONT_BOLD.getStringWidth(sanitize(key)) / 1000f * 8.5f;
+        drawText(c, safe(value), FONT_REGULAR, 8.5f, x + kw, y, Color.BLACK);
+        return y - 11.5f;
+    }
+
+    private void drawHorizontalLine(PdfCursor c, float y) throws IOException {
+        c.stream.setStrokingColor(new Color(148, 163, 184));
+        c.stream.moveTo(MARGIN, y);
+        c.stream.lineTo(MARGIN + c.contentWidth, y);
+        c.stream.stroke();
+        c.stream.setStrokingColor(Color.BLACK);
+    }
+
+    private void drawCenteredText(PdfCursor c, String text, PDType1Font font, float size, float y, Color color) throws IOException {
+        String s = sanitize(text);
+        float width = font.getStringWidth(s) / 1000f * size;
+        float x = Math.max(MARGIN, (c.pageSize.getWidth() - width) / 2f);
+        drawText(c, s, font, size, x, y, color);
+    }
+
+    private void drawCellText(PdfCursor c, String text, PDType1Font font, float size, float x, float y, float colW, boolean rightAlign) throws IOException {
+        String s = sanitize(text);
+        float textW = font.getStringWidth(s) / 1000f * size;
+        float drawX = rightAlign ? Math.max(x + 2f, x + colW - textW - 3f) : x + 3f;
+        drawText(c, s, font, size, drawX, y, Color.BLACK);
+    }
+
+    private void drawText(PdfCursor c, String text, PDType1Font font, float size, float x, float y, Color color) throws IOException {
+        c.stream.beginText();
+        c.stream.setFont(font, size);
+        c.stream.setNonStrokingColor(color);
+        c.stream.newLineAtOffset(x, y);
+        c.stream.showText(sanitize(text));
+        c.stream.endText();
+    }
+
+    private List<String> wrapText(String text, PDType1Font font, float fontSize, float maxWidth) throws IOException {
+        String cleaned = sanitize(text);
+        List<String> lines = new ArrayList<>();
+        if (cleaned.isEmpty()) {
+            lines.add("");
+            return lines;
+        }
+        String[] words = cleaned.split("\\s+");
+        StringBuilder current = new StringBuilder();
+        for (String word : words) {
+            String candidate = current.isEmpty() ? word : current + " " + word;
+            float w = font.getStringWidth(candidate) / 1000f * fontSize;
+            if (w <= maxWidth) {
+                current = new StringBuilder(candidate);
+            } else {
+                if (!current.isEmpty()) {
+                    lines.add(current.toString());
+                }
+                current = new StringBuilder(word);
+            }
+        }
+        if (!current.isEmpty()) lines.add(current.toString());
+        return lines;
+    }
+
+    private String buildSellerAddress(SalesResponse.SellerProfileSnapshot s) {
+        List<String> parts = new ArrayList<>();
+        String street = hasText(s.registeredAddress()) ? s.registeredAddress() : s.shopAddress();
+        if (hasText(street)) parts.add(street);
+        if (hasText(s.city())) parts.add(s.city());
+        if (hasText(s.state())) {
+            parts.add(hasText(s.stateCode()) ? s.state() + " (" + s.stateCode() + ")" : s.state());
+        }
+        if (hasText(s.pincode())) parts.add(s.pincode());
+        return String.join(", ", parts);
+    }
+
+    private String formatMoney(BigDecimal v) {
+        BigDecimal amt = v != null ? v.setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        return "Rs. " + amt.toPlainString();
+    }
+
+    private String formatQty(BigDecimal v) {
+        if (v == null) return "0";
+        return v.stripTrailingZeros().toPlainString();
+    }
+
+    private String amountInWordsInr(BigDecimal amount) {
+        if (amount == null) return "INR Zero Only";
+        long rupees = amount.setScale(0, RoundingMode.HALF_UP).longValue();
+        return "INR " + rupees + " Only";
+    }
+
+    private static boolean hasText(String s) {
+        return s != null && !s.isBlank();
+    }
+
+    private static String safe(String s) {
+        return s == null ? "" : s;
+    }
+
+    private static String sanitize(String s) {
+        if (s == null) return "";
+        return s.replace("₹", "Rs. ")
+                .replace("—", "-")
+                .replace("–", "-")
+                .replace("·", "|")
+                .replaceAll("[\\r\\n\\t]+", " ")
+                .replaceAll("[^\\x20-\\x7E]", "");
+    }
+
+    private static final class PdfCursor {
+        final PDDocument document;
+        final PDRectangle pageSize;
+        final float contentWidth;
+        PDPageContentStream stream;
+        float y;
+
+        PdfCursor(PDDocument document, PDRectangle pageSize) {
+            this.document = document;
+            this.pageSize = pageSize;
+            this.contentWidth = pageSize.getWidth() - (2 * MARGIN);
+        }
+
+        void newPage() throws IOException {
+            closeCurrentStream();
+            PDPage page = new PDPage(pageSize);
+            document.addPage(page);
+            stream = new PDPageContentStream(document, page);
+            y = pageSize.getHeight() - MARGIN;
+        }
+
+        void closeCurrentStream() throws IOException {
+            if (stream != null) {
+                stream.close();
+                stream = null;
+            }
+        }
+    }
+}

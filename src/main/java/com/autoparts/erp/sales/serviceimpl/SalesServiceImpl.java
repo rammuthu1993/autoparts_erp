@@ -64,6 +64,9 @@ import com.autoparts.erp.auth.security.annotation.AdminOrManager;
 import com.autoparts.erp.auth.service.PermissionService;
 import com.autoparts.erp.audit.service.AuditLogService;
 import com.autoparts.erp.dailyclosing.repository.DailyClosingRepository;
+import com.autoparts.erp.settings.dto.BusinessProfileSettingsDto;
+import com.autoparts.erp.settings.dto.InvoiceSettingsDto;
+import com.autoparts.erp.settings.repository.AdminSettingsRepository;
 import com.autoparts.erp.sales.dto.SalesCancelRequest;
 import com.autoparts.erp.sales.dto.SalesCancellationPreviewResponse;
 import com.autoparts.erp.sales.dto.SalesCancellationRefundAllocation;
@@ -105,6 +108,12 @@ public class SalesServiceImpl implements SalesService {
     private final DailyClosingRepository dailyClosingRepository;
     private final CurrentUserService currentUserService;
     private final PermissionService permissionService;
+    private AdminSettingsRepository adminSettingsRepository;
+
+    @Autowired(required = false)
+    public void setAdminSettingsRepository(AdminSettingsRepository adminSettingsRepository) {
+        this.adminSettingsRepository = adminSettingsRepository;
+    }
 
     @Value("${erp.sales.cancellation.block-closed-daily-period:false}")
     private boolean blockClosedDailyPeriod;
@@ -782,6 +791,17 @@ public class SalesServiceImpl implements SalesService {
         );
 
         salesRepository.updateSale(completedSale);
+
+        if (adminSettingsRepository != null) {
+            try {
+                BusinessProfileSettingsDto bp = adminSettingsRepository.getBusinessProfile();
+                if (bp != null) {
+                    salesRepository.saveSellerSnapshot(sale.id(), toSellerSnapshot(bp, "SNAPSHOT", OffsetDateTime.now()));
+                }
+            } catch (Exception ex) {
+                logger.warn("Unable to snapshot business profile on sale completion for {}: {}", saleUuid, ex.getMessage());
+            }
+        }
         
         auditLogService.log(
                 "APPROVE",
@@ -1805,6 +1825,10 @@ public class SalesServiceImpl implements SalesService {
         List<SalesProductResponse> products,
         List<SalesPaymentResponse> payments
     ) {
+        SalesResponse.SellerProfileSnapshot sellerProfile = resolveSellerProfile(sale);
+        SalesResponse.InvoiceDocumentSettings invoiceSettings = resolveInvoiceSettings();
+        SalesResponse.InvoiceValidationStatus validation = validateInvoiceSeller(sale, sellerProfile);
+
         return new SalesResponse(
             sale.uuid(),
             sale.invoiceNumber(),
@@ -1842,8 +1866,124 @@ public class SalesServiceImpl implements SalesService {
             products,
             payments,
             sale.createdAt(),
-            sale.updatedAt()
+            sale.updatedAt(),
+            sellerProfile,
+            invoiceSettings,
+            validation
         );
+    }
+
+    private SalesResponse.SellerProfileSnapshot resolveSellerProfile(Sales sale) {
+        if (sale.status() == SalesStatus.COMPLETED || sale.status() == SalesStatus.CANCELLED) {
+            var snap = salesRepository.findSellerSnapshot(sale.id());
+            if (snap.isPresent()) {
+                return snap.get();
+            }
+        }
+        if (adminSettingsRepository != null) {
+            try {
+                BusinessProfileSettingsDto bp = adminSettingsRepository.getBusinessProfile();
+                if (bp != null) {
+                    String source = sale.status() == SalesStatus.DRAFT ? "LIVE" : "LIVE_FALLBACK";
+                    return toSellerSnapshot(bp, source, null);
+                }
+            } catch (Exception ex) {
+                logger.warn("Unable to load business profile for sale {}: {}", sale.uuid(), ex.getMessage());
+            }
+        }
+        return null;
+    }
+
+    private SalesResponse.SellerProfileSnapshot toSellerSnapshot(
+        BusinessProfileSettingsDto bp,
+        String source,
+        OffsetDateTime capturedAt
+    ) {
+        return new SalesResponse.SellerProfileSnapshot(
+            bp.businessName(),
+            bp.legalName(),
+            bp.gstin(),
+            bp.pan(),
+            bp.registeredAddress(),
+            bp.shopAddress(),
+            bp.city(),
+            bp.state(),
+            bp.stateCode(),
+            bp.pincode(),
+            bp.phone(),
+            bp.email(),
+            bp.logoUrl(),
+            source,
+            capturedAt
+        );
+    }
+
+    private SalesResponse.InvoiceDocumentSettings resolveInvoiceSettings() {
+        if (adminSettingsRepository != null) {
+            try {
+                InvoiceSettingsDto inv = adminSettingsRepository.getInvoiceSettings();
+                if (inv != null) {
+                    return new SalesResponse.InvoiceDocumentSettings(
+                        inv.printPageSize(),
+                        inv.copyCount(),
+                        inv.showGstBreakdown(),
+                        inv.showHsnSac(),
+                        inv.termsAndConditions(),
+                        inv.footerText()
+                    );
+                }
+            } catch (Exception ex) {
+                logger.warn("Unable to load invoice settings: {}", ex.getMessage());
+            }
+        }
+        return new SalesResponse.InvoiceDocumentSettings("A4", 2, true, true, null, null);
+    }
+
+    private SalesResponse.InvoiceValidationStatus validateInvoiceSeller(
+        Sales sale,
+        SalesResponse.SellerProfileSnapshot seller
+    ) {
+        List<String> missing = new ArrayList<>();
+        if (seller == null) {
+            missing.add("Business Profile");
+            String title = sale.status() == SalesStatus.CANCELLED
+                ? "CANCELLED SALES RECORD"
+                : "SALES INVOICE PREVIEW — NOT A VALID GST TAX INVOICE";
+            return new SalesResponse.InvoiceValidationStatus(false, false, title, missing);
+        }
+
+        if (isBlankText(seller.legalName())) missing.add("Seller legal name");
+        if (isBlankText(seller.registeredAddress()) && isBlankText(seller.shopAddress())) missing.add("Registered address");
+        if (isBlankText(seller.state())) missing.add("State");
+        if (isBlankText(seller.stateCode())) missing.add("State code");
+
+        boolean hasGstin = !isBlankText(seller.gstin());
+        boolean hasTax = sale.totalTaxAmount() != null && sale.totalTaxAmount().compareTo(BigDecimal.ZERO) > 0;
+        if (!hasGstin && hasTax) {
+            missing.add("Seller GSTIN");
+        }
+
+        boolean profileComplete = missing.isEmpty();
+        boolean gstEligible = profileComplete && hasGstin;
+
+        String title;
+        if (sale.status() == SalesStatus.CANCELLED) {
+            title = gstEligible ? "CANCELLED TAX INVOICE" : "CANCELLED SALES INVOICE";
+        } else if (sale.status() == SalesStatus.DRAFT) {
+            title = "PRO FORMA / DRAFT INVOICE";
+        } else if (gstEligible) {
+            title = "TAX INVOICE";
+        } else if (profileComplete && !hasGstin && !hasTax) {
+            title = "BILL OF SUPPLY";
+        } else {
+            title = "SALES INVOICE PREVIEW — NOT A VALID GST TAX INVOICE";
+        }
+
+        return new SalesResponse.InvoiceValidationStatus(profileComplete, gstEligible, title, List.copyOf(missing));
+    }
+
+    private static boolean isBlankText(String value) {
+        return value == null || value.isBlank();
     }
 
     private void validateInitialPayments(List<SalesPaymentRequest> payments) {

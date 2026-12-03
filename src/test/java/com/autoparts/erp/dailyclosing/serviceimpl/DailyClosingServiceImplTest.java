@@ -21,6 +21,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
+import com.autoparts.erp.dailyclosing.dto.DailyClosingPreviewResponse;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -232,6 +233,49 @@ class DailyClosingServiceImplTest {
 
         assertEquals(1, successCount.get(), "Exactly one concurrent thread must succeed");
         assertEquals(threads - 1, conflictCount.get(), "All losing threads must receive 409 Conflict");
+    }
+
+    @Test
+    @DisplayName("Already closed preview returns the saved snapshot instead of live totals")
+    void shouldReturnSavedSnapshotForAlreadyClosedDate() {
+        LocalDate date = LocalDate.now().minusDays(1);
+        DailyClosingResponse saved = createMockResponse(date);
+        when(repository.existsByBusinessDate(date)).thenReturn(true);
+        when(repository.findByBusinessDate(date)).thenReturn(Optional.of(saved));
+
+        DailyClosingPreviewResponse preview =
+                service.previewBusinessDate(date, new BigDecimal("999.00"), "ignored live input");
+
+        assertTrue(preview.alreadyClosed());
+        assertFalse(preview.canClose());
+        assertSame(saved, preview.savedClosing());
+        assertEquals(saved.summary(), preview.summary());
+        assertEquals(saved.cashRegisters(), preview.cashRegisters());
+        verify(repository, never()).previewSummary(any(), any(), any());
+        verify(repository, never()).previewRegisterClosings(any(), any());
+    }
+
+    @Test
+    @DisplayName("Preview accepts verified bank balance and applies final-closing account differences")
+    void shouldApplyVerifiedBankBalanceInPreview() {
+        LocalDate date = LocalDate.now().minusDays(1);
+        when(repository.existsByBusinessDate(date)).thenReturn(false);
+        when(repository.countOpenSessions(any())).thenReturn(0L);
+        when(repository.countOpenSessionsByFund(any(), eq(com.autoparts.erp.cashregister.enums.FundType.PETTY_CASH))).thenReturn(0L);
+        when(repository.countOpenSessionsByFund(any(), eq(com.autoparts.erp.cashregister.enums.FundType.ACCOUNT))).thenReturn(0L);
+        when(repository.previewSummary(eq(date), any(), any()))
+                .thenReturn(createMockResponse(date).summary());
+        when(repository.previewRegisterClosings(any(), any())).thenReturn(List.of());
+
+        DailyClosingPreviewResponse preview =
+                service.previewBusinessDate(date, new BigDecimal("650.00"), "Bank statement verified");
+
+        assertTrue(preview.canClose());
+        assertEquals(0, new BigDecimal("650.00").compareTo(preview.summary().accountActualTotal()));
+        assertEquals(0, new BigDecimal("650.00").compareTo(preview.summary().accountDifferenceTotal()),
+                "expected=" + preview.summary().accountExpectedTotal()
+                + ", actual=" + preview.summary().accountActualTotal()
+                + ", difference=" + preview.summary().accountDifferenceTotal());
     }
 
     @Test

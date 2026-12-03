@@ -121,10 +121,15 @@ public record StockVelocityResponse(
     public record SupplierPriceComparison(
             UUID supplierUuid,
             String supplierName,
+            String supplierCode,
             LocalDate latestPurchaseDate,
+            LocalDate latestReceivedDate,
             String lastPurchaseReference,
+            String lastSupplierInvoiceNo,
             BigDecimal latestUnitRateExclTax,
             BigDecimal latestUnitRateInclTax,
+            BigDecimal previousUnitRateExclTax,
+            BigDecimal previousUnitRateInclTax,
             BigDecimal latestReceivedQuantity,
             BigDecimal lowestHistoricalRateExclTax,
             BigDecimal highestHistoricalRateExclTax,
@@ -133,6 +138,7 @@ public record StockVelocityResponse(
             BigDecimal highestHistoricalRateInclTax,
             BigDecimal weightedAverageRateInclTax,
             BigDecimal totalPurchasedQuantity,
+            BigDecimal totalReceivedQuantity,
             BigDecimal totalReturnedQuantity,
             BigDecimal totalNetQuantity,
             long transactionCount,
@@ -164,12 +170,50 @@ public record StockVelocityResponse(
             BigDecimal lastReceivedQuantity,
             BigDecimal historicalWeightedAvgExclTax,
             BigDecimal lowestHistoricalRateExclTax,
+            BigDecimal highestHistoricalRateExclTax,
             String lowestHistoricalSupplier,
+            long lifetimeSupplierCount,
             long purchaseFrequencyCount,
             String costTrendDirection,
             BigDecimal estimatedGrossMarginPercent,
-            String dataLimitationNote
-    ) {}
+            String dataLimitationNote,
+            long periodSupplierCount,
+            BigDecimal totalOrderedQuantity,
+            BigDecimal totalReceivedQuantity,
+            BigDecimal totalReturnedQuantity,
+            BigDecimal netRetainedQuantity,
+            long purchaseTransactionCount,
+            BigDecimal previousPurchaseRateExclTax,
+            BigDecimal previousPurchaseRateInclTax,
+            BigDecimal priceChangePercent,
+            BigDecimal averageReceivedQuantity,
+            BigDecimal returnPercentage
+    ) {
+        public ProcurementInsights(
+                String lastPurchaseSupplier,
+                LocalDate lastPurchaseDate,
+                BigDecimal lastPurchaseRateExclTax,
+                BigDecimal lastPurchaseRateInclTax,
+                BigDecimal lastReceivedQuantity,
+                BigDecimal historicalWeightedAvgExclTax,
+                BigDecimal lowestHistoricalRateExclTax,
+                BigDecimal highestHistoricalRateExclTax,
+                String lowestHistoricalSupplier,
+                long lifetimeSupplierCount,
+                long purchaseFrequencyCount,
+                String costTrendDirection,
+                BigDecimal estimatedGrossMarginPercent,
+                String dataLimitationNote
+        ) {
+            this(lastPurchaseSupplier, lastPurchaseDate, lastPurchaseRateExclTax,
+                    lastPurchaseRateInclTax, lastReceivedQuantity, historicalWeightedAvgExclTax,
+                    lowestHistoricalRateExclTax, highestHistoricalRateExclTax,
+                    lowestHistoricalSupplier, lifetimeSupplierCount, purchaseFrequencyCount,
+                    costTrendDirection, estimatedGrossMarginPercent, dataLimitationNote,
+                    0L, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                    0L, null, null, null, null, null);
+        }
+    }
 
     public record ProductProcurementResponse(
             UUID productUuid,

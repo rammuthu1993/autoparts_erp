@@ -15,9 +15,13 @@ import com.autoparts.erp.sales.dto.SalesStatusOption;
 import com.autoparts.erp.sales.dto.SalesSummaryResponse;
 import com.autoparts.erp.sales.repository.SalesRepository;
 import com.autoparts.erp.sales.service.SalesService;
+import com.autoparts.erp.sales.serviceimpl.SalesInvoicePdfService;
 import jakarta.validation.Valid;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -32,10 +36,16 @@ public class SalesController {
 
     private final SalesService salesService;
     private final SalesRepository salesRepository;
+    private final SalesInvoicePdfService invoicePdfService;
 
-    public SalesController(SalesService salesService, SalesRepository salesRepository) {
+    public SalesController(
+            SalesService salesService,
+            SalesRepository salesRepository,
+            SalesInvoicePdfService invoicePdfService
+    ) {
         this.salesService = salesService;
         this.salesRepository = salesRepository;
+        this.invoicePdfService = invoicePdfService;
     }
 
     @RequiresPermission("SALES.VIEW")
@@ -95,6 +105,18 @@ public class SalesController {
         @PathVariable UUID saleUuid
     ) {
         return ResponseEntity.ok(salesService.findByUuid(saleUuid));
+    }
+
+    @RequiresPermission("SALES.VIEW")
+    @GetMapping(value = "/{saleUuid}/invoice/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
+    public ResponseEntity<byte[]> downloadInvoicePdf(@PathVariable UUID saleUuid) {
+        SalesResponse sale = salesService.findByUuid(saleUuid);
+        byte[] pdfBytes = invoicePdfService.generateInvoicePdf(sale);
+        String filename = (sale.invoiceNumber() != null ? sale.invoiceNumber() : "invoice") + ".pdf";
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_PDF);
+        headers.setContentDisposition(ContentDisposition.attachment().filename(filename).build());
+        return ResponseEntity.ok().headers(headers).body(pdfBytes);
     }
 
     @Deprecated(since = "2.0")

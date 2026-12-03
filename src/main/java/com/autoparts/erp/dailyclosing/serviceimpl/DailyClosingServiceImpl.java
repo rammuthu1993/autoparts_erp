@@ -221,6 +221,66 @@ public class DailyClosingServiceImpl
                 );
     }
 
+    private com.autoparts.erp.dailyclosing.dto.DailyClosingSummary applyPreviewAccountValues(
+                    com.autoparts.erp.dailyclosing.dto.DailyClosingSummary summary,
+                    java.math.BigDecimal accountActualBalance,
+                    java.math.BigDecimal accountDifference,
+                    java.math.BigDecimal combinedActual,
+                    java.math.BigDecimal combinedDifference
+    ) {
+                return new com.autoparts.erp.dailyclosing.dto.DailyClosingSummary(
+                        summary.salesCount(),
+                        summary.salesTotal(),
+                        summary.salesPaidTotal(),
+                        summary.salesBalanceTotal(),
+                        summary.salesCashTotal(),
+                        summary.salesUpiTotal(),
+                        summary.salesCardTotal(),
+                        summary.salesBankTotal(),
+                        summary.salesCreditTotal(),
+                        summary.salesReturnCount(),
+                        summary.salesReturnTotal(),
+                        summary.salesRefundTotal(),
+                        summary.salesRefundCashTotal(),
+                        summary.salesRefundUpiTotal(),
+                        summary.salesRefundCardTotal(),
+                        summary.salesRefundBankTotal(),
+                        summary.salesRefundCreditTotal(),
+                        summary.purchaseCount(),
+                        summary.purchaseTotal(),
+                        summary.purchaseCashTotal(),
+                        summary.purchaseUpiTotal(),
+                        summary.purchaseCardTotal(),
+                        summary.purchaseBankTotal(),
+                        summary.expenseCount(),
+                        summary.expenseTotal(),
+                        summary.expenseCashTotal(),
+                        summary.expenseUpiTotal(),
+                        summary.expenseCardTotal(),
+                        summary.expenseBankTotal(),
+                        summary.registerCount(),
+                        summary.cashOpeningTotal(),
+                        summary.cashInTotal(),
+                        summary.cashOutTotal(),
+                        summary.cashExpectedTotal(),
+                        combinedActual,
+                        combinedDifference,
+                        summary.pettyCashOpeningTotal(),
+                        summary.pettyCashInTotal(),
+                        summary.pettyCashOutTotal(),
+                        summary.pettyCashExpectedTotal(),
+                        summary.pettyCashActualTotal(),
+                        summary.pettyCashDifferenceTotal(),
+                        summary.accountOpeningTotal(),
+                        summary.accountInTotal(),
+                        summary.accountOutTotal(),
+                        summary.accountExpectedTotal(),
+                        accountActualBalance,
+                        accountDifference,
+                        summary.fundTransferTotal()
+                );
+    }
+
     // ---------------------------------------------------------
     // FIND DAILY CLOSING BY UUID
     // ADMIN / MANAGER / CASHIER
@@ -270,6 +330,17 @@ public class DailyClosingServiceImpl
     public com.autoparts.erp.dailyclosing.dto.DailyClosingPreviewResponse previewBusinessDate(
             LocalDate businessDate
     ) {
+        return previewBusinessDate(businessDate, null, null);
+    }
+
+    @Override
+    @AuthenticatedUser
+    @RequiresPermission("DAILY_CLOSING.VIEW")
+    public com.autoparts.erp.dailyclosing.dto.DailyClosingPreviewResponse previewBusinessDate(
+            LocalDate businessDate,
+            java.math.BigDecimal accountActualBalance,
+            String accountReconciliationNotes
+    ) {
         if (businessDate == null) {
             throw badRequest("Business date is required");
         }
@@ -282,12 +353,28 @@ public class DailyClosingServiceImpl
         }
 
         boolean alreadyClosed = repository.existsByBusinessDate(businessDate);
-        if (alreadyClosed) {
-            errors.add("Daily closing already exists for " + businessDate + ".");
-        }
 
         OffsetDateTime start = businessDate.atStartOfDay(businessZone).toOffsetDateTime();
         OffsetDateTime end = businessDate.plusDays(1).atStartOfDay(businessZone).toOffsetDateTime();
+
+        if (alreadyClosed) {
+            DailyClosingResponse savedClosing = repository.findByBusinessDate(businessDate)
+                    .orElseThrow(() -> notFound("Daily closing not found for date: " + businessDate));
+            errors.add("Daily closing already exists for " + businessDate + ".");
+            return new com.autoparts.erp.dailyclosing.dto.DailyClosingPreviewResponse(
+                    businessDate,
+                    true,
+                    false,
+                    false,
+                    0,
+                    false,
+                    false,
+                    savedClosing.summary(),
+                    savedClosing.cashRegisters(),
+                    errors,
+                    savedClosing
+            );
+        }
 
         long openSessionCount = repository.countOpenSessions(end);
         long openPettyCashCount = repository.countOpenSessionsByFund(end, FundType.PETTY_CASH);
@@ -306,6 +393,18 @@ public class DailyClosingServiceImpl
         }
 
         var summary = repository.previewSummary(businessDate, start, end);
+        if (accountActualBalance != null) {
+            java.math.BigDecimal accountDifference = accountActualBalance.subtract(summary.accountExpectedTotal());
+            java.math.BigDecimal combinedActual = summary.pettyCashActualTotal().add(accountActualBalance);
+            java.math.BigDecimal combinedDifference = summary.pettyCashDifferenceTotal().add(accountDifference);
+            summary = applyPreviewAccountValues(
+                    summary,
+                    accountActualBalance,
+                    accountDifference,
+                    combinedActual,
+                    combinedDifference
+            );
+        }
         var cashRegisters = repository.previewRegisterClosings(start, end);
         boolean canClose = errors.isEmpty();
 
@@ -319,7 +418,8 @@ public class DailyClosingServiceImpl
                 hasOpenAccountSession,
                 summary,
                 cashRegisters,
-                errors
+                errors,
+                null
         );
     }
 

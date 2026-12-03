@@ -241,7 +241,11 @@ public class ProductRepositoryImpl implements ProductRepository {
 
     @Override
     public long countPaged(String search, Long categoryId, Long brandId) {
-        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM products p WHERE p.active = TRUE ");
+        StringBuilder sql = new StringBuilder(
+                "SELECT COUNT(*) FROM products p " +
+                "LEFT JOIN product_brands b ON b.id = p.brand_id " +
+                "WHERE p.active = TRUE "
+        );
         MapSqlParameterSource params = new MapSqlParameterSource();
 
         applyProductFilters(sql, params, search, categoryId, brandId);
@@ -272,6 +276,7 @@ public class ProductRepositoryImpl implements ProductRepository {
                      OR LOWER(p.part_no) LIKE :searchPattern
                      OR LOWER(p.product_code) LIKE :searchPattern
                      OR p.barcode = :exactSearch
+                     OR LOWER(b.name) LIKE :searchPattern
                  )
             """);
             String trimmed = search.trim();

@@ -1147,6 +1147,7 @@ public class InventoryRepositoryImpl implements InventoryRepository {
                     s.id AS supplier_id,
                     s.uuid AS supplier_uuid,
                     s.supplier_name,
+                    COALESCE(s.supplier_code, '') AS supplier_code,
                     pp.quantity AS quantity_ordered,
                     CASE WHEN pu.status = 'RECEIVED' THEN pp.quantity ELSE 0::numeric END AS quantity_received,
                     COALESCE(r.returned_qty, 0) AS returned_quantity,
@@ -1177,31 +1178,37 @@ public class InventoryRepositoryImpl implements InventoryRepository {
                 SELECT
                     rl.supplier_uuid,
                     rl.supplier_name,
+                    MAX(rl.supplier_code) AS supplier_code,
                     MAX(rl.purchase_date) AS latest_purchase_date,
+                    CAST(MAX(rl.received_at) AS date) AS latest_received_date,
                     (ARRAY_AGG(rl.purchase_number ORDER BY rl.purchase_date DESC, rl.purchase_id DESC))[1] AS last_purchase_reference,
+                    (ARRAY_AGG(rl.supplier_invoice_no ORDER BY rl.purchase_date DESC, rl.purchase_id DESC))[1] AS last_supplier_invoice_no,
                     (ARRAY_AGG(rl.discount_adjusted_unit_rate ORDER BY rl.purchase_date DESC, rl.purchase_id DESC))[1] AS latest_rate_excl_tax,
                     (ARRAY_AGG(rl.tax_inclusive_unit_rate ORDER BY rl.purchase_date DESC, rl.purchase_id DESC))[1] AS latest_rate_incl_tax,
+                    (ARRAY_AGG(rl.discount_adjusted_unit_rate ORDER BY rl.purchase_date DESC, rl.purchase_id DESC))[2] AS previous_rate_excl_tax,
+                    (ARRAY_AGG(rl.tax_inclusive_unit_rate ORDER BY rl.purchase_date DESC, rl.purchase_id DESC))[2] AS previous_rate_incl_tax,
                     (ARRAY_AGG(rl.net_received_quantity ORDER BY rl.purchase_date DESC, rl.purchase_id DESC))[1] AS latest_received_quantity,
                     MIN(rl.discount_adjusted_unit_rate) AS lowest_rate_excl_tax,
                     MAX(rl.discount_adjusted_unit_rate) AS highest_rate_excl_tax,
                     ROUND(
-                        SUM(rl.discount_adjusted_unit_rate * rl.net_received_quantity)
-                        / NULLIF(SUM(rl.net_received_quantity), 0),
+                        SUM(rl.discount_adjusted_unit_rate * rl.quantity_received)
+                        / NULLIF(SUM(rl.quantity_received), 0),
                         2
                     ) AS weighted_avg_excl_tax,
                     MIN(rl.tax_inclusive_unit_rate) AS lowest_rate_incl_tax,
                     MAX(rl.tax_inclusive_unit_rate) AS highest_rate_incl_tax,
                     ROUND(
-                        SUM(rl.tax_inclusive_unit_rate * rl.net_received_quantity)
-                        / NULLIF(SUM(rl.net_received_quantity), 0),
+                        SUM(rl.tax_inclusive_unit_rate * rl.quantity_received)
+                        / NULLIF(SUM(rl.quantity_received), 0),
                         2
                     ) AS weighted_avg_incl_tax,
-                    COALESCE(SUM(rl.quantity_received), 0) AS total_purchased_qty,
+                    COALESCE(SUM(rl.quantity_ordered), 0) AS total_purchased_qty,
+                    COALESCE(SUM(rl.quantity_received), 0) AS total_received_qty,
                     COALESCE(SUM(rl.returned_quantity), 0) AS total_returned_qty,
                     COALESCE(SUM(rl.net_received_quantity), 0) AS total_net_qty,
-                    COUNT(*) AS transaction_count,
-                    ROUND(COALESCE(SUM(rl.discount_adjusted_unit_rate * rl.net_received_quantity), 0), 2) AS total_value_excl_tax,
-                    ROUND(COALESCE(SUM(rl.tax_inclusive_unit_rate * rl.net_received_quantity), 0), 2) AS total_value_incl_tax
+                    COUNT(DISTINCT rl.purchase_id) AS transaction_count,
+                    ROUND(COALESCE(SUM(rl.discount_adjusted_unit_rate * rl.quantity_received), 0), 2) AS total_value_excl_tax,
+                    ROUND(COALESCE(SUM(rl.tax_inclusive_unit_rate * rl.quantity_received), 0), 2) AS total_value_incl_tax
                 FROM received_lines rl
                 GROUP BY rl.supplier_uuid, rl.supplier_name
             ),
@@ -1216,10 +1223,15 @@ public class InventoryRepositoryImpl implements InventoryRepository {
             SELECT
                 supplier_uuid,
                 supplier_name,
+                supplier_code,
                 latest_purchase_date,
+                latest_received_date,
                 last_purchase_reference,
+                last_supplier_invoice_no,
                 latest_rate_excl_tax,
                 latest_rate_incl_tax,
+                previous_rate_excl_tax,
+                previous_rate_incl_tax,
                 latest_received_quantity,
                 lowest_rate_excl_tax,
                 highest_rate_excl_tax,
@@ -1228,6 +1240,7 @@ public class InventoryRepositoryImpl implements InventoryRepository {
                 highest_rate_incl_tax,
                 COALESCE(weighted_avg_incl_tax, latest_rate_incl_tax) AS weighted_avg_incl_tax,
                 total_purchased_qty,
+                total_received_qty,
                 total_returned_qty,
                 total_net_qty,
                 transaction_count,
@@ -1248,10 +1261,15 @@ public class InventoryRepositoryImpl implements InventoryRepository {
         List<SupplierPriceComparison> comparisons = jdbcTemplate.query(comparisonSql, params, (rs, rowNum) -> new SupplierPriceComparison(
                 rs.getObject("supplier_uuid", UUID.class),
                 rs.getString("supplier_name"),
+                rs.getString("supplier_code"),
                 rs.getObject("latest_purchase_date", LocalDate.class),
+                rs.getObject("latest_received_date", LocalDate.class),
                 rs.getString("last_purchase_reference"),
+                rs.getString("last_supplier_invoice_no"),
                 rs.getBigDecimal("latest_rate_excl_tax"),
                 rs.getBigDecimal("latest_rate_incl_tax"),
+                rs.getBigDecimal("previous_rate_excl_tax"),
+                rs.getBigDecimal("previous_rate_incl_tax"),
                 rs.getBigDecimal("latest_received_quantity"),
                 rs.getBigDecimal("lowest_rate_excl_tax"),
                 rs.getBigDecimal("highest_rate_excl_tax"),
@@ -1260,6 +1278,7 @@ public class InventoryRepositoryImpl implements InventoryRepository {
                 rs.getBigDecimal("highest_rate_incl_tax"),
                 rs.getBigDecimal("weighted_avg_incl_tax"),
                 rs.getBigDecimal("total_purchased_qty"),
+                rs.getBigDecimal("total_received_qty"),
                 rs.getBigDecimal("total_returned_qty"),
                 rs.getBigDecimal("total_net_qty"),
                 rs.getLong("transaction_count"),
@@ -1278,8 +1297,8 @@ public class InventoryRepositoryImpl implements InventoryRepository {
             ),
             overall AS (
                 SELECT ROUND(
-                    SUM(discount_adjusted_unit_rate * net_received_quantity)
-                    / NULLIF(SUM(net_received_quantity), 0),
+                    SUM(discount_adjusted_unit_rate * quantity_received)
+                    / NULLIF(SUM(quantity_received), 0),
                     2
                 ) AS overall_weighted_avg
                 FROM received_lines
@@ -1327,6 +1346,7 @@ public class InventoryRepositoryImpl implements InventoryRepository {
             case "supplierAsc" -> "ORDER BY supplier_name ASC, purchase_date DESC, purchase_id DESC";
             case "rateAsc" -> "ORDER BY discount_adjusted_unit_rate ASC, purchase_date DESC";
             case "rateDesc" -> "ORDER BY discount_adjusted_unit_rate DESC, purchase_date DESC";
+            case "qtyDesc" -> "ORDER BY net_received_quantity DESC, purchase_date DESC";
             default -> "ORDER BY purchase_date DESC, purchase_id DESC";
         };
 
@@ -1362,8 +1382,20 @@ public class InventoryRepositoryImpl implements InventoryRepository {
 
         int totalPages = exportAll ? 1 : (totalElements == 0 ? 0 : (int) Math.ceil((double) totalElements / size));
 
-        // 4. Procurement insights summary
-        ProcurementInsights insights = buildProcurementInsights(comparisons, trend, sellingPrice);
+        // 4. Lifetime distinct supplier count & procurement insights summary
+        Long lifetimeSupObj = jdbcTemplate.queryForObject(
+                """
+                SELECT COUNT(DISTINCT pu.supplier_id)::bigint
+                FROM purchase_products pp
+                JOIN purchases pu ON pu.id = pp.purchase_id
+                WHERE pp.product_id = :productId
+                  AND pu.status = 'RECEIVED'
+                """,
+                params,
+                Long.class
+        );
+        long lifetimeSupplierCount = lifetimeSupObj != null ? lifetimeSupObj : 0L;
+        ProcurementInsights insights = buildProcurementInsights(comparisons, trend, sellingPrice, lifetimeSupplierCount);
 
         return Optional.of(new ProductProcurementResponse(
                 productUuid, fromDate, toDate, insights, comparisons, trend, history, page, size, totalElements, totalPages
@@ -1373,13 +1405,17 @@ public class InventoryRepositoryImpl implements InventoryRepository {
     private ProcurementInsights buildProcurementInsights(
             List<SupplierPriceComparison> comparisons,
             List<PurchasePriceTrendPoint> trend,
-            BigDecimal sellingPrice
+            BigDecimal sellingPrice,
+            long lifetimeSupplierCount
     ) {
         String limitation = "Historical supplier rates reflect received purchase lines (discount-adjusted, tax-exclusive unless noted) and are not live supplier quotations. Supplier lead times and freight/landed costs are not configured in the current ERP schema.";
         if (trend.isEmpty() || comparisons.isEmpty()) {
             return new ProcurementInsights(
-                    null, null, null, null, null, null, null, null,
-                    0L, "INSUFFICIENT_DATA", null, limitation
+                    null, null, null, null, null, null, null, null, null,
+                    lifetimeSupplierCount, 0L, "INSUFFICIENT_DATA", null, limitation,
+                    (long) comparisons.size(), BigDecimal.ZERO, BigDecimal.ZERO,
+                    BigDecimal.ZERO, BigDecimal.ZERO, 0L, null, null, null,
+                    null, null
             );
         }
 
@@ -1390,6 +1426,12 @@ public class InventoryRepositoryImpl implements InventoryRepository {
                 .filter(c -> c.lowestHistoricalRateExclTax() != null)
                 .min(java.util.Comparator.comparing(SupplierPriceComparison::lowestHistoricalRateExclTax))
                 .orElse(comparisons.get(0));
+
+        BigDecimal highestRate = comparisons.stream()
+                .map(SupplierPriceComparison::highestHistoricalRateExclTax)
+                .filter(java.util.Objects::nonNull)
+                .max(BigDecimal::compareTo)
+                .orElse(null);
 
         String trendDir = "INSUFFICIENT_DATA";
         if (trend.size() >= 2) {
@@ -1413,6 +1455,48 @@ public class InventoryRepositoryImpl implements InventoryRepository {
                     .setScale(1, java.math.RoundingMode.HALF_UP);
         }
 
+        long periodSupplierCount = comparisons.size();
+        BigDecimal totalPurchasedQty = comparisons.stream()
+                .map(SupplierPriceComparison::totalPurchasedQuantity)
+                .filter(java.util.Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal totalReceivedQty = comparisons.stream()
+                .map(SupplierPriceComparison::totalReceivedQuantity)
+                .filter(java.util.Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal totalReturnedQty = comparisons.stream()
+                .map(SupplierPriceComparison::totalReturnedQuantity)
+                .filter(java.util.Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal netRetainedQty = totalReceivedQty.subtract(totalReturnedQty);
+        long purchaseTransactionCount = comparisons.stream()
+                .mapToLong(SupplierPriceComparison::transactionCount)
+                .sum();
+        BigDecimal averageReceivedQty = purchaseTransactionCount > 0
+                ? totalReceivedQty.divide(BigDecimal.valueOf(purchaseTransactionCount), 2, java.math.RoundingMode.HALF_UP)
+                : null;
+        BigDecimal returnPercentage = totalReceivedQty.compareTo(BigDecimal.ZERO) > 0
+                ? totalReturnedQty.multiply(BigDecimal.valueOf(100))
+                        .divide(totalReceivedQty, 2, java.math.RoundingMode.HALF_UP)
+                : null;
+
+        BigDecimal previousRateExcl = null;
+        BigDecimal previousRateIncl = null;
+        BigDecimal priceChangePercent = null;
+        if (trend.size() >= 2) {
+            PurchasePriceTrendPoint previous = trend.get(trend.size() - 2);
+            previousRateExcl = previous.unitRateExclTax();
+            previousRateIncl = previous.unitRateInclTax();
+            if (previousRateExcl != null
+                    && previousRateExcl.compareTo(BigDecimal.ZERO) > 0
+                    && latest.unitRateExclTax() != null) {
+                priceChangePercent = latest.unitRateExclTax().subtract(previousRateExcl)
+                        .divide(previousRateExcl, 4, java.math.RoundingMode.HALF_UP)
+                        .multiply(BigDecimal.valueOf(100))
+                        .setScale(2, java.math.RoundingMode.HALF_UP);
+            }
+        }
+
         return new ProcurementInsights(
                 latest.supplierName(),
                 latest.purchaseDate(),
@@ -1421,11 +1505,24 @@ public class InventoryRepositoryImpl implements InventoryRepository {
                 latest.netQuantity(),
                 overallWeightedAvg,
                 lowestComp.lowestHistoricalRateExclTax(),
+                highestRate,
                 lowestComp.supplierName(),
+                lifetimeSupplierCount,
                 trend.size(),
                 trendDir,
                 marginPct,
-                limitation
+                limitation,
+                periodSupplierCount,
+                totalPurchasedQty,
+                totalReceivedQty,
+                totalReturnedQty,
+                netRetainedQty,
+                purchaseTransactionCount,
+                previousRateExcl,
+                previousRateIncl,
+                priceChangePercent,
+                averageReceivedQty,
+                returnPercentage
         );
     }
 

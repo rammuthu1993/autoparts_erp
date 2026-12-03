@@ -116,8 +116,8 @@ class StockVelocityServiceTest {
                 "Apex Auto", LocalDate.of(2026, 11, 20),
                 new BigDecimal("255.00"), new BigDecimal("300.90"),
                 new BigDecimal("10"), new BigDecimal("250.00"),
-                new BigDecimal("240.00"), "Apex Auto",
-                3L, "STABLE", new BigDecimal("44.44"),
+                new BigDecimal("240.00"), new BigDecimal("270.00"), "Apex Auto",
+                2L, 3L, "STABLE", new BigDecimal("44.44"),
                 "Historical rates are not live quotations."
         );
         StockVelocityResponse.ProductProcurementResponse expected = new StockVelocityResponse.ProductProcurementResponse(
@@ -146,7 +146,7 @@ class StockVelocityServiceTest {
         LocalDate to = LocalDate.of(2026, 12, 1);
         StockVelocityResponse.ProductProcurementResponse expected = new StockVelocityResponse.ProductProcurementResponse(
                 productUuid, from, to,
-                new StockVelocityResponse.ProcurementInsights(null, null, null, null, null, null, null, null, 0L, "NO_DATA", null, "note"),
+                new StockVelocityResponse.ProcurementInsights(null, null, null, null, null, null, null, null, null, 0L, 0L, "NO_DATA", null, "note"),
                 List.of(), List.of(), List.of(), 0, 5000, 0, 0
         );
 

@@ -122,4 +122,10 @@ public interface SalesRepository {
     Optional<String> findCancellationReason(Long saleId);
 
     SalesSummaryResponse getSummary(LocalDate fromDate, LocalDate toDate);
+
+    default void saveSellerSnapshot(Long saleId, com.autoparts.erp.sales.dto.SalesResponse.SellerProfileSnapshot snapshot) {}
+
+    default Optional<com.autoparts.erp.sales.dto.SalesResponse.SellerProfileSnapshot> findSellerSnapshot(Long saleId) {
+        return Optional.empty();
+    }
 }

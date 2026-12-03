@@ -63,9 +63,17 @@ public class DailyClosingController {
     @RequiresPermission("DAILY_CLOSING.VIEW")
     @GetMapping("/preview")
     public ResponseEntity<com.autoparts.erp.dailyclosing.dto.DailyClosingPreviewResponse> previewBusinessDate(
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate businessDate
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate businessDate,
+            @RequestParam(required = false) BigDecimal accountActualBalance,
+            @RequestParam(required = false) @Size(max = 1000) String accountReconciliationNotes
     ) {
-        return ResponseEntity.ok(service.previewBusinessDate(businessDate));
+        return ResponseEntity.ok(
+            service.previewBusinessDate(
+                businessDate,
+                accountActualBalance,
+                accountReconciliationNotes
+            )
+        );
     }
 
     @RequiresPermission("DAILY_CLOSING.VIEW")

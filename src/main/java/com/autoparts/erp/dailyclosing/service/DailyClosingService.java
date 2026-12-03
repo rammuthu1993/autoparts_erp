@@ -40,4 +40,12 @@ public interface DailyClosingService {
     );
 
     com.autoparts.erp.dailyclosing.dto.DailyClosingPreviewResponse previewBusinessDate(LocalDate businessDate);
+
+    default com.autoparts.erp.dailyclosing.dto.DailyClosingPreviewResponse previewBusinessDate(
+        LocalDate businessDate,
+        BigDecimal accountActualBalance,
+        String accountReconciliationNotes
+    ) {
+        return previewBusinessDate(businessDate);
+    }
 }

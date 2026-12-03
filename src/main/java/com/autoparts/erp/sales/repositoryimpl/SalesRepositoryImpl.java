@@ -899,4 +899,77 @@ public class SalesRepositoryImpl implements SalesRepository {
             rs.getBigDecimal("total_refunded_amount")
         ));
     }
+
+    @Override
+    public void saveSellerSnapshot(Long saleId, com.autoparts.erp.sales.dto.SalesResponse.SellerProfileSnapshot snapshot) {
+        if (saleId == null || snapshot == null) return;
+        String sql = """
+            UPDATE sales
+            SET seller_business_name = :businessName,
+                seller_legal_name = :legalName,
+                seller_gstin = :gstin,
+                seller_pan = :pan,
+                seller_registered_address = :registeredAddress,
+                seller_shop_address = :shopAddress,
+                seller_city = :city,
+                seller_state = :state,
+                seller_state_code = :stateCode,
+                seller_pincode = :pincode,
+                seller_phone = :phone,
+                seller_email = :email,
+                seller_logo_url = :logoUrl,
+                seller_snapshot_at = CURRENT_TIMESTAMP
+            WHERE id = :saleId
+            """;
+        MapSqlParameterSource params = new MapSqlParameterSource()
+            .addValue("saleId", saleId)
+            .addValue("businessName", snapshot.businessName())
+            .addValue("legalName", snapshot.legalName())
+            .addValue("gstin", snapshot.gstin())
+            .addValue("pan", snapshot.pan())
+            .addValue("registeredAddress", snapshot.registeredAddress())
+            .addValue("shopAddress", snapshot.shopAddress())
+            .addValue("city", snapshot.city())
+            .addValue("state", snapshot.state())
+            .addValue("stateCode", snapshot.stateCode())
+            .addValue("pincode", snapshot.pincode())
+            .addValue("phone", snapshot.phone())
+            .addValue("email", snapshot.email())
+            .addValue("logoUrl", snapshot.logoUrl());
+        jdbcTemplate.update(sql, params);
+    }
+
+    @Override
+    public Optional<com.autoparts.erp.sales.dto.SalesResponse.SellerProfileSnapshot> findSellerSnapshot(Long saleId) {
+        if (saleId == null) return Optional.empty();
+        String sql = """
+            SELECT seller_business_name, seller_legal_name, seller_gstin, seller_pan,
+                   seller_registered_address, seller_shop_address, seller_city, seller_state,
+                   seller_state_code, seller_pincode, seller_phone, seller_email, seller_logo_url,
+                   seller_snapshot_at
+            FROM sales
+            WHERE id = :saleId
+              AND seller_snapshot_at IS NOT NULL
+              AND (seller_business_name IS NOT NULL OR seller_legal_name IS NOT NULL)
+            """;
+        return jdbcTemplate.query(sql, new MapSqlParameterSource("saleId", saleId), (rs, rowNum) ->
+            new com.autoparts.erp.sales.dto.SalesResponse.SellerProfileSnapshot(
+                rs.getString("seller_business_name"),
+                rs.getString("seller_legal_name"),
+                rs.getString("seller_gstin"),
+                rs.getString("seller_pan"),
+                rs.getString("seller_registered_address"),
+                rs.getString("seller_shop_address"),
+                rs.getString("seller_city"),
+                rs.getString("seller_state"),
+                rs.getString("seller_state_code"),
+                rs.getString("seller_pincode"),
+                rs.getString("seller_phone"),
+                rs.getString("seller_email"),
+                rs.getString("seller_logo_url"),
+                "SNAPSHOT",
+                rs.getObject("seller_snapshot_at", java.time.OffsetDateTime.class)
+            )
+        ).stream().findFirst();
+    }
 }
