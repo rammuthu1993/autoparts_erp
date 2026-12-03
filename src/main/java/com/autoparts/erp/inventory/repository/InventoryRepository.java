@@ -165,6 +165,8 @@ public interface InventoryRepository {
             LocalDate toDate,
             UUID supplierUuid,
             UUID productUuid,
+            UUID brandUuid,
+            UUID categoryUuid,
             String search,
             String sortBy,
             int page,

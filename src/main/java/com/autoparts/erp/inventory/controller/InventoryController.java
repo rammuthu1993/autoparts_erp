@@ -279,13 +279,15 @@ public class InventoryController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
             @RequestParam(required = false) UUID supplierUuid,
             @RequestParam(required = false) UUID productUuid,
+            @RequestParam(required = false) UUID brandUuid,
+            @RequestParam(required = false) UUID categoryUuid,
             @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "productAsc") String sortBy,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
         return inventoryService.getSupplierProductMatrix(
-                fromDate, toDate, supplierUuid, productUuid, search, sortBy, page, size
+                fromDate, toDate, supplierUuid, productUuid, brandUuid, categoryUuid, search, sortBy, page, size
         );
     }
 }

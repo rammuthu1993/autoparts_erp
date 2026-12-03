@@ -191,19 +191,19 @@ class StockVelocityServiceTest {
         );
 
         when(repository.getSupplierProductMatrix(
-                any(LocalDate.class), any(LocalDate.class), isNull(), isNull(),
+                any(LocalDate.class), any(LocalDate.class), isNull(), isNull(), isNull(), isNull(),
                 eq("brake"), eq("productAsc"), eq(0), eq(100)
         )).thenReturn(expected);
 
         StockVelocityResponse.SupplierProductMatrixResponse actual = service.getSupplierProductMatrix(
-                null, null, null, null, "  brake  ", "productAsc", -2, 500
+                null, null, null, null, null, null, "  brake  ", "productAsc", -2, 500
         );
         assertEquals(100, actual.size());
 
         assertThrows(ResponseStatusException.class, () ->
                 service.getSupplierProductMatrix(
                         LocalDate.of(2026, 12, 10), LocalDate.of(2026, 12, 1),
-                        null, null, null, "productAsc", 0, 20
+                        null, null, null, null, null, "productAsc", 0, 20
                 )
         );
     }

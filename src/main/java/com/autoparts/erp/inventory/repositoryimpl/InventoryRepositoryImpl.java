@@ -1435,6 +1435,8 @@ public class InventoryRepositoryImpl implements InventoryRepository {
             LocalDate toDate,
             UUID supplierUuid,
             UUID productUuid,
+            UUID brandUuid,
+            UUID categoryUuid,
             String search,
             String sortBy,
             int page,
@@ -1455,11 +1457,20 @@ public class InventoryRepositoryImpl implements InventoryRepository {
             filterWhere.append(" AND product_uuid = :productUuid");
             params.addValue("productUuid", productUuid);
         }
+        if (brandUuid != null) {
+            filterWhere.append(" AND brand_uuid = :brandUuid");
+            params.addValue("brandUuid", brandUuid);
+        }
+        if (categoryUuid != null) {
+            filterWhere.append(" AND category_uuid = :categoryUuid");
+            params.addValue("categoryUuid", categoryUuid);
+        }
         if (search != null && !search.isBlank()) {
             filterWhere.append("""
                      AND (LOWER(product_name) LIKE :search
                           OR LOWER(product_code) LIKE :search
                           OR LOWER(COALESCE(part_no, '')) LIKE :search
+                          OR LOWER(COALESCE(brand_name, '')) LIKE :search
                           OR LOWER(supplier_name) LIKE :search
                           OR LOWER(supplier_code) LIKE :search)
                     """);
@@ -1470,6 +1481,7 @@ public class InventoryRepositoryImpl implements InventoryRepository {
             case "supplierAsc" -> "supplier_name ASC, product_name ASC, weighted_avg_excl_tax ASC NULLS LAST";
             case "lastPurchaseDesc" -> "last_purchase_date DESC, product_name ASC";
             case "rateAsc" -> "weighted_avg_excl_tax ASC NULLS LAST, product_name ASC";
+            case "rateDesc" -> "weighted_avg_excl_tax DESC NULLS LAST, product_name ASC";
             case "qtyDesc" -> "total_net_qty DESC, product_name ASC";
             default -> "product_name ASC, weighted_avg_excl_tax ASC NULLS LAST, supplier_name ASC";
         };
@@ -1487,6 +1499,10 @@ public class InventoryRepositoryImpl implements InventoryRepository {
                     p.product_code,
                     p.part_no,
                     p.name AS product_name,
+                    pb.uuid AS brand_uuid,
+                    pb.name AS brand_name,
+                    pc.uuid AS category_uuid,
+                    pc.name AS category_name,
                     p.unit,
                     COALESCE(p.qty, 0) AS available_stock,
                     s.uuid AS supplier_uuid,
@@ -1496,12 +1512,16 @@ public class InventoryRepositoryImpl implements InventoryRepository {
                     pu.id AS purchase_id,
                     pu.purchase_number,
                     pu.purchase_date,
+                    pp.quantity AS purchased_quantity,
+                    COALESCE(r.returned_qty, 0) AS returned_quantity,
                     GREATEST(0::numeric, pp.quantity - COALESCE(r.returned_qty, 0)) AS net_received_quantity,
                     ROUND((pp.quantity * pp.purchase_price - pp.discount_amount) / NULLIF(pp.quantity, 0), 2) AS rate_excl_tax,
                     ROUND(pp.line_total / NULLIF(pp.quantity, 0), 2) AS rate_incl_tax
                 FROM purchase_products pp
                 JOIN purchases pu ON pu.id = pp.purchase_id
                 JOIN products p ON p.id = pp.product_id
+                LEFT JOIN product_brands pb ON pb.id = p.brand_id
+                LEFT JOIN product_categories pc ON pc.id = p.category_id
                 JOIN suppliers s ON s.id = pu.supplier_id
                 LEFT JOIN ret_by_line r ON r.purchase_product_id = pp.id
                 WHERE pu.status = 'RECEIVED'
@@ -1513,6 +1533,10 @@ public class InventoryRepositoryImpl implements InventoryRepository {
                     MAX(product_code) AS product_code,
                     MAX(part_no) AS part_no,
                     MAX(product_name) AS product_name,
+                    MAX(brand_uuid::text)::uuid AS brand_uuid,
+                    MAX(brand_name) AS brand_name,
+                    MAX(category_uuid::text)::uuid AS category_uuid,
+                    MAX(category_name) AS category_name,
                     MAX(unit) AS unit,
                     MAX(available_stock) AS available_stock,
                     supplier_uuid,
@@ -1520,11 +1544,16 @@ public class InventoryRepositoryImpl implements InventoryRepository {
                     MAX(supplier_code) AS supplier_code,
                     MAX(supplier_phone) AS supplier_phone,
                     COUNT(*) AS transaction_count,
+                    COALESCE(SUM(purchased_quantity), 0) AS total_purchased_qty,
+                    COALESCE(SUM(returned_quantity), 0) AS total_returned_qty,
                     COALESCE(SUM(net_received_quantity), 0) AS total_net_qty,
+                    ROUND(COALESCE(SUM(rate_excl_tax * net_received_quantity), 0), 2) AS total_value_excl_tax,
                     MAX(purchase_date) AS last_purchase_date,
                     (ARRAY_AGG(purchase_number ORDER BY purchase_date DESC, purchase_id DESC))[1] AS last_purchase_reference,
                     (ARRAY_AGG(rate_excl_tax ORDER BY purchase_date DESC, purchase_id DESC))[1] AS last_rate_excl_tax,
                     (ARRAY_AGG(rate_incl_tax ORDER BY purchase_date DESC, purchase_id DESC))[1] AS last_rate_incl_tax,
+                    (ARRAY_AGG(rate_excl_tax ORDER BY purchase_date DESC, purchase_id DESC))[2] AS prev_rate_excl_tax,
+                    (ARRAY_AGG(rate_incl_tax ORDER BY purchase_date DESC, purchase_id DESC))[2] AS prev_rate_incl_tax,
                     COALESCE(
                         ROUND(SUM(rate_excl_tax * net_received_quantity) / NULLIF(SUM(net_received_quantity), 0), 2),
                         (ARRAY_AGG(rate_excl_tax ORDER BY purchase_date DESC, purchase_id DESC))[1]
@@ -1561,10 +1590,12 @@ public class InventoryRepositoryImpl implements InventoryRepository {
         List<StockVelocityResponse.SupplierProductMatrixItem> items = jdbcTemplate.query(
                 matrixCte + """
                 SELECT
-                    product_uuid, product_code, part_no, product_name, unit, available_stock,
+                    product_uuid, product_code, part_no, product_name, brand_name, category_name, unit, available_stock,
                     supplier_uuid, supplier_name, supplier_code, supplier_phone,
-                    transaction_count, total_net_qty, last_purchase_date, last_purchase_reference,
-                    last_rate_excl_tax, last_rate_incl_tax, weighted_avg_excl_tax, weighted_avg_incl_tax,
+                    transaction_count, total_purchased_qty, total_returned_qty, total_net_qty, total_value_excl_tax,
+                    last_purchase_date, last_purchase_reference,
+                    last_rate_excl_tax, last_rate_incl_tax, prev_rate_excl_tax, prev_rate_incl_tax,
+                    weighted_avg_excl_tax, weighted_avg_incl_tax,
                     min_rate_excl_tax, max_rate_excl_tax,
                     (weighted_avg_excl_tax IS NOT NULL AND weighted_avg_excl_tax = product_min_weighted_avg) AS lowest_for_product,
                     (last_purchase_date IS NOT NULL AND last_purchase_date = product_max_last_date) AS most_recent_for_product,
@@ -1577,6 +1608,8 @@ public class InventoryRepositoryImpl implements InventoryRepository {
                         rs.getString("product_code"),
                         rs.getString("part_no"),
                         rs.getString("product_name"),
+                        rs.getString("brand_name"),
+                        rs.getString("category_name"),
                         rs.getString("unit"),
                         rs.getBigDecimal("available_stock"),
                         rs.getObject("supplier_uuid", UUID.class),
@@ -1584,11 +1617,16 @@ public class InventoryRepositoryImpl implements InventoryRepository {
                         rs.getString("supplier_code"),
                         rs.getString("supplier_phone"),
                         rs.getLong("transaction_count"),
+                        rs.getBigDecimal("total_purchased_qty"),
+                        rs.getBigDecimal("total_returned_qty"),
                         rs.getBigDecimal("total_net_qty"),
+                        rs.getBigDecimal("total_value_excl_tax"),
                         rs.getObject("last_purchase_date", LocalDate.class),
                         rs.getString("last_purchase_reference"),
                         rs.getBigDecimal("last_rate_excl_tax"),
                         rs.getBigDecimal("last_rate_incl_tax"),
+                        rs.getBigDecimal("prev_rate_excl_tax"),
+                        rs.getBigDecimal("prev_rate_incl_tax"),
                         rs.getBigDecimal("weighted_avg_excl_tax"),
                         rs.getBigDecimal("weighted_avg_incl_tax"),
                         rs.getBigDecimal("min_rate_excl_tax"),
