@@ -109,4 +109,56 @@ public interface InventoryService {
             boolean scrap,
             Long salesReturnId
     );
+
+    default com.autoparts.erp.inventory.dto.StockVelocityResponse getStockVelocity(
+            LocalDate fromDate,
+            LocalDate toDate,
+            String search,
+            UUID categoryUuid,
+            UUID brandUuid,
+            Boolean active,
+            String stockStatus,
+            String movementType,
+            String sortBy,
+            int page,
+            int size,
+            boolean exportAll
+    ) {
+        return null;
+    }
+
+    default com.autoparts.erp.inventory.dto.StockVelocityResponse.ProductVelocityDetailResponse getProductVelocityDetail(
+            UUID productUuid,
+            LocalDate fromDate,
+            LocalDate toDate
+    ) {
+        return null;
+    }
+
+    default com.autoparts.erp.inventory.dto.StockVelocityResponse.ProductProcurementResponse getProductProcurementIntelligence(
+            UUID productUuid,
+            LocalDate fromDate,
+            LocalDate toDate,
+            UUID supplierUuid,
+            String search,
+            String sortBy,
+            int page,
+            int size,
+            boolean exportAll
+    ) {
+        return null;
+    }
+
+    default com.autoparts.erp.inventory.dto.StockVelocityResponse.SupplierProductMatrixResponse getSupplierProductMatrix(
+            LocalDate fromDate,
+            LocalDate toDate,
+            UUID supplierUuid,
+            UUID productUuid,
+            String search,
+            String sortBy,
+            int page,
+            int size
+    ) {
+        return null;
+    }
 }

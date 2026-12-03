@@ -20,24 +20,22 @@ import com.autoparts.erp.auth.service.PermissionService;
 @AdminOnly
 public class PermissionController {
 
-    private final PermissionService permissionService;
+	private final PermissionService permissionService;
 
-    public PermissionController(PermissionService permissionService) {
-        this.permissionService = permissionService;
-    }
+	public PermissionController(PermissionService permissionService) {
+		this.permissionService = permissionService;
+	}
 
-    @GetMapping
-    @RequiresPermission("PERMISSIONS.VIEW")
-    public ResponseEntity<List<PermissionResponse>> getAllPermissions(
-            @RequestParam(required = false) String module,
-            @RequestParam(required = false) String search
-    ) {
-        return ResponseEntity.ok(permissionService.getAllPermissions(module, search));
-    }
+	@GetMapping
+	@RequiresPermission("PERMISSIONS.VIEW")
+	public ResponseEntity<List<PermissionResponse>> getAllPermissions(@RequestParam(required = false) String module,
+			@RequestParam(required = false) String search) {
+		return ResponseEntity.ok(permissionService.getAllPermissions(module, search));
+	}
 
-    @GetMapping("/{uuid}")
-    @RequiresPermission("PERMISSIONS.VIEW")
-    public ResponseEntity<PermissionResponse> getPermissionByUuid(@PathVariable UUID uuid) {
-        return ResponseEntity.ok(permissionService.getPermissionByUuid(uuid));
-    }
+	@GetMapping("/{uuid}")
+	@RequiresPermission("PERMISSIONS.VIEW")
+	public ResponseEntity<PermissionResponse> getPermissionByUuid(@PathVariable UUID uuid) {
+		return ResponseEntity.ok(permissionService.getPermissionByUuid(uuid));
+	}
 }

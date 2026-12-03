@@ -10,75 +10,54 @@ import com.autoparts.erp.auth.model.ManagedUser;
 
 public interface UserManagementRepository {
 
-    List<ManagedUser> findAll();
+	List<ManagedUser> findAll();
 
-    default List<ManagedUser> findPaged(
-        int offset,
-        int limit,
-        String search,
-        String sortBy,
-        String sortDir
-    ) {
-        return findPaged(offset, limit, search, "ALL", null, null, null, sortBy, sortDir);
-    }
+	default List<ManagedUser> findPaged(int offset, int limit, String search, String sortBy, String sortDir) {
+		return findPaged(offset, limit, search, "ALL", null, null, null, sortBy, sortDir);
+	}
 
-    List<ManagedUser> findPaged(
-        int offset,
-        int limit,
-        String search,
-        String status,
-        String role,
-        Boolean emailVerified,
-        Boolean locked,
-        String sortBy,
-        String sortDir
-    );
+	List<ManagedUser> findPaged(int offset, int limit, String search, String status, String role, Boolean emailVerified,
+			Boolean locked, String sortBy, String sortDir);
 
-    default long countPaged(String search) {
-        return countPaged(search, "ALL", null, null, null);
-    }
+	default long countPaged(String search) {
+		return countPaged(search, "ALL", null, null, null);
+	}
 
-    long countPaged(
-        String search,
-        String status,
-        String role,
-        Boolean emailVerified,
-        Boolean locked
-    );
+	long countPaged(String search, String status, String role, Boolean emailVerified, Boolean locked);
 
-    Set<String> findAllRoleNames();
+	Set<String> findAllRoleNames();
 
-    Optional<ManagedUser> findByUuid(UUID uuid);
+	Optional<ManagedUser> findByUuid(UUID uuid);
 
-    Optional<ManagedUser> findById(Long id);
+	Optional<ManagedUser> findById(Long id);
 
-    boolean existsByUsername(String username, UUID excludeUuid);
+	boolean existsByUsername(String username, UUID excludeUuid);
 
-    boolean existsByEmail(String email, UUID excludeUuid);
+	boolean existsByEmail(String email, UUID excludeUuid);
 
-    Long create(String username, String email, String passwordHash, UUID uuid);
+	Long create(String username, String email, String passwordHash, UUID uuid);
 
-    default Long create(String username, String passwordHash, UUID uuid) {
-        return create(username, null, passwordHash, uuid);
-    }
+	default Long create(String username, String passwordHash, UUID uuid) {
+		return create(username, null, passwordHash, uuid);
+	}
 
-    void updateUsername(UUID uuid, String username);
+	void updateUsername(UUID uuid, String username);
 
-    void updateEmail(UUID uuid, String email, boolean emailVerified);
+	void updateEmail(UUID uuid, String email, boolean emailVerified);
 
-    void updateUsernameAndEmail(UUID uuid, String username, String email, boolean emailVerified);
+	void updateUsernameAndEmail(UUID uuid, String username, String email, boolean emailVerified);
 
-    void setEmailVerified(Long userId, boolean emailVerified);
+	void setEmailVerified(Long userId, boolean emailVerified);
 
-    void updatePassword(UUID uuid, String passwordHash);
+	void updatePassword(UUID uuid, String passwordHash);
 
-    void updateEnabled(UUID uuid, boolean enabled);
+	void updateEnabled(UUID uuid, boolean enabled);
 
-    void replaceRoles(Long userId, Set<String> roleNames);
+	void replaceRoles(Long userId, Set<String> roleNames);
 
-    List<Long> lockActiveAdminUsers();
+	List<Long> lockActiveAdminUsers();
 
-    long countActiveAdmins();
+	long countActiveAdmins();
 
-    boolean isAdmin(Long userId);
+	boolean isAdmin(Long userId);
 }

@@ -20,39 +20,37 @@ import com.autoparts.erp.auth.service.RoleService;
 @AdminOnly
 public class RoleController {
 
-    private final RoleService roleService;
-    private final PermissionService permissionService;
+	private final RoleService roleService;
+	private final PermissionService permissionService;
 
-    public RoleController(RoleService roleService, PermissionService permissionService) {
-        this.roleService = roleService;
-        this.permissionService = permissionService;
-    }
+	public RoleController(RoleService roleService, PermissionService permissionService) {
+		this.roleService = roleService;
+		this.permissionService = permissionService;
+	}
 
-    @GetMapping
-    @RequiresPermission("ROLES.VIEW")
-    public ResponseEntity<List<RoleResponse>> findAll() {
-        return ResponseEntity.ok(roleService.findAll());
-    }
+	@GetMapping
+	@RequiresPermission("ROLES.VIEW")
+	public ResponseEntity<List<RoleResponse>> findAll() {
+		return ResponseEntity.ok(roleService.findAll());
+	}
 
-    @GetMapping("/{uuid}")
-    @RequiresPermission("ROLES.VIEW")
-    public ResponseEntity<RoleResponse> findByUuid(@PathVariable UUID uuid) {
-        return ResponseEntity.ok(roleService.findByUuid(uuid));
-    }
+	@GetMapping("/{uuid}")
+	@RequiresPermission("ROLES.VIEW")
+	public ResponseEntity<RoleResponse> findByUuid(@PathVariable UUID uuid) {
+		return ResponseEntity.ok(roleService.findByUuid(uuid));
+	}
 
-    @GetMapping("/{uuid}/permissions")
-    @RequiresPermission("ROLES.VIEW")
-    public ResponseEntity<RolePermissionsResponse> getRolePermissions(@PathVariable UUID uuid) {
-        return ResponseEntity.ok(permissionService.getRolePermissions(uuid));
-    }
+	@GetMapping("/{uuid}/permissions")
+	@RequiresPermission("ROLES.VIEW")
+	public ResponseEntity<RolePermissionsResponse> getRolePermissions(@PathVariable UUID uuid) {
+		return ResponseEntity.ok(permissionService.getRolePermissions(uuid));
+	}
 
-    @PutMapping("/{uuid}/permissions")
-    @RequiresPermission("ROLES.PERMISSIONS_ASSIGN")
-    public ResponseEntity<RolePermissionsResponse> assignRolePermissions(
-            @PathVariable UUID uuid,
-            @Valid @RequestBody AssignRolePermissionsRequest request
-    ) {
-        permissionService.assignRolePermissions(uuid, request);
-        return ResponseEntity.ok(permissionService.getRolePermissions(uuid));
-    }
+	@PutMapping("/{uuid}/permissions")
+	@RequiresPermission("ROLES.PERMISSIONS_ASSIGN")
+	public ResponseEntity<RolePermissionsResponse> assignRolePermissions(@PathVariable UUID uuid,
+			@Valid @RequestBody AssignRolePermissionsRequest request) {
+		permissionService.assignRolePermissions(uuid, request);
+		return ResponseEntity.ok(permissionService.getRolePermissions(uuid));
+	}
 }

@@ -13,6 +13,7 @@ import com.autoparts.erp.inventory.dto.InventoryMovementResponse;
 import com.autoparts.erp.inventory.dto.InventoryPageResponse;
 import com.autoparts.erp.inventory.dto.InventoryStockResponse;
 import com.autoparts.erp.inventory.dto.StockAdjustmentRequest;
+import com.autoparts.erp.inventory.dto.StockVelocityResponse;
 import com.autoparts.erp.inventory.enums.InventoryMovementType;
 import com.autoparts.erp.inventory.enums.InventoryReferenceType;
 import com.autoparts.erp.inventory.exception.InventoryErrorCode;
@@ -27,9 +28,18 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service
 @Transactional(readOnly = true)
@@ -40,13 +50,24 @@ public class InventoryServiceImpl implements InventoryService {
 
     private final InventoryRepository repository;
     private final AuditLogService auditLogService;
+    private final ZoneId businessZone;
 
     public InventoryServiceImpl(
             InventoryRepository repository,
             AuditLogService auditLogService
     ) {
+        this(repository, auditLogService, "Asia/Kolkata");
+    }
+
+    @Autowired
+    public InventoryServiceImpl(
+            InventoryRepository repository,
+            AuditLogService auditLogService,
+            @Value("${app.business.time-zone:Asia/Kolkata}") String businessTimeZone
+    ) {
         this.repository = repository;
         this.auditLogService = auditLogService;
+        this.businessZone = ZoneId.of(businessTimeZone);
     }
 
     // ---------------------------------------------------------
@@ -744,6 +765,180 @@ public class InventoryServiceImpl implements InventoryService {
                 (scrap ? "Scrap" : "Quarantine") + " quantity recorded from sales return " + salesReturnId,
                 null,
                 Map.of("productId", productId, "quantity", quantity, "salesReturnId", salesReturnId)
+        );
+    }
+
+    @Override
+    @RequiresPermission("INVENTORY.VIEW")
+    public StockVelocityResponse getStockVelocity(
+            LocalDate fromDate,
+            LocalDate toDate,
+            String search,
+            UUID categoryUuid,
+            UUID brandUuid,
+            Boolean active,
+            String stockStatus,
+            String movementType,
+            String sortBy,
+            int page,
+            int size,
+            boolean exportAll
+    ) {
+        LocalDate today = LocalDate.now(businessZone);
+        LocalDate effectiveTo = toDate != null ? toDate : today;
+        LocalDate effectiveFrom = fromDate != null ? fromDate : effectiveTo.minusDays(29);
+        if (effectiveFrom.isAfter(effectiveTo)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "fromDate must be before or equal to toDate");
+        }
+
+        long periodDays = Math.max(1L, ChronoUnit.DAYS.between(effectiveFrom, effectiveTo) + 1L);
+        LocalDate prevTo = effectiveFrom.minusDays(1);
+        LocalDate prevFrom = prevTo.minusDays(periodDays - 1);
+
+        OffsetDateTime fromTs = effectiveFrom.atStartOfDay(businessZone).toOffsetDateTime();
+        OffsetDateTime toTs = effectiveTo.plusDays(1).atStartOfDay(businessZone).toOffsetDateTime();
+        OffsetDateTime prevFromTs = prevFrom.atStartOfDay(businessZone).toOffsetDateTime();
+        OffsetDateTime prevToTs = prevTo.plusDays(1).atStartOfDay(businessZone).toOffsetDateTime();
+
+        int safePage = exportAll ? 0 : Math.max(0, page);
+        int safeSize = exportAll ? 5000 : (size <= 0 ? 20 : Math.min(size, 100));
+        String cleanSearch = search != null && !search.isBlank() ? search.trim() : null;
+
+        return repository.getStockVelocity(
+                effectiveFrom,
+                effectiveTo,
+                fromTs,
+                toTs,
+                prevFrom,
+                prevTo,
+                prevFromTs,
+                prevToTs,
+                periodDays,
+                businessZone.getId(),
+                cleanSearch,
+                categoryUuid,
+                brandUuid,
+                active,
+                stockStatus,
+                movementType,
+                sortBy,
+                safePage,
+                safeSize,
+                exportAll
+        );
+    }
+
+    @Override
+    @RequiresPermission("INVENTORY.VIEW")
+    public StockVelocityResponse.ProductVelocityDetailResponse getProductVelocityDetail(
+            UUID productUuid,
+            LocalDate fromDate,
+            LocalDate toDate
+    ) {
+        if (productUuid == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "productUuid is required");
+        }
+        LocalDate today = LocalDate.now(businessZone);
+        LocalDate effectiveTo = toDate != null ? toDate : today;
+        LocalDate effectiveFrom = fromDate != null ? fromDate : effectiveTo.minusDays(29);
+        if (effectiveFrom.isAfter(effectiveTo)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "fromDate must be before or equal to toDate");
+        }
+
+        long periodDays = Math.max(1L, ChronoUnit.DAYS.between(effectiveFrom, effectiveTo) + 1L);
+        LocalDate prevTo = effectiveFrom.minusDays(1);
+        LocalDate prevFrom = prevTo.minusDays(periodDays - 1);
+
+        OffsetDateTime fromTs = effectiveFrom.atStartOfDay(businessZone).toOffsetDateTime();
+        OffsetDateTime toTs = effectiveTo.plusDays(1).atStartOfDay(businessZone).toOffsetDateTime();
+        OffsetDateTime prevFromTs = prevFrom.atStartOfDay(businessZone).toOffsetDateTime();
+        OffsetDateTime prevToTs = prevTo.plusDays(1).atStartOfDay(businessZone).toOffsetDateTime();
+
+        return repository.getProductVelocityDetail(
+                productUuid,
+                effectiveFrom,
+                effectiveTo,
+                fromTs,
+                toTs,
+                prevFrom,
+                prevTo,
+                prevFromTs,
+                prevToTs,
+                periodDays,
+                businessZone.getId()
+        ).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Product not found"));
+    }
+
+    @Override
+    @RequiresPermission("INVENTORY.VIEW")
+    public StockVelocityResponse.ProductProcurementResponse getProductProcurementIntelligence(
+            UUID productUuid,
+            LocalDate fromDate,
+            LocalDate toDate,
+            UUID supplierUuid,
+            String search,
+            String sortBy,
+            int page,
+            int size,
+            boolean exportAll
+    ) {
+        if (productUuid == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "productUuid is required");
+        }
+        LocalDate today = LocalDate.now(businessZone);
+        LocalDate effectiveTo = toDate != null ? toDate : today;
+        LocalDate effectiveFrom = fromDate != null ? fromDate : effectiveTo.minusMonths(12);
+        if (effectiveFrom.isAfter(effectiveTo)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "fromDate must be before or equal to toDate");
+        }
+        int safePage = exportAll ? 0 : Math.max(0, page);
+        int safeSize = exportAll ? 5000 : (size <= 0 ? 10 : Math.min(size, 100));
+        String cleanSearch = search != null && !search.isBlank() ? search.trim() : null;
+
+        return repository.getProductProcurementIntelligence(
+                productUuid,
+                effectiveFrom,
+                effectiveTo,
+                supplierUuid,
+                cleanSearch,
+                sortBy,
+                safePage,
+                safeSize,
+                exportAll
+        ).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Product not found"));
+    }
+
+    @Override
+    @RequiresPermission("INVENTORY.VIEW")
+    public StockVelocityResponse.SupplierProductMatrixResponse getSupplierProductMatrix(
+            LocalDate fromDate,
+            LocalDate toDate,
+            UUID supplierUuid,
+            UUID productUuid,
+            String search,
+            String sortBy,
+            int page,
+            int size
+    ) {
+        LocalDate today = LocalDate.now(businessZone);
+        LocalDate effectiveTo = toDate != null ? toDate : today;
+        LocalDate effectiveFrom = fromDate != null ? fromDate : effectiveTo.minusMonths(12);
+        if (effectiveFrom.isAfter(effectiveTo)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "fromDate must be before or equal to toDate");
+        }
+        int safePage = Math.max(0, page);
+        int safeSize = size <= 0 ? 20 : Math.min(size, 100);
+        String cleanSearch = search != null && !search.isBlank() ? search.trim() : null;
+
+        return repository.getSupplierProductMatrix(
+                effectiveFrom,
+                effectiveTo,
+                supplierUuid,
+                productUuid,
+                cleanSearch,
+                sortBy,
+                safePage,
+                safeSize
         );
     }
 }

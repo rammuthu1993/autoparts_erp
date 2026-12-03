@@ -104,4 +104,72 @@ public interface InventoryRepository {
     Optional<InventoryMovement> findMovementByUuid(UUID movementUuid);
 
     void addQuarantineOrScrapQuantity(Long productId, BigDecimal quantity, boolean scrap);
+
+    default com.autoparts.erp.inventory.dto.StockVelocityResponse getStockVelocity(
+            LocalDate fromDate,
+            LocalDate toDate,
+            java.time.OffsetDateTime fromTimestamp,
+            java.time.OffsetDateTime toTimestamp,
+            LocalDate prevFromDate,
+            LocalDate prevToDate,
+            java.time.OffsetDateTime prevFromTimestamp,
+            java.time.OffsetDateTime prevToTimestamp,
+            long periodDays,
+            String businessTimeZone,
+            String search,
+            UUID categoryUuid,
+            UUID brandUuid,
+            Boolean active,
+            String stockStatus,
+            String movementType,
+            String sortBy,
+            int page,
+            int size,
+            boolean exportAll
+    ) {
+        return null;
+    }
+
+    default Optional<com.autoparts.erp.inventory.dto.StockVelocityResponse.ProductVelocityDetailResponse> getProductVelocityDetail(
+            UUID productUuid,
+            LocalDate fromDate,
+            LocalDate toDate,
+            java.time.OffsetDateTime fromTimestamp,
+            java.time.OffsetDateTime toTimestamp,
+            LocalDate prevFromDate,
+            LocalDate prevToDate,
+            java.time.OffsetDateTime prevFromTimestamp,
+            java.time.OffsetDateTime prevToTimestamp,
+            long periodDays,
+            String businessTimeZone
+    ) {
+        return Optional.empty();
+    }
+
+    default Optional<com.autoparts.erp.inventory.dto.StockVelocityResponse.ProductProcurementResponse> getProductProcurementIntelligence(
+            UUID productUuid,
+            LocalDate fromDate,
+            LocalDate toDate,
+            UUID supplierUuid,
+            String search,
+            String sortBy,
+            int page,
+            int size,
+            boolean exportAll
+    ) {
+        return Optional.empty();
+    }
+
+    default com.autoparts.erp.inventory.dto.StockVelocityResponse.SupplierProductMatrixResponse getSupplierProductMatrix(
+            LocalDate fromDate,
+            LocalDate toDate,
+            UUID supplierUuid,
+            UUID productUuid,
+            String search,
+            String sortBy,
+            int page,
+            int size
+    ) {
+        return null;
+    }
 }

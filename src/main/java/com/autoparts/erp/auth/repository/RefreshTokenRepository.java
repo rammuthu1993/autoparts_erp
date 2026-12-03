@@ -9,43 +9,20 @@ import com.autoparts.erp.auth.model.RefreshToken;
 
 public interface RefreshTokenRepository {
 
-    Optional<RefreshToken> findByTokenHashForUpdate(
-            String tokenHash
-    );
+	Optional<RefreshToken> findByTokenHashForUpdate(String tokenHash);
 
-    void insert(
-            Long userId,
-            String tokenHash,
-            UUID tokenFamily,
-            Instant expiresAt
-    );
+	void insert(Long userId, String tokenHash, UUID tokenFamily, Instant expiresAt);
 
-    default void insert(
-            Long userId,
-            String tokenHash,
-            UUID tokenFamily,
-            Instant expiresAt,
-            String userAgent,
-            String ipAddress
-    ) {
-        insert(userId, tokenHash, tokenFamily, expiresAt);
-    }
+	default void insert(Long userId, String tokenHash, UUID tokenFamily, Instant expiresAt, String userAgent,
+			String ipAddress) {
+		insert(userId, tokenHash, tokenFamily, expiresAt);
+	}
 
-    int revokeAndReplace(
-            Long id,
-            Instant revokedAt,
-            String replacementTokenHash
-    );
+	int revokeAndReplace(Long id, Instant revokedAt, String replacementTokenHash);
 
-    int revokeTokenFamily(
-            UUID tokenFamily,
-            Instant revokedAt
-    );
+	int revokeTokenFamily(UUID tokenFamily, Instant revokedAt);
 
-    int revokeTokenFamilyByTokenHash(
-            String tokenHash,
-            Instant revokedAt
-    );
-    
-    void revokeAllActiveByUserId(Long userId);
+	int revokeTokenFamilyByTokenHash(String tokenHash, Instant revokedAt);
+
+	void revokeAllActiveByUserId(Long userId);
 }

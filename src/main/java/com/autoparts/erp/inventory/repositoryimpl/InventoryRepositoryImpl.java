@@ -1,5 +1,15 @@
 package com.autoparts.erp.inventory.repositoryimpl;
 
+import com.autoparts.erp.inventory.dto.StockVelocityResponse;
+import com.autoparts.erp.inventory.dto.StockVelocityResponse.MonthlySalesPoint;
+import com.autoparts.erp.inventory.dto.StockVelocityResponse.ProcurementInsights;
+import com.autoparts.erp.inventory.dto.StockVelocityResponse.ProductProcurementResponse;
+import com.autoparts.erp.inventory.dto.StockVelocityResponse.ProductVelocityDetailResponse;
+import com.autoparts.erp.inventory.dto.StockVelocityResponse.ProductVelocityItem;
+import com.autoparts.erp.inventory.dto.StockVelocityResponse.PurchasePriceTrendPoint;
+import com.autoparts.erp.inventory.dto.StockVelocityResponse.SupplierPriceComparison;
+import com.autoparts.erp.inventory.dto.StockVelocityResponse.SupplierPurchaseHistoryItem;
+import com.autoparts.erp.inventory.dto.StockVelocityResponse.VelocitySummary;
 import com.autoparts.erp.inventory.enums.InventoryMovementType;
 import com.autoparts.erp.inventory.enums.InventoryReferenceType;
 import com.autoparts.erp.inventory.model.InventoryMovement;
@@ -579,5 +589,1018 @@ public class InventoryRepositoryImpl implements InventoryRepository {
         String col = scrap ? "scrap_qty" : "quarantine_qty";
         String sql = "UPDATE products SET " + col + " = " + col + " + :qty, updated_at = CURRENT_TIMESTAMP WHERE id = :productId";
         jdbcTemplate.update(sql, new MapSqlParameterSource().addValue("qty", quantity).addValue("productId", productId));
+    }
+
+    private static final String VELOCITY_CLASSIFICATION_RULES =
+            "Fast Moving: avg daily demand >= 0.50 or (>= 10 units across >= 3/period-scaled days); " +
+            "Medium Moving: avg daily demand >= 0.15 or (>= 3 units across >= 2 days); " +
+            "Slow Moving: > 0 net units sold below Medium threshold; " +
+            "New Product: 0 net sales and added within period/last 30 days; " +
+            "Non Moving: 0 net sales on established products.";
+
+    private String velocityBaseCte(boolean singleProduct) {
+        String productFilter = singleProduct
+                ? "WHERE p.uuid = :productUuid"
+                : """
+                  WHERE (CAST(:active AS BOOLEAN) IS NULL OR p.active = :active)
+                    AND (CAST(:categoryUuid AS UUID) IS NULL OR pc.uuid = :categoryUuid)
+                    AND (CAST(:brandUuid AS UUID) IS NULL OR pb.uuid = :brandUuid)
+                    AND (
+                        CAST(:search AS VARCHAR) IS NULL
+                        OR LOWER(p.name) LIKE LOWER(CONCAT('%', CAST(:search AS VARCHAR), '%'))
+                        OR LOWER(p.product_code) LIKE LOWER(CONCAT('%', CAST(:search AS VARCHAR), '%'))
+                        OR LOWER(p.part_no) LIKE LOWER(CONCAT('%', CAST(:search AS VARCHAR), '%'))
+                        OR LOWER(COALESCE(p.barcode, '')) LIKE LOWER(CONCAT('%', CAST(:search AS VARCHAR), '%'))
+                    )
+                  """;
+
+        return """
+            WITH curr_sales AS (
+                SELECT sp.product_id,
+                       COALESCE(SUM(sp.quantity), 0) AS sold_qty,
+                       COALESCE(SUM(sp.taxable_amount), 0) AS sold_rev,
+                       COUNT(DISTINCT s.sale_date) AS days_with_sales,
+                       MAX(s.sale_date) AS last_sale_date
+                FROM sales_products sp
+                JOIN sales s ON s.id = sp.sale_id
+                WHERE s.status = 'COMPLETED'
+                  AND s.sale_date BETWEEN :fromDate AND :toDate
+                GROUP BY sp.product_id
+            ),
+            curr_returns AS (
+                SELECT srp.product_id,
+                       COALESCE(SUM(srp.quantity), 0) AS ret_qty,
+                       COALESCE(SUM(srp.taxable_amount), 0) AS ret_rev
+                FROM sales_return_products srp
+                JOIN sales_returns sr ON sr.id = srp.sales_return_id
+                JOIN sales s ON s.id = sr.sale_id
+                WHERE sr.status IN ('ACCEPTED', 'PARTIALLY_REFUNDED', 'REFUNDED')
+                  AND s.status = 'COMPLETED'
+                  AND sr.return_date >= :fromTimestamp
+                  AND sr.return_date < :toTimestamp
+                GROUP BY srp.product_id
+            ),
+            prev_sales AS (
+                SELECT sp.product_id,
+                       COALESCE(SUM(sp.quantity), 0) AS sold_qty
+                FROM sales_products sp
+                JOIN sales s ON s.id = sp.sale_id
+                WHERE s.status = 'COMPLETED'
+                  AND s.sale_date BETWEEN :prevFromDate AND :prevToDate
+                GROUP BY sp.product_id
+            ),
+            prev_returns AS (
+                SELECT srp.product_id,
+                       COALESCE(SUM(srp.quantity), 0) AS ret_qty
+                FROM sales_return_products srp
+                JOIN sales_returns sr ON sr.id = srp.sales_return_id
+                JOIN sales s ON s.id = sr.sale_id
+                WHERE sr.status IN ('ACCEPTED', 'PARTIALLY_REFUNDED', 'REFUNDED')
+                  AND s.status = 'COMPLETED'
+                  AND sr.return_date >= :prevFromTimestamp
+                  AND sr.return_date < :prevToTimestamp
+                GROUP BY srp.product_id
+            ),
+            period_movements AS (
+                SELECT im.product_id,
+                       COALESCE(SUM(CASE WHEN im.movement_type = 'PURCHASE_RECEIPT' THEN im.quantity_change ELSE 0 END), 0) AS purchase_receipts,
+                       COALESCE(SUM(CASE WHEN im.movement_type = 'SALE' THEN ABS(im.quantity_change) ELSE 0 END), 0) AS sales_deductions,
+                       COALESCE(SUM(CASE WHEN im.movement_type IN ('SALES_RETURN', 'SALES_CANCELLATION') THEN im.quantity_change ELSE 0 END), 0) AS sales_returns,
+                       COALESCE(SUM(CASE WHEN im.movement_type = 'PURCHASE_RETURN' THEN ABS(im.quantity_change) ELSE 0 END), 0) AS purchase_returns,
+                       COALESCE(SUM(CASE WHEN im.movement_type IN ('ADJUSTMENT', 'RECONCILIATION') AND im.quantity_change > 0 THEN im.quantity_change ELSE 0 END), 0) AS positive_adjustments,
+                       COALESCE(SUM(CASE WHEN im.movement_type IN ('ADJUSTMENT', 'RECONCILIATION') AND im.quantity_change < 0 THEN ABS(im.quantity_change) ELSE 0 END), 0) AS negative_adjustments
+                FROM inventory_movements im
+                WHERE im.created_at >= :fromTimestamp
+                  AND im.created_at < :toTimestamp
+                GROUP BY im.product_id
+            ),
+            future_movements AS (
+                SELECT im.product_id,
+                       COALESCE(SUM(im.quantity_change), 0) AS net_change_after_to
+                FROM inventory_movements im
+                WHERE im.created_at >= :toTimestamp
+                GROUP BY im.product_id
+            ),
+            incoming_stock AS (
+                -- Purchases only have DRAFT, RECEIVED, CANCELLED in this ERP; DRAFT is unconfirmed and not counted as confirmed incoming stock.
+                SELECT pp.product_id,
+                       0::numeric AS incoming_qty
+                FROM purchase_products pp
+                WHERE FALSE
+                GROUP BY pp.product_id
+            ),
+            supplier_counts AS (
+                -- Lifetime count of distinct suppliers with RECEIVED purchases (excludes DRAFT/CANCELLED; returns do not erase history)
+                SELECT pp.product_id,
+                       COUNT(DISTINCT pu.supplier_id)::bigint AS supplier_count
+                FROM purchase_products pp
+                JOIN purchases pu ON pu.id = pp.purchase_id
+                WHERE pu.status = 'RECEIVED'
+                GROUP BY pp.product_id
+            ),
+            base AS (
+                SELECT
+                    p.id AS product_id,
+                    p.uuid AS product_uuid,
+                    p.product_code,
+                    p.part_no,
+                    p.barcode,
+                    p.name AS product_name,
+                    pc.uuid AS category_uuid,
+                    pc.name AS category_name,
+                    pb.uuid AS brand_uuid,
+                    pb.name AS brand_name,
+                    p.unit,
+                    p.active,
+                    p.selling_price,
+                    p.purchase_price,
+                    CASE
+                        WHEN CAST(:toDate AS date) < CAST(CURRENT_TIMESTAMP AT TIME ZONE :businessTimeZone AS date)
+                            THEN ROUND(p.qty - COALESCE(fm.net_change_after_to, 0), 3)
+                        ELSE p.qty
+                    END AS available_stock,
+                    p.minimum_stock,
+                    GREATEST(0, COALESCE(cs.sold_qty, 0) - COALESCE(cr.ret_qty, 0)) AS units_sold,
+                    COALESCE(cs.sold_rev, 0) - COALESCE(cr.ret_rev, 0) AS sales_revenue,
+                    COALESCE(cs.days_with_sales, 0)::bigint AS days_with_sales,
+                    GREATEST(0, COALESCE(ps.sold_qty, 0) - COALESCE(pr.ret_qty, 0)) AS previous_units_sold,
+                    COALESCE(pm.purchase_receipts, 0) AS purchase_receipts,
+                    COALESCE(pm.sales_deductions, 0) AS sales_deductions,
+                    COALESCE(pm.sales_returns, 0) AS sales_returns,
+                    COALESCE(pm.purchase_returns, 0) AS purchase_returns,
+                    COALESCE(pm.positive_adjustments, 0) AS positive_adjustments,
+                    COALESCE(pm.negative_adjustments, 0) AS negative_adjustments,
+                    COALESCE(inc.incoming_qty, 0) AS confirmed_incoming_stock,
+                    cs.last_sale_date,
+                    CAST(p.created_at AT TIME ZONE :businessTimeZone AS date) AS created_date,
+                    ls.supplier_uuid AS preferred_supplier_uuid,
+                    ls.supplier_name AS preferred_supplier_name,
+                    COALESCE(sc.supplier_count, 0)::bigint AS supplier_count
+                FROM products p
+                LEFT JOIN product_categories pc ON pc.id = p.category_id
+                LEFT JOIN product_brands pb ON pb.id = p.brand_id
+                LEFT JOIN curr_sales cs ON cs.product_id = p.id
+                LEFT JOIN curr_returns cr ON cr.product_id = p.id
+                LEFT JOIN prev_sales ps ON ps.product_id = p.id
+                LEFT JOIN prev_returns pr ON pr.product_id = p.id
+                LEFT JOIN period_movements pm ON pm.product_id = p.id
+                LEFT JOIN future_movements fm ON fm.product_id = p.id
+                LEFT JOIN incoming_stock inc ON inc.product_id = p.id
+                LEFT JOIN supplier_counts sc ON sc.product_id = p.id
+                LEFT JOIN LATERAL (
+                    SELECT s2.uuid AS supplier_uuid, s2.supplier_name
+                    FROM purchase_products pp2
+                    JOIN purchases pu2 ON pu2.id = pp2.purchase_id
+                    JOIN suppliers s2 ON s2.id = pu2.supplier_id
+                    WHERE pp2.product_id = p.id
+                      AND pu2.status = 'RECEIVED'
+                    ORDER BY pu2.received_at DESC NULLS LAST, pu2.id DESC
+                    LIMIT 1
+                ) ls ON TRUE
+                """ + productFilter + """
+            ),
+            metrics AS (
+                SELECT
+                    b.*,
+                    ROUND(b.units_sold / :periodDays, 3) AS average_daily_demand,
+                    (b.units_sold - b.previous_units_sold) AS demand_difference,
+                    CASE
+                        WHEN b.previous_units_sold > 0
+                            THEN ROUND(((b.units_sold - b.previous_units_sold) / b.previous_units_sold) * 100, 2)
+                        ELSE NULL
+                    END AS demand_growth_percent,
+                    CASE
+                        WHEN b.previous_units_sold = 0 AND b.units_sold > 0 THEN 'NEW_DEMAND'
+                        WHEN b.previous_units_sold = 0 AND b.units_sold = 0 THEN 'NO_DEMAND'
+                        WHEN ((b.units_sold - b.previous_units_sold) / b.previous_units_sold) * 100 >= 10 THEN 'INCREASING'
+                        WHEN ((b.units_sold - b.previous_units_sold) / b.previous_units_sold) * 100 <= -10 THEN 'DECLINING'
+                        ELSE 'STABLE'
+                    END AS demand_direction,
+                    CASE
+                        WHEN b.available_stock <= 0 OR ROUND(b.units_sold / :periodDays, 3) <= 0 THEN NULL
+                        ELSE ROUND(b.available_stock / (b.units_sold / :periodDays), 1)
+                    END AS days_of_stock_cover,
+                    CASE
+                        WHEN b.units_sold > 0 AND (
+                            ROUND(b.units_sold / :periodDays, 3) >= 0.50
+                            OR (b.units_sold >= 10 AND b.days_with_sales >= GREATEST(3, (:periodDays / 6)::bigint))
+                        ) THEN 'FAST_MOVING'
+                        WHEN b.units_sold > 0 AND (
+                            ROUND(b.units_sold / :periodDays, 3) >= 0.15
+                            OR (b.units_sold >= 3 AND b.days_with_sales >= 2)
+                        ) THEN 'MEDIUM_MOVING'
+                        WHEN b.units_sold > 0 THEN 'SLOW_MOVING'
+                        WHEN b.created_date >= LEAST(CAST(:fromDate AS date), (CAST(:toDate AS date) - 29)) THEN 'NEW_PRODUCT'
+                        ELSE 'NON_MOVING'
+                    END AS movement_type,
+                    b.minimum_stock AS safety_stock,
+                    ROUND((b.units_sold / :periodDays) * 0 + b.minimum_stock, 3) AS reorder_point,
+                    GREATEST(
+                        0,
+                        GREATEST(b.minimum_stock * 2, ROUND((b.units_sold / :periodDays) * 30 + b.minimum_stock, 3))
+                        - b.available_stock
+                        - b.confirmed_incoming_stock
+                    ) AS suggested_purchase_quantity
+                FROM base b
+            ),
+            classified AS (
+                SELECT
+                    m.*,
+                    CASE
+                        WHEN m.days_of_stock_cover IS NOT NULL
+                            THEN (CAST(:toDate AS date) + LEAST(3650, FLOOR(m.days_of_stock_cover)::int))
+                        ELSE NULL
+                    END AS estimated_stock_out_date,
+                    CASE
+                        WHEN m.available_stock <= 0 THEN 'OUT_OF_STOCK'
+                        WHEN (m.minimum_stock > 0 AND m.available_stock <= m.minimum_stock * 0.5)
+                             OR (m.days_of_stock_cover IS NOT NULL AND m.days_of_stock_cover <= 7) THEN 'CRITICAL'
+                        WHEN m.available_stock <= m.minimum_stock
+                             OR (m.days_of_stock_cover IS NOT NULL AND m.days_of_stock_cover <= 14) THEN 'LOW'
+                        WHEN m.minimum_stock > 0 AND m.available_stock > m.minimum_stock * 3
+                             AND (m.days_of_stock_cover IS NULL OR m.days_of_stock_cover > 90) THEN 'EXCESS'
+                        ELSE 'HEALTHY'
+                    END AS stock_status,
+                    (
+                        m.available_stock <= 0
+                        OR m.available_stock <= m.minimum_stock
+                        OR (m.available_stock + m.confirmed_incoming_stock) <= m.reorder_point
+                        OR (m.days_of_stock_cover IS NOT NULL AND m.days_of_stock_cover <= 14)
+                    ) AS reorder_required
+                FROM metrics m
+            )
+            """;
+    }
+
+    private final RowMapper<ProductVelocityItem> velocityItemMapper = (rs, rowNum) -> new ProductVelocityItem(
+            rs.getObject("product_uuid", UUID.class),
+            rs.getString("product_code"),
+            rs.getString("part_no"),
+            rs.getString("barcode"),
+            rs.getString("product_name"),
+            rs.getObject("category_uuid", UUID.class),
+            rs.getString("category_name"),
+            rs.getObject("brand_uuid", UUID.class),
+            rs.getString("brand_name"),
+            rs.getString("unit"),
+            rs.getBoolean("active"),
+            rs.getBigDecimal("selling_price"),
+            rs.getBigDecimal("purchase_price"),
+            rs.getBigDecimal("available_stock"),
+            rs.getBigDecimal("minimum_stock"),
+            rs.getBigDecimal("units_sold"),
+            rs.getBigDecimal("sales_revenue"),
+            rs.getBigDecimal("average_daily_demand"),
+            rs.getLong("days_with_sales"),
+            rs.getBigDecimal("previous_units_sold"),
+            rs.getBigDecimal("demand_difference"),
+            rs.getBigDecimal("demand_growth_percent"),
+            rs.getString("demand_direction"),
+            rs.getBigDecimal("days_of_stock_cover"),
+            rs.getObject("estimated_stock_out_date", LocalDate.class),
+            rs.getString("movement_type"),
+            rs.getString("stock_status"),
+            rs.getBoolean("reorder_required"),
+            null,
+            rs.getBigDecimal("safety_stock"),
+            rs.getBigDecimal("reorder_point"),
+            rs.getBigDecimal("confirmed_incoming_stock"),
+            rs.getBigDecimal("suggested_purchase_quantity"),
+            rs.getObject("preferred_supplier_uuid", UUID.class),
+            rs.getString("preferred_supplier_name"),
+            rs.getLong("supplier_count"),
+            rs.getBigDecimal("purchase_receipts"),
+            rs.getBigDecimal("sales_deductions"),
+            rs.getBigDecimal("sales_returns"),
+            rs.getBigDecimal("purchase_returns"),
+            rs.getBigDecimal("positive_adjustments"),
+            rs.getBigDecimal("negative_adjustments"),
+            rs.getObject("last_sale_date", LocalDate.class),
+            rs.getObject("created_date", LocalDate.class)
+    );
+
+    @Override
+    public StockVelocityResponse getStockVelocity(
+            LocalDate fromDate,
+            LocalDate toDate,
+            OffsetDateTime fromTimestamp,
+            OffsetDateTime toTimestamp,
+            LocalDate prevFromDate,
+            LocalDate prevToDate,
+            OffsetDateTime prevFromTimestamp,
+            OffsetDateTime prevToTimestamp,
+            long periodDays,
+            String businessTimeZone,
+            String search,
+            UUID categoryUuid,
+            UUID brandUuid,
+            Boolean active,
+            String stockStatus,
+            String movementType,
+            String sortBy,
+            int page,
+            int size,
+            boolean exportAll
+    ) {
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("fromDate", fromDate)
+                .addValue("toDate", toDate)
+                .addValue("fromTimestamp", fromTimestamp)
+                .addValue("toTimestamp", toTimestamp)
+                .addValue("prevFromDate", prevFromDate)
+                .addValue("prevToDate", prevToDate)
+                .addValue("prevFromTimestamp", prevFromTimestamp)
+                .addValue("prevToTimestamp", prevToTimestamp)
+                .addValue("periodDays", BigDecimal.valueOf(periodDays))
+                .addValue("businessTimeZone", businessTimeZone)
+                .addValue("search", search)
+                .addValue("categoryUuid", categoryUuid)
+                .addValue("brandUuid", brandUuid)
+                .addValue("active", active)
+                .addValue("stockStatus", stockStatus != null && !stockStatus.isBlank() ? stockStatus.trim() : null)
+                .addValue("movementType", movementType != null && !movementType.isBlank() ? movementType.trim() : null)
+                .addValue("limit", size)
+                .addValue("offset", page * size);
+
+        String cte = velocityBaseCte(false);
+
+        String summarySql = cte + """
+            SELECT
+                COUNT(*) AS total_products,
+                COALESCE(SUM(units_sold), 0) AS total_units_sold,
+                COALESCE(SUM(sales_revenue), 0) AS total_sales_revenue,
+                COUNT(*) FILTER (WHERE movement_type = 'FAST_MOVING') AS fast_count,
+                COUNT(*) FILTER (WHERE movement_type = 'MEDIUM_MOVING') AS medium_count,
+                COUNT(*) FILTER (WHERE movement_type = 'SLOW_MOVING') AS slow_count,
+                COUNT(*) FILTER (WHERE movement_type = 'NON_MOVING') AS non_moving_count,
+                COUNT(*) FILTER (WHERE movement_type = 'NEW_PRODUCT') AS new_product_count,
+                COUNT(*) FILTER (WHERE stock_status IN ('LOW', 'CRITICAL')) AS low_stock_count,
+                COUNT(*) FILTER (WHERE stock_status = 'OUT_OF_STOCK') AS out_of_stock_count,
+                COUNT(*) FILTER (WHERE reorder_required = TRUE) AS reorder_count
+            FROM classified
+            """;
+
+        VelocitySummary summary = jdbcTemplate.queryForObject(summarySql, params, (rs, rowNum) -> new VelocitySummary(
+                rs.getLong("total_products"),
+                rs.getBigDecimal("total_units_sold"),
+                rs.getBigDecimal("total_sales_revenue"),
+                rs.getLong("fast_count"),
+                rs.getLong("medium_count"),
+                rs.getLong("slow_count"),
+                rs.getLong("non_moving_count"),
+                rs.getLong("new_product_count"),
+                rs.getLong("low_stock_count"),
+                rs.getLong("out_of_stock_count"),
+                rs.getLong("reorder_count")
+        ));
+
+        String filterWhere = """
+            WHERE (CAST(:movementType AS VARCHAR) IS NULL OR movement_type = :movementType)
+              AND (
+                  CAST(:stockStatus AS VARCHAR) IS NULL
+                  OR (:stockStatus = 'LOW_AND_OUT' AND stock_status IN ('LOW', 'CRITICAL', 'OUT_OF_STOCK'))
+                  OR (:stockStatus = 'REORDER_REQUIRED' AND reorder_required = TRUE)
+                  OR (:stockStatus NOT IN ('LOW_AND_OUT', 'REORDER_REQUIRED') AND stock_status = :stockStatus)
+              )
+            """;
+
+        String orderClause = switch (sortBy == null ? "unitsSoldDesc" : sortBy) {
+            case "unitsSoldAsc" -> "ORDER BY units_sold ASC, product_name ASC";
+            case "revenueDesc" -> "ORDER BY sales_revenue DESC, units_sold DESC, product_name ASC";
+            case "dailyDemandDesc" -> "ORDER BY average_daily_demand DESC, product_name ASC";
+            case "stockCoverAsc" -> "ORDER BY days_of_stock_cover ASC NULLS LAST, available_stock ASC, product_name ASC";
+            case "stockCoverDesc" -> "ORDER BY days_of_stock_cover DESC NULLS LAST, available_stock DESC, product_name ASC";
+            case "growthDesc" -> "ORDER BY demand_growth_percent DESC NULLS LAST, demand_difference DESC, product_name ASC";
+            case "growthAsc" -> "ORDER BY demand_growth_percent ASC NULLS LAST, demand_difference ASC, product_name ASC";
+            case "supplierCountDesc" -> "ORDER BY supplier_count DESC, units_sold DESC, product_name ASC";
+            case "supplierCountAsc" -> "ORDER BY supplier_count ASC, units_sold DESC, product_name ASC";
+            default -> "ORDER BY units_sold DESC, sales_revenue DESC, product_name ASC";
+        };
+
+        String countSql = cte + " SELECT COUNT(*) FROM classified " + filterWhere;
+        Long totalElementsObj = jdbcTemplate.queryForObject(countSql, params, Long.class);
+        long totalElements = totalElementsObj != null ? totalElementsObj : 0L;
+
+        String dataSql = cte + " SELECT * FROM classified " + filterWhere + " " + orderClause
+                + (exportAll ? "" : " LIMIT :limit OFFSET :offset");
+        List<ProductVelocityItem> items = jdbcTemplate.query(dataSql, params, velocityItemMapper);
+
+        int totalPages = exportAll ? 1 : (totalElements == 0 ? 0 : (int) Math.ceil((double) totalElements / size));
+
+        return new StockVelocityResponse(
+                fromDate,
+                toDate,
+                prevFromDate,
+                prevToDate,
+                periodDays,
+                OffsetDateTime.now(),
+                VELOCITY_CLASSIFICATION_RULES,
+                summary,
+                items,
+                page,
+                size,
+                totalElements,
+                totalPages
+        );
+    }
+
+    @Override
+    public Optional<ProductVelocityDetailResponse> getProductVelocityDetail(
+            UUID productUuid,
+            LocalDate fromDate,
+            LocalDate toDate,
+            OffsetDateTime fromTimestamp,
+            OffsetDateTime toTimestamp,
+            LocalDate prevFromDate,
+            LocalDate prevToDate,
+            OffsetDateTime prevFromTimestamp,
+            OffsetDateTime prevToTimestamp,
+            long periodDays,
+            String businessTimeZone
+    ) {
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("productUuid", productUuid)
+                .addValue("fromDate", fromDate)
+                .addValue("toDate", toDate)
+                .addValue("fromTimestamp", fromTimestamp)
+                .addValue("toTimestamp", toTimestamp)
+                .addValue("prevFromDate", prevFromDate)
+                .addValue("prevToDate", prevToDate)
+                .addValue("prevFromTimestamp", prevFromTimestamp)
+                .addValue("prevToTimestamp", prevToTimestamp)
+                .addValue("periodDays", BigDecimal.valueOf(periodDays))
+                .addValue("businessTimeZone", businessTimeZone);
+
+        String itemSql = velocityBaseCte(true) + " SELECT * FROM classified";
+        List<ProductVelocityItem> found = jdbcTemplate.query(itemSql, params, velocityItemMapper);
+        if (found.isEmpty()) {
+            return Optional.empty();
+        }
+
+        LocalDate trendStart = toDate.withDayOfMonth(1).minusMonths(5);
+        params.addValue("trendStart", trendStart);
+        params.addValue("trendStartTs", trendStart.atStartOfDay(java.time.ZoneId.of(businessTimeZone)).toOffsetDateTime());
+
+        String trendSql = """
+            WITH months AS (
+                SELECT generate_series(
+                    CAST(:trendStart AS date),
+                    date_trunc('month', CAST(:toDate AS timestamp))::date,
+                    interval '1 month'
+                )::date AS month_start
+            ),
+            target_product AS (
+                SELECT id FROM products WHERE uuid = :productUuid
+            ),
+            sold AS (
+                SELECT date_trunc('month', s.sale_date::timestamp)::date AS month_start,
+                       COALESCE(SUM(sp.quantity), 0) AS qty,
+                       COALESCE(SUM(sp.taxable_amount), 0) AS rev
+                FROM sales_products sp
+                JOIN sales s ON s.id = sp.sale_id
+                JOIN target_product tp ON tp.id = sp.product_id
+                WHERE s.status = 'COMPLETED'
+                  AND s.sale_date BETWEEN :trendStart AND :toDate
+                GROUP BY 1
+            ),
+            returned AS (
+                SELECT date_trunc('month', (sr.return_date AT TIME ZONE :businessTimeZone))::date AS month_start,
+                       COALESCE(SUM(srp.quantity), 0) AS qty,
+                       COALESCE(SUM(srp.taxable_amount), 0) AS rev
+                FROM sales_return_products srp
+                JOIN sales_returns sr ON sr.id = srp.sales_return_id
+                JOIN sales s ON s.id = sr.sale_id
+                JOIN target_product tp ON tp.id = srp.product_id
+                WHERE sr.status IN ('ACCEPTED', 'PARTIALLY_REFUNDED', 'REFUNDED')
+                  AND s.status = 'COMPLETED'
+                  AND sr.return_date >= :trendStartTs
+                  AND sr.return_date < :toTimestamp
+                GROUP BY 1
+            )
+            SELECT m.month_start,
+                   GREATEST(0, COALESCE(so.qty, 0) - COALESCE(re.qty, 0)) AS net_units_sold,
+                   COALESCE(so.rev, 0) - COALESCE(re.rev, 0) AS net_revenue
+            FROM months m
+            LEFT JOIN sold so ON so.month_start = m.month_start
+            LEFT JOIN returned re ON re.month_start = m.month_start
+            ORDER BY m.month_start ASC
+            """;
+
+        List<MonthlySalesPoint> trend = jdbcTemplate.query(trendSql, params, (rs, rowNum) -> new MonthlySalesPoint(
+                rs.getObject("month_start", LocalDate.class),
+                rs.getBigDecimal("net_units_sold"),
+                rs.getBigDecimal("net_revenue")
+        ));
+
+        return Optional.of(new ProductVelocityDetailResponse(fromDate, toDate, found.get(0), trend));
+    }
+
+    @Override
+    public Optional<ProductProcurementResponse> getProductProcurementIntelligence(
+            UUID productUuid,
+            LocalDate fromDate,
+            LocalDate toDate,
+            UUID supplierUuid,
+            String search,
+            String sortBy,
+            int page,
+            int size,
+            boolean exportAll
+    ) {
+        List<Map<String, Object>> productRows = jdbcTemplate.queryForList(
+                "SELECT id, selling_price FROM products WHERE uuid = :productUuid",
+                new MapSqlParameterSource("productUuid", productUuid)
+        );
+        if (productRows.isEmpty()) {
+            return Optional.empty();
+        }
+        Long productId = ((Number) productRows.get(0).get("id")).longValue();
+        BigDecimal sellingPrice = (BigDecimal) productRows.get(0).get("selling_price");
+        if (sellingPrice == null) sellingPrice = BigDecimal.ZERO;
+
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("productId", productId)
+                .addValue("fromDate", fromDate)
+                .addValue("toDate", toDate)
+                .addValue("supplierUuid", supplierUuid)
+                .addValue("search", search)
+                .addValue("limit", size)
+                .addValue("offset", page * size);
+
+        String baseLinesCte = """
+            WITH ret_by_line AS (
+                SELECT prp.purchase_product_id,
+                       COALESCE(SUM(prp.quantity), 0) AS returned_qty
+                FROM purchase_return_products prp
+                WHERE prp.product_id = :productId
+                GROUP BY prp.purchase_product_id
+            ),
+            purchase_lines AS (
+                SELECT
+                    pu.id AS purchase_id,
+                    pu.uuid AS purchase_uuid,
+                    pu.purchase_number,
+                    pu.supplier_invoice_no,
+                    pu.purchase_date,
+                    pu.received_at,
+                    pu.status AS purchase_status,
+                    s.id AS supplier_id,
+                    s.uuid AS supplier_uuid,
+                    s.supplier_name,
+                    pp.quantity AS quantity_ordered,
+                    CASE WHEN pu.status = 'RECEIVED' THEN pp.quantity ELSE 0::numeric END AS quantity_received,
+                    COALESCE(r.returned_qty, 0) AS returned_quantity,
+                    GREATEST(0::numeric, (CASE WHEN pu.status = 'RECEIVED' THEN pp.quantity ELSE 0::numeric END) - COALESCE(r.returned_qty, 0)) AS net_received_quantity,
+                    pp.purchase_price AS base_unit_rate,
+                    pp.discount_amount,
+                    ROUND((pp.quantity * pp.purchase_price - pp.discount_amount) / NULLIF(pp.quantity, 0), 2) AS discount_adjusted_unit_rate,
+                    pp.tax_percent,
+                    pp.tax_amount,
+                    ROUND(pp.tax_amount / NULLIF(pp.quantity, 0), 2) AS tax_amount_per_unit,
+                    ROUND(pp.line_total / NULLIF(pp.quantity, 0), 2) AS tax_inclusive_unit_rate,
+                    pp.line_total
+                FROM purchase_products pp
+                JOIN purchases pu ON pu.id = pp.purchase_id
+                JOIN suppliers s ON s.id = pu.supplier_id
+                LEFT JOIN ret_by_line r ON r.purchase_product_id = pp.id
+                WHERE pp.product_id = :productId
+                  AND pu.purchase_date BETWEEN CAST(:fromDate AS date) AND CAST(:toDate AS date)
+            )
+            """;
+
+        // 1. Supplier price comparison (strictly RECEIVED purchases)
+        String comparisonSql = baseLinesCte + """
+            , received_lines AS (
+                SELECT * FROM purchase_lines WHERE purchase_status = 'RECEIVED'
+            ),
+            supplier_agg AS (
+                SELECT
+                    rl.supplier_uuid,
+                    rl.supplier_name,
+                    MAX(rl.purchase_date) AS latest_purchase_date,
+                    (ARRAY_AGG(rl.purchase_number ORDER BY rl.purchase_date DESC, rl.purchase_id DESC))[1] AS last_purchase_reference,
+                    (ARRAY_AGG(rl.discount_adjusted_unit_rate ORDER BY rl.purchase_date DESC, rl.purchase_id DESC))[1] AS latest_rate_excl_tax,
+                    (ARRAY_AGG(rl.tax_inclusive_unit_rate ORDER BY rl.purchase_date DESC, rl.purchase_id DESC))[1] AS latest_rate_incl_tax,
+                    (ARRAY_AGG(rl.net_received_quantity ORDER BY rl.purchase_date DESC, rl.purchase_id DESC))[1] AS latest_received_quantity,
+                    MIN(rl.discount_adjusted_unit_rate) AS lowest_rate_excl_tax,
+                    MAX(rl.discount_adjusted_unit_rate) AS highest_rate_excl_tax,
+                    ROUND(
+                        SUM(rl.discount_adjusted_unit_rate * rl.net_received_quantity)
+                        / NULLIF(SUM(rl.net_received_quantity), 0),
+                        2
+                    ) AS weighted_avg_excl_tax,
+                    MIN(rl.tax_inclusive_unit_rate) AS lowest_rate_incl_tax,
+                    MAX(rl.tax_inclusive_unit_rate) AS highest_rate_incl_tax,
+                    ROUND(
+                        SUM(rl.tax_inclusive_unit_rate * rl.net_received_quantity)
+                        / NULLIF(SUM(rl.net_received_quantity), 0),
+                        2
+                    ) AS weighted_avg_incl_tax,
+                    COALESCE(SUM(rl.quantity_received), 0) AS total_purchased_qty,
+                    COALESCE(SUM(rl.returned_quantity), 0) AS total_returned_qty,
+                    COALESCE(SUM(rl.net_received_quantity), 0) AS total_net_qty,
+                    COUNT(*) AS transaction_count,
+                    ROUND(COALESCE(SUM(rl.discount_adjusted_unit_rate * rl.net_received_quantity), 0), 2) AS total_value_excl_tax,
+                    ROUND(COALESCE(SUM(rl.tax_inclusive_unit_rate * rl.net_received_quantity), 0), 2) AS total_value_incl_tax
+                FROM received_lines rl
+                GROUP BY rl.supplier_uuid, rl.supplier_name
+            ),
+            ranked_agg AS (
+                SELECT
+                    sa.*,
+                    MIN(sa.lowest_rate_excl_tax) OVER () AS global_lowest_excl,
+                    MAX(sa.highest_rate_excl_tax) OVER () AS global_highest_excl,
+                    MAX(sa.latest_purchase_date) OVER () AS global_latest_date
+                FROM supplier_agg sa
+            )
+            SELECT
+                supplier_uuid,
+                supplier_name,
+                latest_purchase_date,
+                last_purchase_reference,
+                latest_rate_excl_tax,
+                latest_rate_incl_tax,
+                latest_received_quantity,
+                lowest_rate_excl_tax,
+                highest_rate_excl_tax,
+                COALESCE(weighted_avg_excl_tax, latest_rate_excl_tax) AS weighted_avg_excl_tax,
+                lowest_rate_incl_tax,
+                highest_rate_incl_tax,
+                COALESCE(weighted_avg_incl_tax, latest_rate_incl_tax) AS weighted_avg_incl_tax,
+                total_purchased_qty,
+                total_returned_qty,
+                total_net_qty,
+                transaction_count,
+                total_value_excl_tax,
+                total_value_incl_tax,
+                (lowest_rate_excl_tax = global_lowest_excl) AS is_lowest,
+                (latest_purchase_date = global_latest_date) AS is_most_recent,
+                (highest_rate_excl_tax = global_highest_excl) AS is_highest,
+                (
+                    weighted_avg_excl_tax IS NOT NULL
+                    AND weighted_avg_excl_tax > 0
+                    AND latest_rate_excl_tax > weighted_avg_excl_tax * 1.10
+                ) AS is_significant_increase
+            FROM ranked_agg
+            ORDER BY latest_purchase_date DESC, weighted_avg_excl_tax ASC NULLS LAST
+            """;
+
+        List<SupplierPriceComparison> comparisons = jdbcTemplate.query(comparisonSql, params, (rs, rowNum) -> new SupplierPriceComparison(
+                rs.getObject("supplier_uuid", UUID.class),
+                rs.getString("supplier_name"),
+                rs.getObject("latest_purchase_date", LocalDate.class),
+                rs.getString("last_purchase_reference"),
+                rs.getBigDecimal("latest_rate_excl_tax"),
+                rs.getBigDecimal("latest_rate_incl_tax"),
+                rs.getBigDecimal("latest_received_quantity"),
+                rs.getBigDecimal("lowest_rate_excl_tax"),
+                rs.getBigDecimal("highest_rate_excl_tax"),
+                rs.getBigDecimal("weighted_avg_excl_tax"),
+                rs.getBigDecimal("lowest_rate_incl_tax"),
+                rs.getBigDecimal("highest_rate_incl_tax"),
+                rs.getBigDecimal("weighted_avg_incl_tax"),
+                rs.getBigDecimal("total_purchased_qty"),
+                rs.getBigDecimal("total_returned_qty"),
+                rs.getBigDecimal("total_net_qty"),
+                rs.getLong("transaction_count"),
+                rs.getBigDecimal("total_value_excl_tax"),
+                rs.getBigDecimal("total_value_incl_tax"),
+                rs.getBoolean("is_lowest"),
+                rs.getBoolean("is_most_recent"),
+                rs.getBoolean("is_highest"),
+                rs.getBoolean("is_significant_increase")
+        ));
+
+        // 2. Chronological price trend (strictly RECEIVED purchases)
+        String trendSql = baseLinesCte + """
+            , received_lines AS (
+                SELECT * FROM purchase_lines WHERE purchase_status = 'RECEIVED'
+            ),
+            overall AS (
+                SELECT ROUND(
+                    SUM(discount_adjusted_unit_rate * net_received_quantity)
+                    / NULLIF(SUM(net_received_quantity), 0),
+                    2
+                ) AS overall_weighted_avg
+                FROM received_lines
+            )
+            SELECT
+                rl.purchase_date,
+                rl.supplier_uuid,
+                rl.supplier_name,
+                rl.purchase_number,
+                rl.quantity_received AS quantity,
+                rl.net_received_quantity AS net_quantity,
+                rl.discount_adjusted_unit_rate AS unit_rate_excl_tax,
+                rl.tax_inclusive_unit_rate AS unit_rate_incl_tax,
+                COALESCE(o.overall_weighted_avg, rl.discount_adjusted_unit_rate) AS overall_weighted_avg_excl_tax
+            FROM received_lines rl
+            CROSS JOIN overall o
+            ORDER BY rl.purchase_date ASC, rl.purchase_id ASC
+            """;
+
+        List<PurchasePriceTrendPoint> trend = jdbcTemplate.query(trendSql, params, (rs, rowNum) -> new PurchasePriceTrendPoint(
+                rs.getObject("purchase_date", LocalDate.class),
+                rs.getObject("supplier_uuid", UUID.class),
+                rs.getString("supplier_name"),
+                rs.getString("purchase_number"),
+                rs.getBigDecimal("quantity"),
+                rs.getBigDecimal("net_quantity"),
+                rs.getBigDecimal("unit_rate_excl_tax"),
+                rs.getBigDecimal("unit_rate_incl_tax"),
+                rs.getBigDecimal("overall_weighted_avg_excl_tax")
+        ));
+
+        // 3. Paginated purchase history (all matching statuses; DRAFT/CANCELLED shown with status badge)
+        String historyWhere = """
+            WHERE (CAST(:supplierUuid AS UUID) IS NULL OR supplier_uuid = :supplierUuid)
+              AND (
+                  CAST(:search AS VARCHAR) IS NULL
+                  OR LOWER(supplier_name) LIKE LOWER(CONCAT('%', CAST(:search AS VARCHAR), '%'))
+                  OR LOWER(supplier_invoice_no) LIKE LOWER(CONCAT('%', CAST(:search AS VARCHAR), '%'))
+                  OR LOWER(purchase_number) LIKE LOWER(CONCAT('%', CAST(:search AS VARCHAR), '%'))
+              )
+            """;
+
+        String historyOrder = switch (sortBy == null ? "purchaseDateDesc" : sortBy) {
+            case "purchaseDateAsc" -> "ORDER BY purchase_date ASC, purchase_id ASC";
+            case "supplierAsc" -> "ORDER BY supplier_name ASC, purchase_date DESC, purchase_id DESC";
+            case "rateAsc" -> "ORDER BY discount_adjusted_unit_rate ASC, purchase_date DESC";
+            case "rateDesc" -> "ORDER BY discount_adjusted_unit_rate DESC, purchase_date DESC";
+            default -> "ORDER BY purchase_date DESC, purchase_id DESC";
+        };
+
+        String countHistorySql = baseLinesCte + " SELECT COUNT(*) FROM purchase_lines " + historyWhere;
+        Long totalObj = jdbcTemplate.queryForObject(countHistorySql, params, Long.class);
+        long totalElements = totalObj != null ? totalObj : 0L;
+
+        String historySql = baseLinesCte + " SELECT * FROM purchase_lines " + historyWhere + " " + historyOrder
+                + (exportAll ? "" : " LIMIT :limit OFFSET :offset");
+
+        List<SupplierPurchaseHistoryItem> history = jdbcTemplate.query(historySql, params, (rs, rowNum) -> new SupplierPurchaseHistoryItem(
+                rs.getObject("purchase_uuid", UUID.class),
+                rs.getString("purchase_number"),
+                rs.getString("supplier_invoice_no"),
+                rs.getObject("purchase_date", LocalDate.class),
+                rs.getObject("received_at", OffsetDateTime.class),
+                rs.getString("purchase_status"),
+                rs.getObject("supplier_uuid", UUID.class),
+                rs.getString("supplier_name"),
+                rs.getBigDecimal("quantity_ordered"),
+                rs.getBigDecimal("quantity_received"),
+                rs.getBigDecimal("returned_quantity"),
+                rs.getBigDecimal("net_received_quantity"),
+                rs.getBigDecimal("base_unit_rate"),
+                rs.getBigDecimal("discount_amount"),
+                rs.getBigDecimal("discount_adjusted_unit_rate"),
+                rs.getBigDecimal("tax_percent"),
+                rs.getBigDecimal("tax_amount"),
+                rs.getBigDecimal("tax_amount_per_unit"),
+                rs.getBigDecimal("tax_inclusive_unit_rate"),
+                rs.getBigDecimal("line_total")
+        ));
+
+        int totalPages = exportAll ? 1 : (totalElements == 0 ? 0 : (int) Math.ceil((double) totalElements / size));
+
+        // 4. Procurement insights summary
+        ProcurementInsights insights = buildProcurementInsights(comparisons, trend, sellingPrice);
+
+        return Optional.of(new ProductProcurementResponse(
+                productUuid, fromDate, toDate, insights, comparisons, trend, history, page, size, totalElements, totalPages
+        ));
+    }
+
+    private ProcurementInsights buildProcurementInsights(
+            List<SupplierPriceComparison> comparisons,
+            List<PurchasePriceTrendPoint> trend,
+            BigDecimal sellingPrice
+    ) {
+        String limitation = "Historical supplier rates reflect received purchase lines (discount-adjusted, tax-exclusive unless noted) and are not live supplier quotations. Supplier lead times and freight/landed costs are not configured in the current ERP schema.";
+        if (trend.isEmpty() || comparisons.isEmpty()) {
+            return new ProcurementInsights(
+                    null, null, null, null, null, null, null, null,
+                    0L, "INSUFFICIENT_DATA", null, limitation
+            );
+        }
+
+        PurchasePriceTrendPoint latest = trend.get(trend.size() - 1);
+        BigDecimal overallWeightedAvg = latest.overallWeightedAvgExclTax();
+
+        SupplierPriceComparison lowestComp = comparisons.stream()
+                .filter(c -> c.lowestHistoricalRateExclTax() != null)
+                .min(java.util.Comparator.comparing(SupplierPriceComparison::lowestHistoricalRateExclTax))
+                .orElse(comparisons.get(0));
+
+        String trendDir = "INSUFFICIENT_DATA";
+        if (trend.size() >= 2) {
+            PurchasePriceTrendPoint prev = trend.get(trend.size() - 2);
+            if (prev.unitRateExclTax() != null && prev.unitRateExclTax().compareTo(BigDecimal.ZERO) > 0 && latest.unitRateExclTax() != null) {
+                BigDecimal pct = latest.unitRateExclTax().subtract(prev.unitRateExclTax())
+                        .divide(prev.unitRateExclTax(), 4, java.math.RoundingMode.HALF_UP)
+                        .multiply(BigDecimal.valueOf(100));
+                if (pct.compareTo(BigDecimal.valueOf(3)) >= 0) trendDir = "INCREASING";
+                else if (pct.compareTo(BigDecimal.valueOf(-3)) <= 0) trendDir = "DECREASING";
+                else trendDir = "STABLE";
+            }
+        }
+
+        BigDecimal marginPct = null;
+        if (sellingPrice != null && sellingPrice.compareTo(BigDecimal.ZERO) > 0
+                && overallWeightedAvg != null && overallWeightedAvg.compareTo(BigDecimal.ZERO) > 0) {
+            marginPct = sellingPrice.subtract(overallWeightedAvg)
+                    .divide(sellingPrice, 4, java.math.RoundingMode.HALF_UP)
+                    .multiply(BigDecimal.valueOf(100))
+                    .setScale(1, java.math.RoundingMode.HALF_UP);
+        }
+
+        return new ProcurementInsights(
+                latest.supplierName(),
+                latest.purchaseDate(),
+                latest.unitRateExclTax(),
+                latest.unitRateInclTax(),
+                latest.netQuantity(),
+                overallWeightedAvg,
+                lowestComp.lowestHistoricalRateExclTax(),
+                lowestComp.supplierName(),
+                trend.size(),
+                trendDir,
+                marginPct,
+                limitation
+        );
+    }
+
+    @Override
+    public StockVelocityResponse.SupplierProductMatrixResponse getSupplierProductMatrix(
+            LocalDate fromDate,
+            LocalDate toDate,
+            UUID supplierUuid,
+            UUID productUuid,
+            String search,
+            String sortBy,
+            int page,
+            int size
+    ) {
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("fromDate", fromDate, java.sql.Types.DATE)
+                .addValue("toDate", toDate, java.sql.Types.DATE)
+                .addValue("limit", size)
+                .addValue("offset", page * size);
+
+        StringBuilder filterWhere = new StringBuilder("WHERE 1=1");
+        if (supplierUuid != null) {
+            filterWhere.append(" AND supplier_uuid = :supplierUuid");
+            params.addValue("supplierUuid", supplierUuid);
+        }
+        if (productUuid != null) {
+            filterWhere.append(" AND product_uuid = :productUuid");
+            params.addValue("productUuid", productUuid);
+        }
+        if (search != null && !search.isBlank()) {
+            filterWhere.append("""
+                     AND (LOWER(product_name) LIKE :search
+                          OR LOWER(product_code) LIKE :search
+                          OR LOWER(COALESCE(part_no, '')) LIKE :search
+                          OR LOWER(supplier_name) LIKE :search
+                          OR LOWER(supplier_code) LIKE :search)
+                    """);
+            params.addValue("search", "%" + search.trim().toLowerCase() + "%");
+        }
+
+        String orderBy = switch (sortBy != null ? sortBy : "productAsc") {
+            case "supplierAsc" -> "supplier_name ASC, product_name ASC, weighted_avg_excl_tax ASC NULLS LAST";
+            case "lastPurchaseDesc" -> "last_purchase_date DESC, product_name ASC";
+            case "rateAsc" -> "weighted_avg_excl_tax ASC NULLS LAST, product_name ASC";
+            case "qtyDesc" -> "total_net_qty DESC, product_name ASC";
+            default -> "product_name ASC, weighted_avg_excl_tax ASC NULLS LAST, supplier_name ASC";
+        };
+
+        String matrixCte = """
+            WITH ret_by_line AS (
+                SELECT prp.purchase_product_id,
+                       COALESCE(SUM(prp.quantity), 0) AS returned_qty
+                FROM purchase_return_products prp
+                GROUP BY prp.purchase_product_id
+            ),
+            received_lines AS (
+                SELECT
+                    p.uuid AS product_uuid,
+                    p.product_code,
+                    p.part_no,
+                    p.name AS product_name,
+                    p.unit,
+                    COALESCE(p.qty, 0) AS available_stock,
+                    s.uuid AS supplier_uuid,
+                    s.supplier_name,
+                    COALESCE(s.supplier_code, '') AS supplier_code,
+                    COALESCE(s.phone, '') AS supplier_phone,
+                    pu.id AS purchase_id,
+                    pu.purchase_number,
+                    pu.purchase_date,
+                    GREATEST(0::numeric, pp.quantity - COALESCE(r.returned_qty, 0)) AS net_received_quantity,
+                    ROUND((pp.quantity * pp.purchase_price - pp.discount_amount) / NULLIF(pp.quantity, 0), 2) AS rate_excl_tax,
+                    ROUND(pp.line_total / NULLIF(pp.quantity, 0), 2) AS rate_incl_tax
+                FROM purchase_products pp
+                JOIN purchases pu ON pu.id = pp.purchase_id
+                JOIN products p ON p.id = pp.product_id
+                JOIN suppliers s ON s.id = pu.supplier_id
+                LEFT JOIN ret_by_line r ON r.purchase_product_id = pp.id
+                WHERE pu.status = 'RECEIVED'
+                  AND pu.purchase_date BETWEEN :fromDate AND :toDate
+            ),
+            pair_agg AS (
+                SELECT
+                    product_uuid,
+                    MAX(product_code) AS product_code,
+                    MAX(part_no) AS part_no,
+                    MAX(product_name) AS product_name,
+                    MAX(unit) AS unit,
+                    MAX(available_stock) AS available_stock,
+                    supplier_uuid,
+                    MAX(supplier_name) AS supplier_name,
+                    MAX(supplier_code) AS supplier_code,
+                    MAX(supplier_phone) AS supplier_phone,
+                    COUNT(*) AS transaction_count,
+                    COALESCE(SUM(net_received_quantity), 0) AS total_net_qty,
+                    MAX(purchase_date) AS last_purchase_date,
+                    (ARRAY_AGG(purchase_number ORDER BY purchase_date DESC, purchase_id DESC))[1] AS last_purchase_reference,
+                    (ARRAY_AGG(rate_excl_tax ORDER BY purchase_date DESC, purchase_id DESC))[1] AS last_rate_excl_tax,
+                    (ARRAY_AGG(rate_incl_tax ORDER BY purchase_date DESC, purchase_id DESC))[1] AS last_rate_incl_tax,
+                    COALESCE(
+                        ROUND(SUM(rate_excl_tax * net_received_quantity) / NULLIF(SUM(net_received_quantity), 0), 2),
+                        (ARRAY_AGG(rate_excl_tax ORDER BY purchase_date DESC, purchase_id DESC))[1]
+                    ) AS weighted_avg_excl_tax,
+                    COALESCE(
+                        ROUND(SUM(rate_incl_tax * net_received_quantity) / NULLIF(SUM(net_received_quantity), 0), 2),
+                        (ARRAY_AGG(rate_incl_tax ORDER BY purchase_date DESC, purchase_id DESC))[1]
+                    ) AS weighted_avg_incl_tax,
+                    MIN(rate_excl_tax) AS min_rate_excl_tax,
+                    MAX(rate_excl_tax) AS max_rate_excl_tax
+                FROM received_lines
+                GROUP BY product_uuid, supplier_uuid
+            ),
+            ranked_pairs AS (
+                SELECT *,
+                    MIN(weighted_avg_excl_tax) OVER (PARTITION BY product_uuid) AS product_min_weighted_avg,
+                    MAX(last_purchase_date) OVER (PARTITION BY product_uuid) AS product_max_last_date,
+                    COUNT(*) OVER (PARTITION BY product_uuid) AS product_supplier_count
+                FROM pair_agg
+            ),
+            filtered_pairs AS (
+                SELECT *
+                FROM ranked_pairs
+                """ + filterWhere + "\n)\n";
+
+        Long totalObj = jdbcTemplate.queryForObject(
+                matrixCte + "SELECT COUNT(*) FROM filtered_pairs",
+                params,
+                Long.class
+        );
+        long totalElements = totalObj != null ? totalObj : 0L;
+        int totalPages = totalElements == 0 ? 0 : (int) Math.ceil((double) totalElements / size);
+
+        List<StockVelocityResponse.SupplierProductMatrixItem> items = jdbcTemplate.query(
+                matrixCte + """
+                SELECT
+                    product_uuid, product_code, part_no, product_name, unit, available_stock,
+                    supplier_uuid, supplier_name, supplier_code, supplier_phone,
+                    transaction_count, total_net_qty, last_purchase_date, last_purchase_reference,
+                    last_rate_excl_tax, last_rate_incl_tax, weighted_avg_excl_tax, weighted_avg_incl_tax,
+                    min_rate_excl_tax, max_rate_excl_tax,
+                    (weighted_avg_excl_tax IS NOT NULL AND weighted_avg_excl_tax = product_min_weighted_avg) AS lowest_for_product,
+                    (last_purchase_date IS NOT NULL AND last_purchase_date = product_max_last_date) AS most_recent_for_product,
+                    product_supplier_count
+                FROM filtered_pairs
+                ORDER BY\s""" + orderBy + "\nLIMIT :limit OFFSET :offset",
+                params,
+                (rs, rowNum) -> new StockVelocityResponse.SupplierProductMatrixItem(
+                        rs.getObject("product_uuid", UUID.class),
+                        rs.getString("product_code"),
+                        rs.getString("part_no"),
+                        rs.getString("product_name"),
+                        rs.getString("unit"),
+                        rs.getBigDecimal("available_stock"),
+                        rs.getObject("supplier_uuid", UUID.class),
+                        rs.getString("supplier_name"),
+                        rs.getString("supplier_code"),
+                        rs.getString("supplier_phone"),
+                        rs.getLong("transaction_count"),
+                        rs.getBigDecimal("total_net_qty"),
+                        rs.getObject("last_purchase_date", LocalDate.class),
+                        rs.getString("last_purchase_reference"),
+                        rs.getBigDecimal("last_rate_excl_tax"),
+                        rs.getBigDecimal("last_rate_incl_tax"),
+                        rs.getBigDecimal("weighted_avg_excl_tax"),
+                        rs.getBigDecimal("weighted_avg_incl_tax"),
+                        rs.getBigDecimal("min_rate_excl_tax"),
+                        rs.getBigDecimal("max_rate_excl_tax"),
+                        rs.getBoolean("lowest_for_product"),
+                        rs.getBoolean("most_recent_for_product"),
+                        rs.getLong("product_supplier_count")
+                )
+        );
+
+        return new StockVelocityResponse.SupplierProductMatrixResponse(
+                fromDate, toDate, items, page, size, totalElements, totalPages
+        );
     }
 }

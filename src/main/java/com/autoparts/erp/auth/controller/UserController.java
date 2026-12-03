@@ -122,7 +122,6 @@ public class UserController {
 	@AdminOnly
 	@RequiresPermission("USERS.UPDATE")
 	public ResponseEntity<UserResponse> update(@PathVariable UUID uuid, @Valid @RequestBody UserUpdateRequest request) {
-
 		return ResponseEntity.ok(userService.update(uuid, request));
 	}
 

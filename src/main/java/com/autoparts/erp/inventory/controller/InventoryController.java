@@ -10,6 +10,7 @@ import com.autoparts.erp.inventory.dto.InventoryStockResponse;
 import com.autoparts.erp.inventory.dto.InventorySummaryResponse;
 import com.autoparts.erp.inventory.dto.StockAdjustmentRequest;
 import com.autoparts.erp.inventory.dto.StockReconciliationRequest;
+import com.autoparts.erp.inventory.dto.StockVelocityResponse;
 import com.autoparts.erp.inventory.enums.InventoryMovementType;
 import com.autoparts.erp.inventory.service.InventoryService;
 
@@ -186,6 +187,105 @@ public class InventoryController {
         return inventoryService.adjustStock(
                 productUuid,
                 request
+        );
+    }
+
+    @RequiresPermission("INVENTORY.VIEW")
+    @GetMapping("/velocity")
+    public StockVelocityResponse getStockVelocity(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) UUID categoryUuid,
+            @RequestParam(required = false) UUID brandUuid,
+            @RequestParam(required = false) Boolean active,
+            @RequestParam(required = false) String stockStatus,
+            @RequestParam(required = false) String movementType,
+            @RequestParam(defaultValue = "unitsSoldDesc") String sortBy,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size
+    ) {
+        return inventoryService.getStockVelocity(
+                fromDate, toDate, search, categoryUuid, brandUuid, active,
+                stockStatus, movementType, sortBy, page, size, false
+        );
+    }
+
+    @RequiresPermission("INVENTORY.VIEW")
+    @GetMapping("/velocity/export")
+    public StockVelocityResponse exportStockVelocity(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) UUID categoryUuid,
+            @RequestParam(required = false) UUID brandUuid,
+            @RequestParam(required = false) Boolean active,
+            @RequestParam(required = false) String stockStatus,
+            @RequestParam(required = false) String movementType,
+            @RequestParam(defaultValue = "unitsSoldDesc") String sortBy
+    ) {
+        return inventoryService.getStockVelocity(
+                fromDate, toDate, search, categoryUuid, brandUuid, active,
+                stockStatus, movementType, sortBy, 0, 5000, true
+        );
+    }
+
+    @RequiresPermission("INVENTORY.VIEW")
+    @GetMapping("/velocity/{productUuid}")
+    public StockVelocityResponse.ProductVelocityDetailResponse getProductVelocityDetail(
+            @PathVariable UUID productUuid,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate
+    ) {
+        return inventoryService.getProductVelocityDetail(productUuid, fromDate, toDate);
+    }
+
+    @RequiresPermission("INVENTORY.VIEW")
+    @GetMapping("/velocity/{productUuid}/procurement")
+    public StockVelocityResponse.ProductProcurementResponse getProductProcurementIntelligence(
+            @PathVariable UUID productUuid,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(required = false) UUID supplierUuid,
+            @RequestParam(required = false) String search,
+            @RequestParam(defaultValue = "purchaseDateDesc") String sortBy,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size
+    ) {
+        return inventoryService.getProductProcurementIntelligence(
+                productUuid, fromDate, toDate, supplierUuid, search, sortBy, page, size, false
+        );
+    }
+
+    @RequiresPermission("INVENTORY.VIEW")
+    @GetMapping("/velocity/{productUuid}/procurement/export")
+    public StockVelocityResponse.ProductProcurementResponse exportProductProcurementIntelligence(
+            @PathVariable UUID productUuid,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(required = false) UUID supplierUuid,
+            @RequestParam(required = false) String search,
+            @RequestParam(defaultValue = "purchaseDateDesc") String sortBy
+    ) {
+        return inventoryService.getProductProcurementIntelligence(
+                productUuid, fromDate, toDate, supplierUuid, search, sortBy, 0, 5000, true
+        );
+    }
+
+    @RequiresPermission("INVENTORY.VIEW")
+    @GetMapping("/velocity/supplier-matrix")
+    public StockVelocityResponse.SupplierProductMatrixResponse getSupplierProductMatrix(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(required = false) UUID supplierUuid,
+            @RequestParam(required = false) UUID productUuid,
+            @RequestParam(required = false) String search,
+            @RequestParam(defaultValue = "productAsc") String sortBy,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size
+    ) {
+        return inventoryService.getSupplierProductMatrix(
+                fromDate, toDate, supplierUuid, productUuid, search, sortBy, page, size
         );
     }
 }

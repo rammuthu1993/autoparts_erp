@@ -10,29 +10,29 @@ import com.autoparts.erp.auth.model.Permission;
 
 public interface PermissionRepository {
 
-    List<Permission> findAll(String module, String search);
+	List<Permission> findAll(String module, String search);
 
-    Optional<Permission> findByUuid(UUID uuid);
+	Optional<Permission> findByUuid(UUID uuid);
 
-    Optional<Permission> findByCode(String code);
+	Optional<Permission> findByCode(String code);
 
-    List<Permission> findByCodes(Collection<String> codes);
+	List<Permission> findByCodes(Collection<String> codes);
 
-    List<Permission> findByRoleId(Long roleId);
+	List<Permission> findByRoleId(Long roleId);
 
-    List<Permission> findByRoleUuid(UUID roleUuid);
+	List<Permission> findByRoleUuid(UUID roleUuid);
 
-    Set<String> findPermissionCodesByRoleId(Long roleId);
+	Set<String> findPermissionCodesByRoleId(Long roleId);
 
-    Set<String> findPermissionCodesByRoleNames(Collection<String> roleNames);
+	Set<String> findPermissionCodesByRoleNames(Collection<String> roleNames);
 
-    Set<String> findPermissionCodesByUserId(Long userId);
+	Set<String> findPermissionCodesByUserId(Long userId);
 
-    Set<String> findRoleNamesByUserId(Long userId);
+	Set<String> findRoleNamesByUserId(Long userId);
 
-    Optional<Long> findRoleIdByUuid(UUID roleUuid);
+	Optional<Long> findRoleIdByUuid(UUID roleUuid);
 
-    Optional<String> findRoleNameByUuid(UUID roleUuid);
+	Optional<String> findRoleNameByUuid(UUID roleUuid);
 
-    void replaceRolePermissions(Long roleId, Collection<Long> permissionIds, Long assignedByUserId);
+	void replaceRolePermissions(Long roleId, Collection<Long> permissionIds, Long assignedByUserId);
 }
