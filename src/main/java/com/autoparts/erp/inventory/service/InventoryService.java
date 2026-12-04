@@ -12,8 +12,14 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
+import com.autoparts.erp.inventory.dto.VelocityThresholdSettings;
+import com.autoparts.erp.inventory.dto.StockVelocityResponse;
+import com.autoparts.erp.inventory.dto.InventorySummaryResponse;
 
 public interface InventoryService {
+
+    VelocityThresholdSettings getVelocityThresholdSettings();
+    VelocityThresholdSettings updateVelocityThresholdSettings(com.autoparts.erp.inventory.dto.VelocityThresholdUpdateRequest request);
 
     InventoryStock increaseStock(
             Long productId,
@@ -84,7 +90,7 @@ public interface InventoryService {
             String invoiceNumber
     );
 
-    com.autoparts.erp.inventory.dto.InventorySummaryResponse getInventorySummary();
+    InventorySummaryResponse getInventorySummary();
 
     PageResponse<InventoryStockResponse> findStockPaged(
             int page,
@@ -110,7 +116,7 @@ public interface InventoryService {
             Long salesReturnId
     );
 
-    default com.autoparts.erp.inventory.dto.StockVelocityResponse getStockVelocity(
+    default StockVelocityResponse getStockVelocity(
             LocalDate fromDate,
             LocalDate toDate,
             String search,
@@ -127,7 +133,7 @@ public interface InventoryService {
         return null;
     }
 
-    default com.autoparts.erp.inventory.dto.StockVelocityResponse.ProductVelocityDetailResponse getProductVelocityDetail(
+    default StockVelocityResponse.ProductVelocityDetailResponse getProductVelocityDetail(
             UUID productUuid,
             LocalDate fromDate,
             LocalDate toDate
@@ -135,7 +141,7 @@ public interface InventoryService {
         return null;
     }
 
-    default com.autoparts.erp.inventory.dto.StockVelocityResponse.ProductProcurementResponse getProductProcurementIntelligence(
+    default StockVelocityResponse.ProductProcurementResponse getProductProcurementIntelligence(
             UUID productUuid,
             LocalDate fromDate,
             LocalDate toDate,
@@ -149,7 +155,7 @@ public interface InventoryService {
         return null;
     }
 
-    default com.autoparts.erp.inventory.dto.StockVelocityResponse.SupplierProductMatrixResponse getSupplierProductMatrix(
+    default StockVelocityResponse.SupplierProductMatrixResponse getSupplierProductMatrix(
             LocalDate fromDate,
             LocalDate toDate,
             UUID supplierUuid,

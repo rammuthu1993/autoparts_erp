@@ -19,6 +19,8 @@ import jakarta.validation.Valid;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
+import com.autoparts.erp.inventory.dto.VelocityThresholdUpdateRequest;
+import com.autoparts.erp.inventory.dto.VelocityThresholdSettings;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -188,6 +190,19 @@ public class InventoryController {
                 productUuid,
                 request
         );
+    }
+
+    @RequiresPermission("INVENTORY.VIEW")
+    @GetMapping("/velocity/thresholds")
+    public VelocityThresholdSettings getVelocityThresholdSettings() {
+        return inventoryService.getVelocityThresholdSettings();
+    }
+
+    @RequiresPermission("INVENTORY.ADJUST")
+    @PutMapping("/velocity/thresholds")
+    public VelocityThresholdSettings updateVelocityThresholdSettings(
+            @Valid @RequestBody VelocityThresholdUpdateRequest request) {
+        return inventoryService.updateVelocityThresholdSettings(request);
     }
 
     @RequiresPermission("INVENTORY.VIEW")

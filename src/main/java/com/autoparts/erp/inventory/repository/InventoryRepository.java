@@ -10,8 +10,13 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import com.autoparts.erp.inventory.dto.VelocityThresholdSettings;
 
 public interface InventoryRepository {
+
+    VelocityThresholdSettings getVelocityThresholdSettings();
+    VelocityThresholdSettings updateVelocityThresholdSettings(com.autoparts.erp.inventory.dto.VelocityThresholdUpdateRequest request);
+
 
     Optional<InventoryStock> findStockByUuid(UUID productUuid);
 

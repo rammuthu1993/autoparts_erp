@@ -40,6 +40,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
+import com.autoparts.erp.inventory.dto.VelocityThresholdSettings;
+import com.autoparts.erp.inventory.dto.VelocityThresholdUpdateRequest;
 
 @Service
 @Transactional(readOnly = true)
@@ -68,6 +70,26 @@ public class InventoryServiceImpl implements InventoryService {
         this.repository = repository;
         this.auditLogService = auditLogService;
         this.businessZone = ZoneId.of(businessTimeZone);
+    }
+
+    @Override
+    @RequiresPermission("INVENTORY.VIEW")
+    public VelocityThresholdSettings getVelocityThresholdSettings() {
+        return repository.getVelocityThresholdSettings();
+    }
+
+    @Override
+    @Transactional
+    @RequiresPermission("INVENTORY.ADJUST")
+    public VelocityThresholdSettings updateVelocityThresholdSettings(
+            VelocityThresholdUpdateRequest request) {
+        if (request.fastDailyDemandThreshold().compareTo(request.mediumDailyDemandThreshold()) <= 0
+                || request.fastMinimumUnits() <= request.mediumMinimumUnits()
+                || request.fastSellingDays() < request.mediumSellingDays()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Fast thresholds must be stricter than Medium thresholds (selling days may be equal). ");
+        }
+        return repository.updateVelocityThresholdSettings(request);
     }
 
     // ---------------------------------------------------------

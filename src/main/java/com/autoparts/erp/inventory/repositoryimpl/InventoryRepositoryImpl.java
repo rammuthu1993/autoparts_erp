@@ -30,6 +30,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import com.autoparts.erp.inventory.dto.VelocityThresholdSettings;
+import com.autoparts.erp.inventory.dto.VelocityThresholdUpdateRequest;
 
 @Repository
 public class InventoryRepositoryImpl implements InventoryRepository {
@@ -591,12 +593,43 @@ public class InventoryRepositoryImpl implements InventoryRepository {
         jdbcTemplate.update(sql, new MapSqlParameterSource().addValue("qty", quantity).addValue("productId", productId));
     }
 
-    private static final String VELOCITY_CLASSIFICATION_RULES =
-            "Fast Moving: avg daily demand >= 0.50 or (>= 10 units across >= 3/period-scaled days); " +
-            "Medium Moving: avg daily demand >= 0.15 or (>= 3 units across >= 2/period-scaled days); " +
-            "Slow Moving: > 0 net units sold below Medium threshold; " +
-            "New Product: 0 net sales and added within period/last 30 days; " +
-            "Non Moving: 0 net sales on established products.";
+    @Override
+    public com.autoparts.erp.inventory.dto.VelocityThresholdSettings getVelocityThresholdSettings() {
+        return jdbcTemplate.queryForObject("""
+                SELECT fast_daily_demand_threshold, fast_minimum_units, fast_selling_days,
+                       medium_daily_demand_threshold, medium_minimum_units, medium_selling_days, updated_at
+                FROM stock_velocity_threshold_settings WHERE id = 1
+                """, new MapSqlParameterSource(), (rs, row) -> new com.autoparts.erp.inventory.dto.VelocityThresholdSettings(
+                rs.getBigDecimal("fast_daily_demand_threshold"), rs.getInt("fast_minimum_units"),
+                rs.getInt("fast_selling_days"), rs.getBigDecimal("medium_daily_demand_threshold"),
+                rs.getInt("medium_minimum_units"), rs.getInt("medium_selling_days"),
+                rs.getObject("updated_at", OffsetDateTime.class)));
+    }
+
+    @Override
+    public VelocityThresholdSettings updateVelocityThresholdSettings(
+            VelocityThresholdUpdateRequest request) {
+        jdbcTemplate.update("""
+                UPDATE stock_velocity_threshold_settings SET
+                  fast_daily_demand_threshold=:fd, fast_minimum_units=:fu, fast_selling_days=:fs,
+                  medium_daily_demand_threshold=:md, medium_minimum_units=:mu, medium_selling_days=:ms,
+                  updated_at=CURRENT_TIMESTAMP WHERE id=1
+                """, new MapSqlParameterSource()
+                .addValue("fd", request.fastDailyDemandThreshold()).addValue("fu", request.fastMinimumUnits())
+                .addValue("fs", request.fastSellingDays()).addValue("md", request.mediumDailyDemandThreshold())
+                .addValue("mu", request.mediumMinimumUnits()).addValue("ms", request.mediumSellingDays()));
+        return getVelocityThresholdSettings();
+    }
+
+    private static String classificationRules(com.autoparts.erp.inventory.dto.VelocityThresholdSettings t) {
+        return "Fast Moving: avg daily demand >= " + t.fastDailyDemandThreshold().stripTrailingZeros().toPlainString()
+                + " or (>= " + t.fastMinimumUnits() + " units across >= " + t.fastSellingDays() + "/period-scaled selling days); "
+                + "Medium Moving: avg daily demand >= " + t.mediumDailyDemandThreshold().stripTrailingZeros().toPlainString()
+                + " or (>= " + t.mediumMinimumUnits() + " units across >= " + t.mediumSellingDays() + "/period-scaled selling days); "
+                + "Slow Moving: > 0 net units sold below Medium threshold; "
+                + "New Product: 0 net sales and added within period/last 30 days; "
+                + "Non Moving: 0 net sales on established products.";
+    }
 
     private String velocityBaseCte(boolean singleProduct) {
         String productFilter = singleProduct
@@ -784,12 +817,12 @@ public class InventoryRepositoryImpl implements InventoryRepository {
                     END AS days_of_stock_cover,
                     CASE
                         WHEN b.units_sold > 0 AND (
-                            (b.units_sold / :periodDays) >= 0.50
-                            OR (b.units_sold >= 10 AND b.days_with_sales >= GREATEST(1, CEIL(:periodDays * 3 / 30)::bigint))
+                            (b.units_sold / :periodDays) >= :fastDailyDemandThreshold
+                            OR (b.units_sold >= :fastMinimumUnits AND b.days_with_sales >= GREATEST(1, CEIL(:periodDays * :fastSellingDays / 30)::bigint))
                         ) THEN 'FAST_MOVING'
                         WHEN b.units_sold > 0 AND (
-                            (b.units_sold / :periodDays) >= 0.15
-                            OR (b.units_sold >= 3 AND b.days_with_sales >= GREATEST(1, CEIL(:periodDays * 2 / 30)::bigint))
+                            (b.units_sold / :periodDays) >= :mediumDailyDemandThreshold
+                            OR (b.units_sold >= :mediumMinimumUnits AND b.days_with_sales >= GREATEST(1, CEIL(:periodDays * :mediumSellingDays / 30)::bigint))
                         ) THEN 'MEDIUM_MOVING'
                         WHEN b.units_sold > 0 THEN 'SLOW_MOVING'
                         WHEN b.created_date >= GREATEST(CAST(:fromDate AS date), (CAST(:toDate AS date) - 29)) THEN 'NEW_PRODUCT'
@@ -910,6 +943,7 @@ public class InventoryRepositoryImpl implements InventoryRepository {
             int size,
             boolean exportAll
     ) {
+        var thresholds = getVelocityThresholdSettings();
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("fromDate", fromDate)
                 .addValue("toDate", toDate)
@@ -920,6 +954,12 @@ public class InventoryRepositoryImpl implements InventoryRepository {
                 .addValue("prevFromTimestamp", prevFromTimestamp)
                 .addValue("prevToTimestamp", prevToTimestamp)
                 .addValue("periodDays", BigDecimal.valueOf(periodDays))
+                .addValue("fastDailyDemandThreshold", thresholds.fastDailyDemandThreshold())
+                .addValue("fastMinimumUnits", thresholds.fastMinimumUnits())
+                .addValue("fastSellingDays", thresholds.fastSellingDays())
+                .addValue("mediumDailyDemandThreshold", thresholds.mediumDailyDemandThreshold())
+                .addValue("mediumMinimumUnits", thresholds.mediumMinimumUnits())
+                .addValue("mediumSellingDays", thresholds.mediumSellingDays())
                 .addValue("businessTimeZone", businessTimeZone)
                 .addValue("search", search)
                 .addValue("categoryUuid", categoryUuid)
@@ -1002,7 +1042,7 @@ public class InventoryRepositoryImpl implements InventoryRepository {
                 prevToDate,
                 periodDays,
                 OffsetDateTime.now(),
-                VELOCITY_CLASSIFICATION_RULES,
+                classificationRules(getVelocityThresholdSettings()),
                 summary,
                 items,
                 page,
@@ -1026,6 +1066,7 @@ public class InventoryRepositoryImpl implements InventoryRepository {
             long periodDays,
             String businessTimeZone
     ) {
+        var thresholds = getVelocityThresholdSettings();
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("productUuid", productUuid)
                 .addValue("fromDate", fromDate)
@@ -1037,6 +1078,12 @@ public class InventoryRepositoryImpl implements InventoryRepository {
                 .addValue("prevFromTimestamp", prevFromTimestamp)
                 .addValue("prevToTimestamp", prevToTimestamp)
                 .addValue("periodDays", BigDecimal.valueOf(periodDays))
+                .addValue("fastDailyDemandThreshold", thresholds.fastDailyDemandThreshold())
+                .addValue("fastMinimumUnits", thresholds.fastMinimumUnits())
+                .addValue("fastSellingDays", thresholds.fastSellingDays())
+                .addValue("mediumDailyDemandThreshold", thresholds.mediumDailyDemandThreshold())
+                .addValue("mediumMinimumUnits", thresholds.mediumMinimumUnits())
+                .addValue("mediumSellingDays", thresholds.mediumSellingDays())
                 .addValue("businessTimeZone", businessTimeZone);
 
         String itemSql = velocityBaseCte(true) + " SELECT * FROM classified";
