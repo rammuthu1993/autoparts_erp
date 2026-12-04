@@ -28,7 +28,7 @@ public class ReportServiceImpl implements ReportService {
 
     @Override
     @Transactional(readOnly = true)
-    @RequiresPermission("REPORTS.VIEW")
+    @RequiresPermission("DASHBOARD.VIEW")
     public DashboardSummaryResponse getDashboardSummary(LocalDate fromDate, LocalDate toDate) {
         validateDateRange(fromDate, toDate);
         var fromTimestamp = fromDate.atStartOfDay(businessZone).toOffsetDateTime();

@@ -14,7 +14,6 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1/reports")
-@RequiresPermission("REPORTS.VIEW")
 public class ReportController {
     private final ReportService reportService;
 
@@ -22,6 +21,7 @@ public class ReportController {
         this.reportService = reportService;
     }
 
+    @RequiresPermission("DASHBOARD.VIEW")
     @GetMapping("/dashboard")
     public DashboardSummaryResponse getDashboardSummary(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
@@ -32,6 +32,7 @@ public class ReportController {
         return reportService.getDashboardSummary(fromDate, toDate);
     }
 
+    @RequiresPermission("REPORTS.VIEW")
     @GetMapping("/trends")
     public BusinessTrendResponse getBusinessTrends(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
