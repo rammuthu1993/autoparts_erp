@@ -21,6 +21,7 @@ public interface ProductService {
             String sortDir
     );
     ProductResponse findByUuid(UUID uuid);
+    ProductResponse findByBarcode(String barcode);
     ProductResponse update(UUID uuid, ProductUpdateRequest request);
     void deactivate(UUID uuid);
 }

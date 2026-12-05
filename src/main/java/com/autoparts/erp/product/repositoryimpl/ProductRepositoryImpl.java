@@ -286,6 +286,18 @@ public class ProductRepositoryImpl implements ProductRepository {
     }
 
     @Override
+    public Optional<Product> findActiveByBarcode(String barcode) {
+        return jdbcTemplate.query(
+                SELECT_PRODUCT + """
+                        WHERE p.active = TRUE
+                          AND LOWER(BTRIM(p.barcode)) = LOWER(:barcode)
+                        """,
+                new MapSqlParameterSource("barcode", barcode.trim()),
+                rowMapper
+        ).stream().findFirst();
+    }
+
+    @Override
     public Optional<Product> findByUuid(UUID uuid) {
         return jdbcTemplate.query(
                 SELECT_PRODUCT + " WHERE p.uuid = :uuid",

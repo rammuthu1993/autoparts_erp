@@ -74,6 +74,8 @@ public interface ProductRepository {
 
     Optional<Product> findByUuid(UUID uuid);
 
+    Optional<Product> findActiveByBarcode(String barcode);
+
     default boolean update(
             UUID uuid,
             String partNo,

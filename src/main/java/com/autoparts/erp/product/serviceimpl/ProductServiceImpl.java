@@ -211,6 +211,18 @@ public class ProductServiceImpl implements ProductService {
     }
 
     @Override
+    @SalesAccess
+    @RequiresPermission("PRODUCTS.VIEW")
+    public ProductResponse findByBarcode(String barcode) {
+        if (barcode == null || barcode.isBlank()) {
+            throw new ApiException(ProductErrorCode.PRODUCT_NOT_FOUND);
+        }
+        Product product = repository.findActiveByBarcode(barcode.trim())
+                .orElseThrow(() -> new ApiException(ProductErrorCode.PRODUCT_NOT_FOUND));
+        return toResponse(product);
+    }
+
+    @Override
     @Transactional
     @AdminOrManager
     @RequiresPermission("PRODUCTS.UPDATE")

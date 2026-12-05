@@ -85,6 +85,18 @@ public class ProductController {
         ));
     }
 
+    /**
+     * Exact, active-product barcode lookup for keyboard-wedge and camera scanners.
+     * The barcode is treated as an identifier; it is never fuzzy-matched.
+     */
+    @RequiresPermission("PRODUCTS.VIEW")
+    @GetMapping("/barcode/lookup")
+    public ResponseEntity<ProductResponse> lookupByBarcode(
+            @RequestParam("code") String barcode
+    ) {
+        return ResponseEntity.ok(productService.findByBarcode(barcode));
+    }
+
     @RequiresPermission("PRODUCTS.VIEW")
     @GetMapping("/{uuid}")
     public ResponseEntity<ProductResponse> findByUuid(@PathVariable UUID uuid) {
