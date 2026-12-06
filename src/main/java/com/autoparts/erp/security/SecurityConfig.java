@@ -77,12 +77,15 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain securityFilterChain(
-            HttpSecurity http
+            HttpSecurity http,
+            CorsConfigurationSource corsConfigurationSource
     ) throws Exception {
 
         http
 
-            .cors(Customizer.withDefaults())
+            // Use the configured source explicitly so CORS preflight is processed before
+            // authentication/authorization filters can reject it.
+            .cors(cors -> cors.configurationSource(corsConfigurationSource))
 
             .csrf(csrf -> csrf.disable())
 
@@ -126,6 +129,9 @@ public class SecurityConfig {
                 .dispatcherTypeMatchers(
                     DispatcherType.ERROR
                 ).permitAll()
+
+                // CORS preflight requests must reach the CORS processor without JWT authentication.
+                .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
 
                 // Public authentication & recovery endpoints.
                 .requestMatchers(
@@ -290,7 +296,7 @@ public class SecurityConfig {
 
     @Bean
     public CorsConfigurationSource corsConfigurationSource(
-            @Value("${app.security.cors.allowed-origins:http://localhost:4200,http://localhost:5173}")
+            @Value("${app.security.cors.allowed-origins:http://localhost:4200,http://127.0.0.1:4200,http://localhost:4300,http://127.0.0.1:4300,http://localhost:5173,http://127.0.0.1:5173}")
             String allowedOrigins) {
 
         CorsConfiguration configuration = new CorsConfiguration();
@@ -300,7 +306,9 @@ public class SecurityConfig {
                 .toList());
         configuration.setAllowedMethods(List.of(
                 "GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        configuration.setAllowedHeaders(List.of("*"));
+        configuration.setAllowedHeaders(List.of(
+                "Authorization", "Content-Type", "Accept", "X-Requested-With",
+                "X-Correlation-Id", "X-Request-Id"));
         configuration.setExposedHeaders(List.of("Location", "Retry-After", "X-Correlation-Id"));
         configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);

@@ -59,7 +59,14 @@ class SecurityArchitectureAndRbacIntegrationTest {
         );
         registry.add("JWT_SECRET", () -> validBase64Secret);
         registry.add("SARVAM_API_KEY", () -> "test-sarvam-key-placeholder");
-        registry.add("APP_CORS_ALLOWED_ORIGINS", () -> "http://localhost:3000,http://localhost:8080");
+        registry.add("app.security.bootstrap-admin.enabled", () -> "false");
+        registry.add("APP_CORS_ALLOWED_ORIGINS", () -> String.join(",",
+                "http://localhost:4200",
+                "http://127.0.0.1:4200",
+                "http://localhost:4300",
+                "http://127.0.0.1:4300",
+                "http://localhost:5173",
+                "http://127.0.0.1:5173"));
         registry.add("spring.flyway.enabled", () -> "false");
     }
 
@@ -105,6 +112,37 @@ class SecurityArchitectureAndRbacIntegrationTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(header().exists("X-Correlation-ID"))
                 .andExpect(jsonPath("$.error", containsString("Unauthorized")));
+    }
+
+    @Test
+    @DisplayName("CORS: Electron and browser development origins can preflight login with credentials")
+    void testLoginCorsPreflightAllowsDevelopmentOrigins() throws Exception {
+        for (String origin : List.of(
+                "http://localhost:4200",
+                "http://localhost:4300",
+                "http://127.0.0.1:4300")) {
+            mockMvc.perform(options("/api/v1/auth/login")
+                            .header("Origin", origin)
+                            .header("Access-Control-Request-Method", "POST")
+                            .header("Access-Control-Request-Headers", "content-type"))
+                    .andExpect(status().is2xxSuccessful())
+                    .andExpect(header().string("Access-Control-Allow-Origin", origin))
+                    .andExpect(header().string("Access-Control-Allow-Credentials", "true"))
+                    .andExpect(header().string("Access-Control-Allow-Methods", containsString("POST")))
+                    .andExpect(header().string("Access-Control-Allow-Headers", containsString("content-type")));
+        }
+    }
+
+    @Test
+    @DisplayName("CORS: disallowed origins do not receive permissive login preflight headers")
+    void testLoginCorsPreflightRejectsDisallowedOrigin() throws Exception {
+        mockMvc.perform(options("/api/v1/auth/login")
+                        .header("Origin", "https://untrusted.example")
+                        .header("Access-Control-Request-Method", "POST")
+                        .header("Access-Control-Request-Headers", "content-type"))
+                .andExpect(status().isForbidden())
+                .andExpect(header().doesNotExist("Access-Control-Allow-Origin"))
+                .andExpect(header().doesNotExist("Access-Control-Allow-Credentials"));
     }
 
     // =========================================================================

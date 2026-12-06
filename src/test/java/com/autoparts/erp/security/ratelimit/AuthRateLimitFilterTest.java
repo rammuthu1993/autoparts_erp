@@ -47,9 +47,10 @@ class AuthRateLimitFilterTest {
     }
 
     @Test
-    @DisplayName("Filter completely bypasses non-POST requests to auth path")
-    void shouldBypassNonPostRequestsOnAuthPath() throws ServletException, IOException {
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/auth/login");
+    @DisplayName("Filter bypasses OPTIONS login preflight without consuming a login permit")
+    void shouldBypassOptionsLoginPreflightWithoutConsumingPermit() throws ServletException, IOException {
+        MockHttpServletRequest request = new MockHttpServletRequest("OPTIONS", "/api/v1/auth/login");
+        request.setRemoteAddr("10.10.10.1");
         MockHttpServletResponse response = new MockHttpServletResponse();
         AtomicBoolean chainCalled = new AtomicBoolean(false);
 
@@ -57,6 +58,13 @@ class AuthRateLimitFilterTest {
 
         assertTrue(chainCalled.get());
         assertNull(response.getHeader(AuthRateLimitFilter.HEADER_RATE_LIMIT_LIMIT));
+
+        MockHttpServletRequest loginRequest = new MockHttpServletRequest("POST", "/api/v1/auth/login");
+        loginRequest.setRemoteAddr("10.10.10.1");
+        MockHttpServletResponse loginResponse = new MockHttpServletResponse();
+        filter.doFilter(loginRequest, loginResponse, (req, res) -> {});
+
+        assertEquals("1", loginResponse.getHeader(AuthRateLimitFilter.HEADER_RATE_LIMIT_REMAINING));
     }
 
     @Test
