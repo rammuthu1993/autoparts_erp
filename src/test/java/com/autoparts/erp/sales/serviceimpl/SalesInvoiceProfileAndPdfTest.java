@@ -251,6 +251,9 @@ class SalesInvoiceProfileAndPdfTest {
                 assertTrue(text.contains("Muthu Auto Spares"), "PDF should contain seller name");
                 assertTrue(text.contains("33AABCU9603R1ZM"), "PDF should contain seller GSTIN");
                 assertTrue(text.contains("INV-2026-0001"), "PDF should contain invoice number");
+                assertTrue(text.contains("Part No."), "PDF should contain Part No. column header");
+                assertFalse(text.contains("87083000"), "PDF should not contain HSN code");
+                assertTrue(text.contains("PN-0001"), "PDF should contain first partNo");
                 assertTrue(text.contains("BP-0001"), "PDF should contain first product");
                 assertTrue(text.contains("BP-" + String.format("%04d", count)), "PDF should contain last product");
                 assertTrue(text.contains("Page " + pages + " of " + pages), "PDF should stamp Page X of N footer");
@@ -264,6 +267,7 @@ class SalesInvoiceProfileAndPdfTest {
             products.add(new SalesProductResponse(
                 UUID.randomUUID(), UUID.randomUUID(),
                 "BP-" + String.format("%04d", i),
+                "PN-" + String.format("%04d", i),
                 "Brake Pad Heavy Duty Set #" + i + " for Commercial Axle Assembly",
                 BigDecimal.ONE, "PCS", new BigDecimal("1000.00"), BigDecimal.ZERO,
                 new BigDecimal("1000.00"), "87083000", new BigDecimal("18.00"),

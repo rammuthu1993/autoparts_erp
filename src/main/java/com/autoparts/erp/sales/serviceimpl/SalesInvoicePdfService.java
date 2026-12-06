@@ -152,28 +152,15 @@ public class SalesInvoicePdfService {
         c.y -= 10f;
     }
 
-    private float[] columnWidths(PdfCursor c, boolean showHsn) {
-        // Sl, Desc, HSN(opt), Qty, Rate, Disc, GST%, Tax, Total
+    private float[] columnWidths(PdfCursor c) {
+        // Sl, Part No., Description, Qty, Rate, Disc, GST%, Tax, Total
         float w = c.contentWidth;
-        if (showHsn) {
-            return new float[]{
-                w * 0.05f, // #
-                w * 0.30f, // Desc
-                w * 0.10f, // HSN
-                w * 0.10f, // Qty
-                w * 0.10f, // Rate
-                w * 0.08f, // Disc
-                w * 0.06f, // GST%
-                w * 0.09f, // Tax
-                w * 0.12f  // Total
-            };
-        }
         return new float[]{
             w * 0.05f, // #
-            w * 0.38f, // Desc
-            0f,        // HSN hidden
-            w * 0.11f, // Qty
-            w * 0.11f, // Rate
+            w * 0.14f, // Part No.
+            w * 0.27f, // Description
+            w * 0.09f, // Qty
+            w * 0.10f, // Rate
             w * 0.08f, // Disc
             w * 0.06f, // GST%
             w * 0.09f, // Tax
@@ -182,8 +169,7 @@ public class SalesInvoicePdfService {
     }
 
     private void drawTableHeader(PdfCursor c, SalesResponse sale) throws IOException {
-        boolean showHsn = sale.invoiceSettings() == null || sale.invoiceSettings().showHsnSac();
-        float[] cols = columnWidths(c, showHsn);
+        float[] cols = columnWidths(c);
         float headerHeight = 18f;
 
         c.stream.setNonStrokingColor(new Color(241, 245, 249));
@@ -191,13 +177,10 @@ public class SalesInvoicePdfService {
         c.stream.fill();
         c.stream.setNonStrokingColor(Color.BLACK);
 
-        String[] headers = showHsn
-                ? new String[]{"#", "Description / Code", "HSN", "Qty", "Rate", "Disc", "GST%", "Tax", "Total"}
-                : new String[]{"#", "Description / Code", "", "Qty", "Rate", "Disc", "GST%", "Tax", "Total"};
+        String[] headers = new String[]{"#", "Part No.", "Item Description", "Qty", "Rate", "Disc", "GST%", "Tax", "Total"};
 
         float x = MARGIN;
         for (int i = 0; i < headers.length; i++) {
-            if (cols[i] <= 0) continue;
             boolean right = i >= 3;
             drawCellText(c, headers[i], FONT_BOLD, 8f, x, c.y - 9f, cols[i], right);
             x += cols[i];
@@ -207,12 +190,15 @@ public class SalesInvoicePdfService {
     }
 
     private void drawProductRow(PdfCursor c, SalesResponse sale, int slNo, SalesProductResponse item) throws IOException {
-        boolean showHsn = sale.invoiceSettings() == null || sale.invoiceSettings().showHsnSac();
-        float[] cols = columnWidths(c, showHsn);
+        float[] cols = columnWidths(c);
 
-        String desc = safe(item.productName()) + (hasText(item.productCode()) ? " [" + item.productCode() + "]" : "");
-        List<String> descLines = wrapText(desc, FONT_REGULAR, 8f, cols[1] - 6f);
-        float rowHeight = Math.max(16f, descLines.size() * 10f + 5f);
+        String partNo = hasText(item.partNo()) ? item.partNo() : (hasText(item.productCode()) ? item.productCode() : "-");
+        String desc = safe(item.productName())
+                + (hasText(item.productCode()) && !Objects.equals(item.productCode(), partNo) ? " [" + item.productCode() + "]" : "");
+        List<String> partLines = wrapText(partNo, FONT_REGULAR, 8f, cols[1] - 6f);
+        List<String> descLines = wrapText(desc, FONT_REGULAR, 8f, cols[2] - 6f);
+        int maxLines = Math.max(partLines.size(), descLines.size());
+        float rowHeight = Math.max(16f, maxLines * 10f + 5f);
 
         if (c.y - rowHeight < BOTTOM_MARGIN) {
             c.newPage();
@@ -226,17 +212,19 @@ public class SalesInvoicePdfService {
         drawCellText(c, String.valueOf(slNo), FONT_REGULAR, 8f, x, textY, cols[0], false);
         x += cols[0];
 
+        float partY = textY;
+        for (String line : partLines) {
+            drawText(c, line, FONT_REGULAR, 8f, x + 3f, partY, Color.BLACK);
+            partY -= 10f;
+        }
+        x += cols[1];
+
         float descY = textY;
         for (String line : descLines) {
             drawText(c, line, FONT_REGULAR, 8f, x + 3f, descY, Color.BLACK);
             descY -= 10f;
         }
-        x += cols[1];
-
-        if (showHsn) {
-            drawCellText(c, hasText(item.hsnCode()) ? item.hsnCode() : "-", FONT_REGULAR, 8f, x, textY, cols[2], false);
-            x += cols[2];
-        }
+        x += cols[2];
 
         String qtyStr = formatQty(item.quantity()) + (hasText(item.unit()) ? " " + item.unit() : "");
         drawCellText(c, qtyStr, FONT_REGULAR, 8f, x, textY, cols[3], true);
@@ -272,8 +260,23 @@ public class SalesInvoicePdfService {
         }
 
         c.y -= 10f;
+        float summaryStartY = c.y;
         float boxWidth = 210f;
         float boxX = MARGIN + c.contentWidth - boxWidth;
+
+        // Left-side Payment Summary
+        float payY = summaryStartY;
+        drawText(c, "Payment Summary", FONT_BOLD, 8.5f, MARGIN, payY, Color.BLACK);
+        payY -= 12f;
+        payY = drawKeyVal(c, MARGIN, payY, "Paid: ", formatMoney(sale.paidAmount()));
+        payY = drawKeyVal(c, MARGIN, payY, "Balance Due: ", formatMoney(sale.balanceAmount()));
+        payY = drawKeyVal(c, MARGIN, payY, "Payment Status: ", sale.paymentStatus() != null ? sale.paymentStatus().name() : "UNPAID");
+        if (hasText(sale.notes())) {
+            for (String line : wrapText("Notes: " + sale.notes(), FONT_REGULAR, 8f, c.contentWidth - boxWidth - 18f)) {
+                drawText(c, line, FONT_REGULAR, 8f, MARGIN, payY, new Color(71, 85, 105));
+                payY -= 10f;
+            }
+        }
 
         c.y = drawTotalRow(c, boxX, boxWidth, "Subtotal", formatMoney(sale.subtotal()), false);
         c.y = drawTotalRow(c, boxX, boxWidth, "Discount", formatMoney(sale.discountAmount()), false);
@@ -292,7 +295,7 @@ public class SalesInvoicePdfService {
         drawHorizontalLine(c, c.y + 6f);
         c.y = drawTotalRow(c, boxX, boxWidth, "Grand Total (INR)", formatMoney(sale.grandTotal()), true);
 
-        c.y -= 10f;
+        c.y = Math.min(c.y, payY) - 8f;
         drawText(c, "Amount in Words: " + amountInWordsInr(sale.grandTotal()), FONT_BOLD, 8.5f, MARGIN, c.y, Color.BLACK);
         c.y -= 14f;
 
@@ -305,6 +308,8 @@ public class SalesInvoicePdfService {
             drawText(c, line, FONT_REGULAR, 7.5f, MARGIN, c.y, new Color(71, 85, 105));
             c.y -= 9.5f;
         }
+        drawText(c, "Declaration: We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct. (E. & O.E.)", FONT_REGULAR, 7.5f, MARGIN, c.y, new Color(71, 85, 105));
+        c.y -= 10f;
 
         c.y -= 22f;
         drawText(c, "Customer Signature", FONT_REGULAR, 8f, MARGIN, c.y, Color.BLACK);
@@ -440,8 +445,50 @@ public class SalesInvoicePdfService {
 
     private String amountInWordsInr(BigDecimal amount) {
         if (amount == null) return "INR Zero Only";
-        long rupees = amount.setScale(0, RoundingMode.HALF_UP).longValue();
-        return "INR " + rupees + " Only";
+        BigDecimal scaled = amount.setScale(2, RoundingMode.HALF_UP);
+        long rupees = scaled.longValue();
+        int paise = scaled.remainder(BigDecimal.ONE).movePointRight(2).abs().intValue();
+        String words = "INR " + numberToIndianWords(rupees);
+        if (paise > 0) {
+            words += " and " + numberToIndianWords(paise) + " Paise";
+        }
+        return words + " Only";
+    }
+
+    private static String numberToIndianWords(long n) {
+        if (n == 0) return "Zero";
+        if (n < 0) return "Minus " + numberToIndianWords(-n);
+        String[] units = {"", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
+                "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"};
+        String[] tens = {"", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"};
+
+        StringBuilder sb = new StringBuilder();
+        if (n >= 10_000_000) {
+            sb.append(numberToIndianWords(n / 10_000_000)).append(" Crore ");
+            n %= 10_000_000;
+        }
+        if (n >= 100_000) {
+            sb.append(twoDigitsToWords((int) (n / 100_000), units, tens)).append(" Lakh ");
+            n %= 100_000;
+        }
+        if (n >= 1_000) {
+            sb.append(twoDigitsToWords((int) (n / 1_000), units, tens)).append(" Thousand ");
+            n %= 1_000;
+        }
+        if (n >= 100) {
+            sb.append(units[(int) (n / 100)]).append(" Hundred ");
+            n %= 100;
+        }
+        if (n > 0) {
+            if (!sb.isEmpty()) sb.append("and ");
+            sb.append(twoDigitsToWords((int) n, units, tens));
+        }
+        return sb.toString().trim();
+    }
+
+    private static String twoDigitsToWords(int n, String[] units, String[] tens) {
+        if (n < 20) return units[n];
+        return tens[n / 10] + (n % 10 != 0 ? " " + units[n % 10] : "");
     }
 
     private static boolean hasText(String s) {

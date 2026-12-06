@@ -525,7 +525,7 @@ public class SalesRepositoryImpl implements SalesRepository {
         String sql = """
             SELECT
                 sp.id, sp.uuid, sp.sale_id, sp.product_id, p.uuid AS product_uuid,
-                sp.product_code, sp.product_name, sp.quantity, sp.unit, sp.unit_price,
+                sp.product_code, p.part_no, sp.product_name, sp.quantity, sp.unit, sp.unit_price,
                 sp.discount_amount, sp.taxable_amount, sp.hsn_code,
                 sp.gst_rate, sp.cgst_rate, sp.sgst_rate, sp.igst_rate,
                 sp.cgst_amount, sp.sgst_amount, sp.igst_amount, sp.total_tax_amount,
@@ -545,7 +545,7 @@ public class SalesRepositoryImpl implements SalesRepository {
         String sql = """
             SELECT
                 sp.id, sp.uuid, sp.sale_id, sp.product_id, p.uuid AS product_uuid,
-                sp.product_code, sp.product_name, sp.quantity, sp.unit, sp.unit_price,
+                sp.product_code, p.part_no, sp.product_name, sp.quantity, sp.unit, sp.unit_price,
                 sp.discount_amount, sp.taxable_amount, sp.hsn_code,
                 sp.gst_rate, sp.cgst_rate, sp.sgst_rate, sp.igst_rate,
                 sp.cgst_amount, sp.sgst_amount, sp.igst_amount, sp.total_tax_amount,
@@ -571,6 +571,7 @@ public class SalesRepositoryImpl implements SalesRepository {
             rs.getLong("product_id"),
             rs.getObject("product_uuid", UUID.class),
             rs.getString("product_code"),
+            rs.getString("part_no"),
             rs.getString("product_name"),
             rs.getBigDecimal("quantity"),
             rs.getString("unit"),
