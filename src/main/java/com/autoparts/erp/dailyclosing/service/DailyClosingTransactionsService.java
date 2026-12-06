@@ -57,7 +57,7 @@ public class DailyClosingTransactionsService {
                        s.status AS status
                 FROM sales_payments sp
                 JOIN sales s ON s.id = sp.sale_id
-                LEFT JOIN users u ON u.id = sp.created_by
+                LEFT JOIN users u ON u.id = s.created_by
                 WHERE sp.payment_date >= :start AND sp.payment_date < :end
                   AND s.status = 'COMPLETED'
 
@@ -67,15 +67,15 @@ public class DailyClosingTransactionsService {
                        COALESCE(sr.reference_number, sr.uuid::text) AS tx_number,
                        'SALES_REFUND' AS tx_type,
                        s.invoice_number AS ref_doc,
-                       sr.refund_method AS payment_method,
-                       COALESCE(sr.fund_type, CASE WHEN sr.refund_method = 'CASH' THEN 'PETTY_CASH' ELSE 'ACCOUNT' END) AS cash_account,
+                       sr.payment_method AS payment_method,
+                       COALESCE(sr.fund_type, CASE WHEN sr.payment_method = 'CASH' THEN 'PETTY_CASH' ELSE 'ACCOUNT' END) AS cash_account,
                        sr.amount AS amount,
                        COALESCE(u.username, 'system') AS username,
                        'COMPLETED' AS status
                 FROM sales_refunds sr
                 JOIN sales_returns ret ON ret.id = sr.sales_return_id
                 JOIN sales s ON s.id = ret.sale_id
-                LEFT JOIN users u ON u.id = sr.created_by
+                LEFT JOIN users u ON u.id = s.created_by
                 WHERE sr.refund_date >= :start AND sr.refund_date < :end
 
                 UNION ALL

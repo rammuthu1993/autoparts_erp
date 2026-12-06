@@ -261,14 +261,40 @@ class SalesInvoiceProfileAndPdfTest {
         }
     }
 
+    @Test
+    void paginatesOversizedProductDescriptionsAndLongInvoiceFooterContent() throws Exception {
+        String longDescription = "Brake assembly specification ".repeat(180);
+        String longTerms = "Warranty and return conditions apply as stated in the signed purchase agreement. ".repeat(180);
+        String longNotes = "Customer delivery and installation instructions. ".repeat(80);
+        SalesResponse sale = buildPdfSalesResponse(1, longDescription, longNotes, longTerms);
+
+        byte[] pdfBytes = pdfService.generateInvoicePdf(sale);
+        try (PDDocument doc = Loader.loadPDF(pdfBytes)) {
+            assertTrue(doc.getNumberOfPages() >= 3, "Oversized item and footer content should continue onto additional pages");
+            String text = new PDFTextStripper().getText(doc);
+            assertTrue(text.contains("Brake assembly specification"));
+            assertTrue(text.contains("Warranty and return conditions"));
+            assertTrue(text.contains("Customer delivery and installation instructions"));
+            assertTrue(text.contains("Authorized Signatory"));
+            assertTrue(text.contains("Page " + doc.getNumberOfPages() + " of " + doc.getNumberOfPages()));
+        }
+    }
+
     private SalesResponse buildPdfSalesResponse(int count) {
+        return buildPdfSalesResponse(count,
+            null,
+            "Deliver before 5 PM",
+            "1. Goods once sold cannot be returned without bill.");
+    }
+
+    private SalesResponse buildPdfSalesResponse(int count, String description, String notes, String terms) {
         List<SalesProductResponse> products = new ArrayList<>();
         for (int i = 1; i <= count; i++) {
             products.add(new SalesProductResponse(
                 UUID.randomUUID(), UUID.randomUUID(),
                 "BP-" + String.format("%04d", i),
                 "PN-" + String.format("%04d", i),
-                "Brake Pad Heavy Duty Set #" + i + " for Commercial Axle Assembly",
+                description != null ? description : "Brake Pad Heavy Duty Set #" + i + " for Commercial Axle Assembly",
                 BigDecimal.ONE, "PCS", new BigDecimal("1000.00"), BigDecimal.ZERO,
                 new BigDecimal("1000.00"), "87083000", new BigDecimal("18.00"),
                 new BigDecimal("9.00"), new BigDecimal("9.00"), BigDecimal.ZERO,
@@ -290,7 +316,7 @@ class SalesInvoiceProfileAndPdfTest {
             tax, grandTotal, BigDecimal.ZERO, BigDecimal.ZERO, grandTotal,
             SalesStatus.COMPLETED, SalesPaymentStatus.UNPAID, SalesReturnStatus.NO_RETURNS,
             BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
-            "Deliver before 5 PM", null, products, List.of(),
+            notes, null, products, List.of(),
             OffsetDateTime.now(), OffsetDateTime.now(),
             new SalesResponse.SellerProfileSnapshot(
                 "Muthu Auto Spares", "Muthu Auto Spares Pvt Ltd", "33AABCU9603R1ZM",
@@ -300,7 +326,7 @@ class SalesInvoiceProfileAndPdfTest {
             ),
             new SalesResponse.InvoiceDocumentSettings(
                 "A4", 2, true, true,
-                "1. Goods once sold cannot be returned without bill.",
+                terms,
                 "Thank you for your business!"
             ),
             new SalesResponse.InvoiceValidationStatus(true, true, "TAX INVOICE", List.of())

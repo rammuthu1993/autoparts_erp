@@ -1268,8 +1268,7 @@ public class SalesServiceImpl implements SalesService {
                 );
             } else if (refund.paymentMethod() != PaymentMethod.CREDIT
                     && refund.status() == CancellationRefundStatus.SUCCESSFUL) {
-                try {
-                    cashRegisterService.recordTransactionMovement(
+                                    cashRegisterService.recordTransactionMovement(
                         FundType.ACCOUNT,
                         CashMovementType.OUT,
                         CashMovementSourceType.SALES_CANCELLATION_REFUND,
@@ -1277,9 +1276,6 @@ public class SalesServiceImpl implements SalesService {
                         refund.amount(),
                         "Invoice cancellation refund (" + refund.paymentMethod().name() + ") for " + sale.invoiceNumber()
                     );
-                } catch (IllegalStateException ex) {
-                    logger.debug("Skipping Account movement for legacy cancellation refund {}: {}", refund.uuid(), ex.getMessage());
-                }
             }
         }
 
@@ -2304,8 +2300,7 @@ public class SalesServiceImpl implements SalesService {
                 description
             );
         } else {
-            try {
-                cashRegisterService.recordTransactionMovement(
+                            cashRegisterService.recordTransactionMovement(
                     targetFund,
                     CashMovementType.IN,
                     CashMovementSourceType.SALE_PAYMENT,
@@ -2313,9 +2308,6 @@ public class SalesServiceImpl implements SalesService {
                     payment.amount(),
                     description
                 );
-            } catch (IllegalStateException ex) {
-                logger.debug("Skipping Account movement for payment {} without open Account session: {}", payment.uuid(), ex.getMessage());
-            }
         }
     }
 

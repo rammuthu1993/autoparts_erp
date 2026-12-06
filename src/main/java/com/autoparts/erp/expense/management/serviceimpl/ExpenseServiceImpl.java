@@ -96,25 +96,16 @@ public class ExpenseServiceImpl implements ExpenseService {
 
         Expense created = expenseRepository.create(expense);
 
-        if (request.fundType() != null || created.paymentMethod() == ExpensePaymentMethod.CASH) {
-            cashRegisterService.recordTransactionMovement(
-                resolvedFund,
-                CashMovementType.OUT,
-                CashMovementSourceType.EXPENSE,
-                created.uuid(),
-                created.amount(),
-                "Expense (" + resolvedFund.name() + "): " + created.title()
-            );
-        } else {
-            recordMovementIfSessionOpen(
-                resolvedFund,
-                CashMovementType.OUT,
-                CashMovementSourceType.EXPENSE,
-                created.uuid(),
-                created.amount(),
-                "Expense (" + resolvedFund.name() + "): " + created.title()
-            );
-        }
+        // Persist the expense and its fund movement atomically. Never silently
+        // omit an Account movement merely because an Account session is closed.
+        cashRegisterService.recordTransactionMovement(
+            resolvedFund,
+            CashMovementType.OUT,
+            CashMovementSourceType.EXPENSE,
+            created.uuid(),
+            created.amount(),
+            "Expense (" + resolvedFund.name() + "): " + created.title()
+        );
 
         auditLogService.log(
             "CREATE",
@@ -275,15 +266,13 @@ public class ExpenseServiceImpl implements ExpenseService {
             ? existing.fundType()
             : (existing.paymentMethod() == ExpensePaymentMethod.CASH ? FundType.PETTY_CASH : null);
         if (originalFund != null) {
-            if (existing.paymentMethod() == ExpensePaymentMethod.CASH || hasOpenSession(originalFund)) {
-                recordCashAdjustment(
-                    originalFund,
-                    CashMovementType.IN,
-                    existing.amount(),
-                    existing.uuid(),
-                    "Expense cancelled and reversed"
-                );
-            }
+            recordCashAdjustment(
+                originalFund,
+                CashMovementType.IN,
+                existing.amount(),
+                existing.uuid(),
+                "Expense cancelled and reversed"
+            );
         }
 
         Map<String, Object> newValues = new LinkedHashMap<>();
@@ -329,22 +318,18 @@ public class ExpenseServiceImpl implements ExpenseService {
             int comparison = updated.amount().compareTo(existing.amount());
             if (comparison > 0) {
                 BigDecimal difference = updated.amount().subtract(existing.amount());
-                if (updated.paymentMethod() == ExpensePaymentMethod.CASH || hasOpenSession(newFund)) {
-                    recordCashAdjustment(newFund, CashMovementType.OUT, difference, existing.uuid(), "Additional expense amount");
-                }
+                recordCashAdjustment(newFund, CashMovementType.OUT, difference, existing.uuid(), "Additional expense amount");
             } else if (comparison < 0) {
                 BigDecimal difference = existing.amount().subtract(updated.amount());
-                if (updated.paymentMethod() == ExpensePaymentMethod.CASH || hasOpenSession(newFund)) {
-                    recordCashAdjustment(newFund, CashMovementType.IN, difference, existing.uuid(), "Expense amount reduced");
-                }
+                recordCashAdjustment(newFund, CashMovementType.IN, difference, existing.uuid(), "Expense amount reduced");
             }
             return;
         }
 
-        if (oldFund != null && (existing.paymentMethod() == ExpensePaymentMethod.CASH || hasOpenSession(oldFund))) {
+        if (oldFund != null) {
             recordCashAdjustment(oldFund, CashMovementType.IN, existing.amount(), existing.uuid(), "Expense reversed due to fund change");
         }
-        if (newFund != null && (updated.paymentMethod() == ExpensePaymentMethod.CASH || hasOpenSession(newFund))) {
+        if (newFund != null) {
             recordCashAdjustment(newFund, CashMovementType.OUT, updated.amount(), existing.uuid(), "Expense moved to " + newFund.name());
         }
     }
@@ -375,24 +360,6 @@ public class ExpenseServiceImpl implements ExpenseService {
             return requested;
         }
         return method == ExpensePaymentMethod.CASH ? FundType.PETTY_CASH : FundType.ACCOUNT;
-    }
-
-    private boolean hasOpenSession(FundType fundType) {
-        return cashRegisterService.findActiveSessions().stream()
-            .anyMatch(s -> s.fundType() == fundType);
-    }
-
-    private void recordMovementIfSessionOpen(
-        FundType fundType,
-        CashMovementType movementType,
-        CashMovementSourceType sourceType,
-        UUID sourceUuid,
-        BigDecimal amount,
-        String description
-    ) {
-        if (hasOpenSession(fundType)) {
-            cashRegisterService.recordTransactionMovement(fundType, movementType, sourceType, sourceUuid, amount, description);
-        }
     }
 
     private ExpenseCategory getActiveCategory(UUID categoryUuid) {

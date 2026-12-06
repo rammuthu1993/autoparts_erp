@@ -153,28 +153,17 @@ public class PurchasePaymentServiceImpl
         PurchasePayment savedPayment =
             repository.create(payment);
 
-        // 10. Update Cash Register / Fund balance.
-        if (request.fundType() != null || "CASH".equals(request.paymentMethod().name())) {
-            cashRegisterService.recordTransactionMovement(
-                resolvedFund,
-                CashMovementType.OUT,
-                CashMovementSourceType.PURCHASE_PAYMENT,
-                savedPayment.uuid(),
-                savedPayment.amount(),
-                "Supplier payment (" + resolvedFund.name() + ") for purchase "
-                    + purchase.purchaseNumber()
-            );
-        } else if (cashRegisterService.findActiveSessions().stream().anyMatch(s -> s.fundType() == resolvedFund)) {
-            cashRegisterService.recordTransactionMovement(
-                resolvedFund,
-                CashMovementType.OUT,
-                CashMovementSourceType.PURCHASE_PAYMENT,
-                savedPayment.uuid(),
-                savedPayment.amount(),
-                "Supplier payment (" + resolvedFund.name() + ") for purchase "
-                    + purchase.purchaseNumber()
-            );
-        }
+        // 10. Post the fund movement in the same database transaction as the payment.
+        // A payment must never be committed without its corresponding fund-ledger entry.
+        cashRegisterService.recordTransactionMovement(
+            resolvedFund,
+            CashMovementType.OUT,
+            CashMovementSourceType.PURCHASE_PAYMENT,
+            savedPayment.uuid(),
+            savedPayment.amount(),
+            "Supplier payment (" + resolvedFund.name() + ") for purchase "
+                + purchase.purchaseNumber()
+        );
 
         log.info(
             "Purchase payment recorded successfully. Purchase UUID: {}, Payment UUID: {}",

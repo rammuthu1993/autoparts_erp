@@ -611,8 +611,7 @@ public class SalesReturnServiceImpl implements SalesReturnService {
                             + salesReturn.uuid()
             );
         } else {
-            try {
-                cashRegisterService.recordTransactionMovement(
+                            cashRegisterService.recordTransactionMovement(
                         resolvedFund,
                         CashMovementType.OUT,
                         CashMovementSourceType.SALES_REFUND,
@@ -621,10 +620,6 @@ public class SalesReturnServiceImpl implements SalesReturnService {
                         "Sales refund (" + refund.paymentMethod().name() + ") - Return UUID: "
                                 + salesReturn.uuid()
                 );
-            } catch (IllegalStateException ex) {
-                logger.debug("Skipping Account movement for sales refund {} without open Account session: {}",
-                        refund.uuid(), ex.getMessage());
-            }
         }
 
         BigDecimal newRefundedAmount =

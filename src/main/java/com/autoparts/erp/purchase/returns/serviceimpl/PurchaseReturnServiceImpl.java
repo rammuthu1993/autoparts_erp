@@ -420,8 +420,7 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
                 "Refund received from supplier (" + request.paymentMethod().name() + ")"
             );
         } else {
-            try {
-                cashRegisterService.recordTransactionMovement(
+                            cashRegisterService.recordTransactionMovement(
                     resolvedFund,
                     CashMovementType.IN,
                     CashMovementSourceType.SUPPLIER_REFUND,
@@ -429,9 +428,6 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
                     amount,
                     "Refund received from supplier (" + request.paymentMethod().name() + ")"
                 );
-            } catch (IllegalStateException ex) {
-                // Preserve legacy behavior when Account session is not open for non-CASH refunds
-            }
         }
 
         return buildCreditResponse(credit.uuid());

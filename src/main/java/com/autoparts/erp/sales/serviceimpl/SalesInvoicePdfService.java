@@ -198,62 +198,79 @@ public class SalesInvoicePdfService {
         List<String> partLines = wrapText(partNo, FONT_REGULAR, 8f, cols[1] - 6f);
         List<String> descLines = wrapText(desc, FONT_REGULAR, 8f, cols[2] - 6f);
         int maxLines = Math.max(partLines.size(), descLines.size());
-        float rowHeight = Math.max(16f, maxLines * 10f + 5f);
+        // A single unusually long description must not push text below the page footer.
+        // Split it into continuation fragments while keeping all monetary values on the first fragment.
+        int linesPerPage = Math.max(1, (int) ((c.pageSize.getHeight() - 2 * MARGIN - 70f) / 10f));
+        int offset = 0;
+        boolean firstFragment = true;
+        while (offset < maxLines) {
+            int availableLines = Math.max(1, (int) ((c.y - BOTTOM_MARGIN - 5f) / 10f));
+            int fragmentLines = Math.min(maxLines - offset, Math.min(linesPerPage, availableLines));
+            if (fragmentLines <= 0 || c.y - (fragmentLines * 10f + 5f) < BOTTOM_MARGIN) {
+                c.newPage();
+                drawContinuationHeader(c, sale);
+                drawTableHeader(c, sale);
+                continue;
+            }
 
-        if (c.y - rowHeight < BOTTOM_MARGIN) {
-            c.newPage();
-            drawContinuationHeader(c, sale);
-            drawTableHeader(c, sale);
+            float textY = c.y - 9f;
+            float x = MARGIN;
+            if (firstFragment) {
+                drawCellText(c, String.valueOf(slNo), FONT_REGULAR, 8f, x, textY, cols[0], false);
+            }
+            x += cols[0];
+
+            for (int line = offset; line < Math.min(partLines.size(), offset + fragmentLines); line++) {
+                drawText(c, partLines.get(line), FONT_REGULAR, 8f, x + 3f, textY - ((line - offset) * 10f), Color.BLACK);
+            }
+            x += cols[1];
+
+            for (int line = offset; line < Math.min(descLines.size(), offset + fragmentLines); line++) {
+                drawText(c, descLines.get(line), FONT_REGULAR, 8f, x + 3f, textY - ((line - offset) * 10f), Color.BLACK);
+            }
+            if (firstFragment) {
+                x += cols[2];
+                String qtyStr = formatQty(item.quantity()) + (hasText(item.unit()) ? " " + item.unit() : "");
+                drawCellText(c, qtyStr, FONT_REGULAR, 8f, x, textY, cols[3], true);
+                x += cols[3];
+                drawCellText(c, formatMoney(item.unitPrice()), FONT_REGULAR, 8f, x, textY, cols[4], true);
+                x += cols[4];
+                drawCellText(c, formatMoney(item.discountAmount()), FONT_REGULAR, 8f, x, textY, cols[5], true);
+                x += cols[5];
+                drawCellText(c, formatQty(item.gstRate()) + "%", FONT_REGULAR, 8f, x, textY, cols[6], true);
+                x += cols[6];
+                drawCellText(c, formatMoney(item.totalTaxAmount()), FONT_REGULAR, 8f, x, textY, cols[7], true);
+                x += cols[7];
+                drawCellText(c, formatMoney(item.lineTotal()), FONT_BOLD, 8f, x, textY, cols[8], true);
+            }
+
+            c.y -= fragmentLines * 10f + 5f;
+            c.stream.setStrokingColor(new Color(226, 232, 240));
+            c.stream.moveTo(MARGIN, c.y + 3f);
+            c.stream.lineTo(MARGIN + c.contentWidth, c.y + 3f);
+            c.stream.stroke();
+            c.stream.setStrokingColor(Color.BLACK);
+            offset += fragmentLines;
+            firstFragment = false;
+
+            if (offset < maxLines) {
+                c.newPage();
+                drawContinuationHeader(c, sale);
+                drawTableHeader(c, sale);
+            }
         }
-
-        float textY = c.y - 9f;
-        float x = MARGIN;
-
-        drawCellText(c, String.valueOf(slNo), FONT_REGULAR, 8f, x, textY, cols[0], false);
-        x += cols[0];
-
-        float partY = textY;
-        for (String line : partLines) {
-            drawText(c, line, FONT_REGULAR, 8f, x + 3f, partY, Color.BLACK);
-            partY -= 10f;
-        }
-        x += cols[1];
-
-        float descY = textY;
-        for (String line : descLines) {
-            drawText(c, line, FONT_REGULAR, 8f, x + 3f, descY, Color.BLACK);
-            descY -= 10f;
-        }
-        x += cols[2];
-
-        String qtyStr = formatQty(item.quantity()) + (hasText(item.unit()) ? " " + item.unit() : "");
-        drawCellText(c, qtyStr, FONT_REGULAR, 8f, x, textY, cols[3], true);
-        x += cols[3];
-
-        drawCellText(c, formatMoney(item.unitPrice()), FONT_REGULAR, 8f, x, textY, cols[4], true);
-        x += cols[4];
-
-        drawCellText(c, formatMoney(item.discountAmount()), FONT_REGULAR, 8f, x, textY, cols[5], true);
-        x += cols[5];
-
-        drawCellText(c, formatQty(item.gstRate()) + "%", FONT_REGULAR, 8f, x, textY, cols[6], true);
-        x += cols[6];
-
-        drawCellText(c, formatMoney(item.totalTaxAmount()), FONT_REGULAR, 8f, x, textY, cols[7], true);
-        x += cols[7];
-
-        drawCellText(c, formatMoney(item.lineTotal()), FONT_BOLD, 8f, x, textY, cols[8], true);
-
-        c.y -= rowHeight;
-        c.stream.setStrokingColor(new Color(226, 232, 240));
-        c.stream.moveTo(MARGIN, c.y + 3f);
-        c.stream.lineTo(MARGIN + c.contentWidth, c.y + 3f);
-        c.stream.stroke();
-        c.stream.setStrokingColor(Color.BLACK);
     }
 
     private void drawTotalsAndFooterSection(PdfCursor c, SalesResponse sale) throws IOException {
-        float requiredHeight = 195f;
+        List<String> noteLines = hasText(sale.notes())
+                ? wrapText("Notes: " + sale.notes(), FONT_REGULAR, 8f, c.contentWidth - 228f)
+                : List.of();
+        String terms = sale.invoiceSettings() != null && hasText(sale.invoiceSettings().termsAndConditions())
+                ? sale.invoiceSettings().termsAndConditions()
+                : "1. Goods once sold are subject to the applicable return policy. 2. Please retain this invoice for warranty claims.";
+        List<String> termsLines = wrapText(terms, FONT_REGULAR, 7.5f, c.contentWidth);
+        float totalsHeight = 10f + 4 * 11.5f + 8f + 8 * 12f + 14f + 14f;
+        float requiredHeight = totalsHeight;
         if (c.y - requiredHeight < BOTTOM_MARGIN) {
             c.newPage();
             drawContinuationHeader(c, sale);
@@ -271,13 +288,6 @@ public class SalesInvoicePdfService {
         payY = drawKeyVal(c, MARGIN, payY, "Paid: ", formatMoney(sale.paidAmount()));
         payY = drawKeyVal(c, MARGIN, payY, "Balance Due: ", formatMoney(sale.balanceAmount()));
         payY = drawKeyVal(c, MARGIN, payY, "Payment Status: ", sale.paymentStatus() != null ? sale.paymentStatus().name() : "UNPAID");
-        if (hasText(sale.notes())) {
-            for (String line : wrapText("Notes: " + sale.notes(), FONT_REGULAR, 8f, c.contentWidth - boxWidth - 18f)) {
-                drawText(c, line, FONT_REGULAR, 8f, MARGIN, payY, new Color(71, 85, 105));
-                payY -= 10f;
-            }
-        }
-
         c.y = drawTotalRow(c, boxX, boxWidth, "Subtotal", formatMoney(sale.subtotal()), false);
         c.y = drawTotalRow(c, boxX, boxWidth, "Discount", formatMoney(sale.discountAmount()), false);
         c.y = drawTotalRow(c, boxX, boxWidth, "Taxable Value", formatMoney(sale.taxableAmount()), false);
@@ -296,21 +306,55 @@ public class SalesInvoicePdfService {
         c.y = drawTotalRow(c, boxX, boxWidth, "Grand Total (INR)", formatMoney(sale.grandTotal()), true);
 
         c.y = Math.min(c.y, payY) - 8f;
-        drawText(c, "Amount in Words: " + amountInWordsInr(sale.grandTotal()), FONT_BOLD, 8.5f, MARGIN, c.y, Color.BLACK);
-        c.y -= 14f;
+        for (String line : noteLines) {
+            if (c.y - 11f < BOTTOM_MARGIN) {
+                c.newPage();
+                drawContinuationHeader(c, sale);
+            }
+            drawText(c, line, FONT_REGULAR, 8f, MARGIN, c.y, new Color(71, 85, 105));
+            c.y -= 10f;
+        }
+        List<String> amountWordsLines = wrapText("Amount in Words: " + amountInWordsInr(sale.grandTotal()), FONT_BOLD, 8.5f, c.contentWidth);
+        for (String line : amountWordsLines) {
+            if (c.y - 12f < BOTTOM_MARGIN) {
+                c.newPage();
+                drawContinuationHeader(c, sale);
+            }
+            drawText(c, line, FONT_BOLD, 8.5f, MARGIN, c.y, Color.BLACK);
+            c.y -= 12f;
+        }
 
-        String terms = sale.invoiceSettings() != null && hasText(sale.invoiceSettings().termsAndConditions())
-                ? sale.invoiceSettings().termsAndConditions()
-                : "1. Goods once sold are subject to the applicable return policy. 2. Please retain this invoice for warranty claims.";
+        if (c.y - 34f < BOTTOM_MARGIN) {
+            c.newPage();
+            drawContinuationHeader(c, sale);
+        }
         drawText(c, "Terms & Conditions:", FONT_BOLD, 8f, MARGIN, c.y, Color.BLACK);
         c.y -= 10f;
-        for (String line : wrapText(terms, FONT_REGULAR, 7.5f, c.contentWidth)) {
+        for (String line : termsLines) {
+            if (c.y - 10f < BOTTOM_MARGIN) {
+                c.newPage();
+                drawContinuationHeader(c, sale);
+            }
             drawText(c, line, FONT_REGULAR, 7.5f, MARGIN, c.y, new Color(71, 85, 105));
             c.y -= 9.5f;
         }
-        drawText(c, "Declaration: We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct. (E. & O.E.)", FONT_REGULAR, 7.5f, MARGIN, c.y, new Color(71, 85, 105));
-        c.y -= 10f;
+        if (c.y - 12f < BOTTOM_MARGIN) {
+            c.newPage();
+            drawContinuationHeader(c, sale);
+        }
+        for (String line : wrapText("Declaration: We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct. (E. & O.E.)", FONT_REGULAR, 7.5f, c.contentWidth)) {
+            if (c.y - 10f < BOTTOM_MARGIN) {
+                c.newPage();
+                drawContinuationHeader(c, sale);
+            }
+            drawText(c, line, FONT_REGULAR, 7.5f, MARGIN, c.y, new Color(71, 85, 105));
+            c.y -= 9f;
+        }
 
+        if (c.y - 35f < BOTTOM_MARGIN) {
+            c.newPage();
+            drawContinuationHeader(c, sale);
+        }
         c.y -= 22f;
         drawText(c, "Customer Signature", FONT_REGULAR, 8f, MARGIN, c.y, Color.BLACK);
         String sigLabel = sale.sellerProfile() != null && hasText(sale.sellerProfile().businessName())
@@ -406,6 +450,24 @@ public class SalesInvoicePdfService {
         String[] words = cleaned.split("\\s+");
         StringBuilder current = new StringBuilder();
         for (String word : words) {
+            // Split exceptionally long identifiers/URLs instead of allowing one word to overflow a column.
+            if (font.getStringWidth(word) / 1000f * fontSize > maxWidth) {
+                if (!current.isEmpty()) {
+                    lines.add(current.toString());
+                    current.setLength(0);
+                }
+                StringBuilder fragment = new StringBuilder();
+                for (char ch : word.toCharArray()) {
+                    String candidate = fragment.toString() + ch;
+                    if (!fragment.isEmpty() && font.getStringWidth(candidate) / 1000f * fontSize > maxWidth) {
+                        lines.add(fragment.toString());
+                        fragment.setLength(0);
+                    }
+                    fragment.append(ch);
+                }
+                if (!fragment.isEmpty()) lines.add(fragment.toString());
+                continue;
+            }
             String candidate = current.isEmpty() ? word : current + " " + word;
             float w = font.getStringWidth(candidate) / 1000f * fontSize;
             if (w <= maxWidth) {
