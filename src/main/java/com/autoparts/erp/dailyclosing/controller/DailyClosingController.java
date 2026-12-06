@@ -14,7 +14,10 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import com.autoparts.erp.dailyclosing.dto.DailyClosingResponse;
+import com.autoparts.erp.dailyclosing.dto.DailyClosingTransactionDto;
 import com.autoparts.erp.dailyclosing.service.DailyClosingService;
+import com.autoparts.erp.dailyclosing.service.DailyClosingTransactionsService;
+import java.util.List;
 
 import jakarta.validation.constraints.Size;
 
@@ -23,11 +26,14 @@ import jakarta.validation.constraints.Size;
 public class DailyClosingController {
 
     private final DailyClosingService service;
+    private final DailyClosingTransactionsService transactionsService;
 
     public DailyClosingController(
-        DailyClosingService service
+        DailyClosingService service,
+        DailyClosingTransactionsService transactionsService
     ) {
         this.service = service;
+        this.transactionsService = transactionsService;
     }
 
     @AdminOrManager
@@ -100,6 +106,14 @@ public class DailyClosingController {
         return ResponseEntity.ok(
             service.findByUuid(uuid)
         );
+    }
+
+    @RequiresPermission("DAILY_CLOSING.VIEW")
+    @GetMapping("/transactions")
+    public ResponseEntity<List<DailyClosingTransactionDto>> findTransactions(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate businessDate
+    ) {
+        return ResponseEntity.ok(transactionsService.findTransactionsForBusinessDate(businessDate));
     }
 
     @RequiresPermission("DAILY_CLOSING.VIEW")
