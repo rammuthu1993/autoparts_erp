@@ -116,6 +116,9 @@ class AopAnnotationResolutionIntegrationTest {
     @Autowired
     private PermissionService permissionService;
 
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
     @BeforeEach
     void clearSecurityContext() {
         SecurityContextHolder.clearContext();
@@ -157,12 +160,26 @@ class AopAnnotationResolutionIntegrationTest {
     }
 
     private void authenticateAs(String username, Long userId, List<String> roles) {
+        Long effectiveUserId = userId;
+        if (roles.contains("ADMIN") && Long.valueOf(1L).equals(userId)) {
+            effectiveUserId = jdbcTemplate.queryForObject(
+                    """
+                    SELECT u.id FROM users u
+                    JOIN user_roles ur ON ur.user_id = u.id
+                    JOIN roles r ON r.id = ur.role_id
+                    WHERE u.enabled = TRUE AND r.name = 'ADMIN'
+                    ORDER BY u.id ASC LIMIT 1
+                    """,
+                    Long.class
+            );
+            permissionService.evictUserRoleCache(effectiveUserId);
+        }
         List<SimpleGrantedAuthority> authorities = roles.stream()
                 .map(r -> new SimpleGrantedAuthority("ROLE_" + r))
                 .toList();
 
         com.autoparts.erp.security.AuthenticatedUserDetails principal =
-                new AuthenticatedUserDetails(userId, username, "N/A", authorities, true, true);
+                new AuthenticatedUserDetails(effectiveUserId, username, "N/A", authorities, true, true);
 
         Authentication auth = new UsernamePasswordAuthenticationToken(principal, "N/A", authorities);
         SecurityContextHolder.getContext().setAuthentication(auth);

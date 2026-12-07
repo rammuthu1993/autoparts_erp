@@ -342,7 +342,9 @@ class ApiAuthorizationAndPbacIntegrationTest {
         String token = createBearerToken(cashier, List.of("CASHIER"), cashierId);
 
         mockMvc.perform(post("/api/v1/sales/" + UUID.randomUUID() + "/cancel")
-                        .header("Authorization", "Bearer " + token))
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\": \"Test cancellation\"}"))
                 .andExpect(status().isForbidden());
     }
 
@@ -356,10 +358,10 @@ class ApiAuthorizationAndPbacIntegrationTest {
 
         String token = createBearerToken(manager, List.of("MANAGER"), mgrId);
 
-        mockMvc.perform(post("/api/v1/sales-returns/" + UUID.randomUUID() + "/refund")
+        mockMvc.perform(post("/api/v1/sales/returns/" + UUID.randomUUID() + "/refund")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"refundMethod\": \"CASH\"}"))
+                        .content("{\"paymentMethod\": \"CASH\", \"amount\": 100.00, \"fundType\": \"PETTY_CASH\"}"))
                 .andExpect(status().isForbidden());
     }
 
@@ -373,10 +375,10 @@ class ApiAuthorizationAndPbacIntegrationTest {
 
         String token = createBearerToken(cashier, List.of("CASHIER"), cashierId);
 
-        mockMvc.perform(get("/api/v1/reports/sales-summary")
+        mockMvc.perform(get("/api/v1/reports/trends")
                         .header("Authorization", "Bearer " + token)
-                        .param("startDate", "2026-11-01")
-                        .param("endDate", "2026-11-24"))
+                        .param("fromDate", "2026-11-01")
+                        .param("toDate", "2026-11-24"))
                 .andExpect(status().isForbidden());
     }
 
@@ -443,51 +445,57 @@ class ApiAuthorizationAndPbacIntegrationTest {
         );
 
         Long soleAdminId = adminIds.get(0);
-        UUID soleAdminUuid = jdbcTemplate.queryForObject("SELECT uuid FROM users WHERE id = ?", UUID.class, soleAdminId);
-        String soleAdminUsername = jdbcTemplate.queryForObject("SELECT username FROM users WHERE id = ?", String.class, soleAdminId);
+        List<Long> extraAdminIds = adminIds.size() > 1 ? adminIds.subList(1, adminIds.size()) : List.of();
+        for (Long extraId : extraAdminIds) {
+            jdbcTemplate.update("UPDATE users SET enabled = FALSE WHERE id = ?", extraId);
+        }
+        try {
+            UUID soleAdminUuid = jdbcTemplate.queryForObject("SELECT uuid FROM users WHERE id = ?", UUID.class, soleAdminId);
+            String soleAdminUsername = jdbcTemplate.queryForObject("SELECT username FROM users WHERE id = ?", String.class, soleAdminId);
 
-        // Create a temporary secondary admin caller so that the "cannot deactivate self" check passes
-        String callerAdminUser = "caller_adm_" + UUID.randomUUID().toString().substring(0, 8);
-        UUID callerAdminUuid = UUID.randomUUID();
-        Long callerAdminId = userManagementRepository.create(callerAdminUser, callerAdminUser + "@example.com", passwordEncoder.encode("Test@123"), callerAdminUuid);
-        userManagementRepository.replaceRoles(callerAdminId, Set.of("ADMIN"));
+            // Create a temporary secondary admin caller so that the "cannot deactivate self" check passes
+            String callerAdminUser = "caller_adm_" + UUID.randomUUID().toString().substring(0, 8);
+            UUID callerAdminUuid = UUID.randomUUID();
+            Long callerAdminId = userManagementRepository.create(callerAdminUser, callerAdminUser + "@example.com", passwordEncoder.encode("Test@123"), callerAdminUuid);
+            userManagementRepository.replaceRoles(callerAdminId, Set.of("ADMIN"));
 
-        // Now deactivating callerAdmin leaves soleAdmin as the only admin remaining.
-        // Let's deactivate callerAdmin first.
-        String callerToken = createBearerToken(callerAdminUser, List.of("ADMIN"), callerAdminId);
+            // Deactivating callerAdmin is allowed because soleAdmin is still active
+            mockMvc.perform(patch("/api/v1/admin/users/" + callerAdminUuid + "/status")
+                            .header("Authorization", "Bearer " + createBearerToken(soleAdminUsername, List.of("ADMIN"), soleAdminId))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(new UserStatusRequest(false))))
+                    .andExpect(status().isOk());
 
-        // Deactivating callerAdmin is allowed because soleAdmin is still active
-        mockMvc.perform(patch("/api/v1/admin/users/" + callerAdminUuid + "/status")
-                        .header("Authorization", "Bearer " + createBearerToken(soleAdminUsername, List.of("ADMIN"), soleAdminId))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new UserStatusRequest(false))))
-                .andExpect(status().isOk());
+            // Re-enable callerAdmin to be the caller:
+            userManagementRepository.updateEnabled(callerAdminUuid, true);
 
-        // Re-enable callerAdmin to be the caller:
-        userManagementRepository.updateEnabled(callerAdminUuid, true);
+            // Deactivate soleAdmin -> succeeds (leaves callerAdmin active)
+            mockMvc.perform(patch("/api/v1/admin/users/" + soleAdminUuid + "/status")
+                            .header("Authorization", "Bearer " + createBearerToken(callerAdminUser, List.of("ADMIN"), callerAdminId))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(new UserStatusRequest(false))))
+                    .andExpect(status().isOk());
 
-        // Deactivate soleAdmin -> succeeds (leaves callerAdmin active)
-        mockMvc.perform(patch("/api/v1/admin/users/" + soleAdminUuid + "/status")
-                        .header("Authorization", "Bearer " + createBearerToken(callerAdminUser, List.of("ADMIN"), callerAdminId))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new UserStatusRequest(false))))
-                .andExpect(status().isOk());
+            // Now callerAdmin is the SOLE active admin!
+            // Re-enable soleAdmin using direct repo so we can test conflict:
+            userManagementRepository.updateEnabled(soleAdminUuid, true);
+            userManagementRepository.updateEnabled(callerAdminUuid, false);
 
-        // Now callerAdmin is the SOLE active admin!
-        // Re-enable soleAdmin using direct repo so we can test conflict:
-        userManagementRepository.updateEnabled(soleAdminUuid, true);
-        userManagementRepository.updateEnabled(callerAdminUuid, false);
+            // Because callerAdmin is disabled, countActiveAdmins is exactly 1 (soleAdmin)!
+            // Attempting to deactivate soleAdmin now must fail with 409 Conflict:
+            mockMvc.perform(patch("/api/v1/admin/users/" + soleAdminUuid + "/status")
+                            .header("Authorization", "Bearer " + createBearerToken(callerAdminUser, List.of("ADMIN"), callerAdminId))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(new UserStatusRequest(false))))
+                    .andExpect(status().isConflict());
 
-        // Because callerAdmin is disabled, countActiveAdmins is exactly 1 (soleAdmin)!
-        // Attempting to deactivate soleAdmin now must fail with 409 Conflict:
-        mockMvc.perform(patch("/api/v1/admin/users/" + soleAdminUuid + "/status")
-                        .header("Authorization", "Bearer " + createBearerToken(callerAdminUser, List.of("ADMIN"), callerAdminId))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new UserStatusRequest(false))))
-                .andExpect(status().isConflict());
-
-        // Re-enable soleAdmin just in case
-        userManagementRepository.updateEnabled(soleAdminUuid, true);
+            // Re-enable soleAdmin just in case
+            userManagementRepository.updateEnabled(soleAdminUuid, true);
+        } finally {
+            for (Long extraId : extraAdminIds) {
+                jdbcTemplate.update("UPDATE users SET enabled = TRUE WHERE id = ?", extraId);
+            }
+        }
     }
 
     // =========================================================================
@@ -495,18 +503,9 @@ class ApiAuthorizationAndPbacIntegrationTest {
     // =========================================================================
 
     private String createBearerToken(String username, List<String> roles, Long userId) {
-        Instant now = Instant.now();
-        JwtClaimsSet claims = JwtClaimsSet.builder()
-                .issuer(ISSUER)
-                .issuedAt(now)
-                .expiresAt(now.plusSeconds(300))
-                .subject(username)
-                .claim("roles", roles)
-                .claim("user_id", userId)
-                .build();
-
-        JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
-        return jwtEncoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
+        return com.autoparts.erp.security.TestSessionTokenHelper.createBearerToken(
+                jwtEncoder, jdbcTemplate, ISSUER, username, roles, userId
+        );
     }
 
     private static String resolveSecret(String propertyKey, String defaultVal) {

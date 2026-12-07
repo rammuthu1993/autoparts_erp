@@ -133,9 +133,7 @@ class SalesInvoiceCancellationServiceTest {
 
         when(salesRepository.findByUuidForUpdate(saleUuid)).thenReturn(Optional.of(draft));
         when(salesRepository.findByUuid(saleUuid)).thenReturn(Optional.of(cancelled));
-        when(salesRepository.findProductsBySaleId(1L)).thenReturn(List.of());
-        when(salesRepository.findPaymentsBySaleId(1L)).thenReturn(List.of());
-        when(salesRepository.findCancellationReason(1L)).thenReturn(Optional.of("Created by mistake"));
+        when(salesRepository.findCancellationReasonsBySaleIds(List.of(1L))).thenReturn(java.util.Map.of(1L, "Created by mistake"));
 
         SalesResponse response = service.cancel(saleUuid, "  Created by mistake  ");
 
@@ -348,8 +346,6 @@ class SalesInvoiceCancellationServiceTest {
         when(salesCancellationRepository.findByIdempotencyKey("idem-key-1")).thenReturn(Optional.of(existing));
         when(salesRepository.findByUuidForUpdate(saleUuid)).thenReturn(Optional.of(cancelled));
         when(salesRepository.findByUuid(saleUuid)).thenReturn(Optional.of(cancelled));
-        when(salesRepository.findProductsBySaleId(17L)).thenReturn(List.of());
-        when(salesRepository.findPaymentsBySaleId(17L)).thenReturn(List.of());
 
         SalesResponse resp = service.cancel(saleUuid, new SalesCancelRequest("Reason", null, null, null, null, null, "idem-key-1", null));
         assertEquals(SalesStatus.CANCELLED, resp.status());

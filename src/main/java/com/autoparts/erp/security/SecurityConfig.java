@@ -89,8 +89,10 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
-            CorsConfigurationSource corsConfigurationSource
+            CorsConfigurationSource corsConfigurationSource,
+            org.springframework.core.env.Environment environment
     ) throws Exception {
+        boolean isProd = environment.matchesProfiles("prod");
 
         http
 
@@ -165,13 +167,20 @@ public class SecurityConfig {
                     "/actuator/info"
                 ).permitAll()
 
-                // Phase P3.1: Public OpenAPI 3 / Swagger UI documentation endpoints.
+                // Phase P3.1: OpenAPI 3 / Swagger UI documentation endpoints (ADMIN-only in prod; disabled by default in application-prod.properties).
                 .requestMatchers(
                     "/v3/api-docs/**",
                     "/swagger-ui/**",
                     "/swagger-ui.html",
                     "/swagger-resources/**"
-                ).permitAll()
+                ).access((authentication, context) -> {
+                    if (isProd) {
+                        return org.springframework.security.authorization.AuthorityAuthorizationManager
+                                .hasRole("ADMIN")
+                                .authorize(authentication, context);
+                    }
+                    return new org.springframework.security.authorization.AuthorizationDecision(true);
+                })
 
                 // Phase P3.2: ADMIN-only Prometheus metrics and actuator management endpoints.
                 .requestMatchers(

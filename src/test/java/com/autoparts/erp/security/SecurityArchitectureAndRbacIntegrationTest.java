@@ -88,6 +88,9 @@ class SecurityArchitectureAndRbacIntegrationTest {
     @Autowired
     private JwtEncoder jwtEncoder;
 
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
     // =========================================================================
     // 1. Public Endpoint & Security Headers Verification
     // =========================================================================
@@ -202,6 +205,7 @@ class SecurityArchitectureAndRbacIntegrationTest {
         // Creating product with valid payload is strictly forbidden for cashier
         String validProductJson = """
                 {
+                    "productCode": "BP-TEST-001",
                     "partNo": "BP-TEST-001",
                     "name": "Brake Pad Front",
                     "description": "Ceramic brake pad",
@@ -261,7 +265,22 @@ class SecurityArchitectureAndRbacIntegrationTest {
     @Test
     @DisplayName("RBAC: Admin token is permitted to access User Management")
     void testAdminCanAccessUserManagement() throws Exception {
-        String adminToken = createBearerToken("admin1", List.of("ROLE_ADMIN"), 1L);
+        Long adminId = jdbcTemplate.queryForObject(
+                """
+                SELECT u.id FROM users u
+                JOIN user_roles ur ON ur.user_id = u.id
+                JOIN roles r ON r.id = ur.role_id
+                WHERE u.enabled = TRUE AND r.name = 'ADMIN'
+                ORDER BY u.id ASC LIMIT 1
+                """,
+                Long.class
+        );
+        String adminUsername = jdbcTemplate.queryForObject(
+                "SELECT username FROM users WHERE id = ?",
+                String.class,
+                adminId
+        );
+        String adminToken = createBearerToken(adminUsername, List.of("ROLE_ADMIN"), adminId);
 
         mockMvc.perform(get("/api/v1/admin/users")
                         .header("Authorization", "Bearer " + adminToken))
@@ -273,18 +292,9 @@ class SecurityArchitectureAndRbacIntegrationTest {
     // =========================================================================
 
     private String createBearerToken(String username, List<String> roles, Long userId) {
-        Instant now = Instant.now();
-        JwtClaimsSet claims = JwtClaimsSet.builder()
-                .issuer(ISSUER)
-                .issuedAt(now)
-                .expiresAt(now.plusSeconds(300))
-                .subject(username)
-                .claim("roles", roles)
-                .claim("user_id", userId)
-                .build();
-
-        JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
-        return jwtEncoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
+        return com.autoparts.erp.security.TestSessionTokenHelper.createBearerToken(
+                jwtEncoder, jdbcTemplate, ISSUER, username, roles, userId
+        );
     }
 
     private static String resolveSecret(String propertyKey, String defaultVal) {

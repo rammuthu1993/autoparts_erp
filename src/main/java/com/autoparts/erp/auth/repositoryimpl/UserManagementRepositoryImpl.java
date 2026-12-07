@@ -514,12 +514,16 @@ public class UserManagementRepositoryImpl implements UserManagementRepository {
 	public List<Long> lockActiveAdminUsers() {
 
 		return jdbcTemplate.queryForList("""
-				SELECT DISTINCT u.id
+				SELECT u.id
 				FROM users u
-				JOIN user_roles ur ON ur.user_id = u.id
-				JOIN roles r ON r.id = ur.role_id
 				WHERE u.enabled = TRUE
-				  AND r.name = 'ADMIN'
+				  AND EXISTS (
+				      SELECT 1
+				      FROM user_roles ur
+				      JOIN roles r ON r.id = ur.role_id
+				      WHERE ur.user_id = u.id
+				        AND r.name = 'ADMIN'
+				  )
 				ORDER BY u.id
 				FOR UPDATE OF u
 				""", new MapSqlParameterSource(), Long.class);

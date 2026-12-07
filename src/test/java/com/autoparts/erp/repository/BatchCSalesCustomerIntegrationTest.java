@@ -196,7 +196,8 @@ class BatchCSalesCustomerIntegrationTest extends BaseRepositoryIntegrationTest {
             Long userId = userManagementRepository.create("cashier_" + UUID.randomUUID().toString().substring(0, 6), "hash", randomUuid());
 
             UUID regUuid = randomUuid();
-            CashRegister register = new CashRegister(null, regUuid, "REG-01", "Counter 1", "Main counter", true, null, null);
+            String regCode = "REG-" + regUuid.toString().substring(0, 6).toUpperCase();
+            CashRegister register = new CashRegister(null, regUuid, regCode, "Counter 1", "Main counter", true, null, null);
             CashRegister createdReg = cashRegisterRepository.createRegister(register);
             assertNotNull(createdReg.id());
 

@@ -282,6 +282,8 @@ class BatchACatalogInventoryIntegrationTest extends BaseRepositoryIntegrationTes
 
         } finally {
             // Clean up created records
+            getJdbcTemplate().update("DELETE FROM product_price_history WHERE product_id = :id",
+                    new MapSqlParameterSource("id", product.id()));
             getJdbcTemplate().update("DELETE FROM inventory_movements WHERE product_id = :id",
                     new MapSqlParameterSource("id", product.id()));
             getJdbcTemplate().update("DELETE FROM products WHERE id = :id",

@@ -188,6 +188,12 @@ class PasswordManagementIntegrationTest {
                 .build();
         LAST_CAPTURED_OTP.set(null);
         LAST_CAPTURED_VERIFICATION_TOKEN.set(null);
+        com.autoparts.erp.security.TestSessionTokenHelper.authenticateAsAdmin(jdbcTemplate);
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void clearSecurityContext() {
+        org.springframework.security.core.context.SecurityContextHolder.clearContext();
     }
 
     // =========================================================================
@@ -434,6 +440,7 @@ class PasswordManagementIntegrationTest {
                 .andExpect(jsonPath("$.message", is("If the email is registered and verified, a password reset code has been sent.")));
 
         // Unverified email
+        com.autoparts.erp.security.TestSessionTokenHelper.authenticateAsAdmin(jdbcTemplate);
         String username = "unverified_" + UUID.randomUUID().toString().substring(0, 6);
         String email = username + "@example.com";
         userService.create(new UserCreateRequest(username, email, "Password12345!", Set.of("CASHIER")));
@@ -625,18 +632,9 @@ class PasswordManagementIntegrationTest {
     }
 
     private String createBearerToken(String username, List<String> roles, Long userId) {
-        Instant now = Instant.now();
-        JwtClaimsSet claims = JwtClaimsSet.builder()
-                .issuer(ISSUER)
-                .issuedAt(now)
-                .expiresAt(now.plusSeconds(300))
-                .subject(username)
-                .claim("roles", roles)
-                .claim("user_id", userId)
-                .build();
-
-        JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
-        return jwtEncoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
+        return com.autoparts.erp.security.TestSessionTokenHelper.createBearerToken(
+                jwtEncoder, jdbcTemplate, ISSUER, username, roles, userId
+        );
     }
 
     private static String resolveSecret(String propertyKey, String defaultVal) {

@@ -139,6 +139,12 @@ class PermissionServiceIntegrationTest {
         """);
 
         permissionService.invalidateAllCaches();
+        com.autoparts.erp.security.TestSessionTokenHelper.authenticateAsAdmin(jdbcTemplate);
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void clearSecurityContext() {
+        org.springframework.security.core.context.SecurityContextHolder.clearContext();
     }
 
     @Test
@@ -146,7 +152,7 @@ class PermissionServiceIntegrationTest {
     void testCashierPermissions() {
         String testUsername = "cashier_perm_test_" + UUID.randomUUID().toString().substring(0, 8);
         UUID userUuid = UUID.randomUUID();
-        Long userId = userManagementRepository.create(testUsername, "cashier_test@example.com", passwordEncoder.encode("Test@123"), userUuid);
+        Long userId = userManagementRepository.create(testUsername, testUsername + "@example.com", passwordEncoder.encode("Test@123"), userUuid);
         userManagementRepository.replaceRoles(userId, Set.of("CASHIER"));
 
         assertTrue(permissionService.hasPermission(userId, "SALES.CREATE"));
@@ -163,7 +169,7 @@ class PermissionServiceIntegrationTest {
     void testAdminPermissionsAndBypassPrevention() {
         String testUsername = "admin_perm_test_" + UUID.randomUUID().toString().substring(0, 8);
         UUID userUuid = UUID.randomUUID();
-        Long userId = userManagementRepository.create(testUsername, "admin_test@example.com", passwordEncoder.encode("Test@123"), userUuid);
+        Long userId = userManagementRepository.create(testUsername, testUsername + "@example.com", passwordEncoder.encode("Test@123"), userUuid);
         userManagementRepository.replaceRoles(userId, Set.of("ADMIN"));
 
         // Admin has all enabled catalogue permissions
@@ -186,7 +192,7 @@ class PermissionServiceIntegrationTest {
     void testDynamicRoleFreshness() {
         String testUsername = "dynamic_user_" + UUID.randomUUID().toString().substring(0, 8);
         UUID userUuid = UUID.randomUUID();
-        Long userId = userManagementRepository.create(testUsername, "dynamic_test@example.com", passwordEncoder.encode("Test@123"), userUuid);
+        Long userId = userManagementRepository.create(testUsername, testUsername + "@example.com", passwordEncoder.encode("Test@123"), userUuid);
         userManagementRepository.replaceRoles(userId, Set.of("CASHIER"));
 
         // Cashier cannot cancel sales initially
@@ -206,7 +212,7 @@ class PermissionServiceIntegrationTest {
     void testDynamicPermissionFreshness() {
         String testUsername = "cashier_perm_freshness_" + UUID.randomUUID().toString().substring(0, 8);
         UUID userUuid = UUID.randomUUID();
-        Long userId = userManagementRepository.create(testUsername, "freshness@example.com", passwordEncoder.encode("Test@123"), userUuid);
+        Long userId = userManagementRepository.create(testUsername, testUsername + "@example.com", passwordEncoder.encode("Test@123"), userUuid);
         userManagementRepository.replaceRoles(userId, Set.of("CASHIER"));
 
         assertFalse(permissionService.hasPermission(userId, "PURCHASES.CREATE"));
@@ -242,7 +248,7 @@ class PermissionServiceIntegrationTest {
 
         String testUsername = "cashier_empty_test_" + UUID.randomUUID().toString().substring(0, 8);
         UUID userUuid = UUID.randomUUID();
-        Long userId = userManagementRepository.create(testUsername, "empty_perm@example.com", passwordEncoder.encode("Test@123"), userUuid);
+        Long userId = userManagementRepository.create(testUsername, testUsername + "@example.com", passwordEncoder.encode("Test@123"), userUuid);
         userManagementRepository.replaceRoles(userId, Set.of("CASHIER"));
 
         // Assign empty permission list to CASHIER
@@ -300,7 +306,7 @@ class PermissionServiceIntegrationTest {
     void testDeactivatedUserHasZeroPermissions() {
         String testUsername = "deact_perm_user_" + UUID.randomUUID().toString().substring(0, 8);
         UUID userUuid = UUID.randomUUID();
-        Long userId = userManagementRepository.create(testUsername, "deact_perm@example.com", passwordEncoder.encode("Test@123"), userUuid);
+        Long userId = userManagementRepository.create(testUsername, testUsername + "@example.com", passwordEncoder.encode("Test@123"), userUuid);
         userManagementRepository.replaceRoles(userId, Set.of("ADMIN"));
 
         // Active admin has permissions

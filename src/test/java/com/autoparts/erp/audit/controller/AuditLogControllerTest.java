@@ -242,7 +242,7 @@ class AuditLogControllerTest {
     @DisplayName("Dedicated /paged route returns PageResponse and does NOT emit legacy headers")
     void testFindPagedReturnsPageResponseWithoutLegacyHeaders() throws Exception {
         PageResponse<AuditLog> pageResponse = PageResponse.of(createLogs(20), 0, 20, 100);
-        when(auditLogService.findPaged(eq(0), eq(20), isNull(), isNull(), isNull(), eq("createdAt"), eq("desc")))
+        when(auditLogService.findPaged(eq(0), eq(20), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), eq("createdAt"), eq("desc")))
                 .thenReturn(pageResponse);
 
         mockMvc.perform(get("/api/v1/admin/audit-logs/paged")
@@ -258,13 +258,13 @@ class AuditLogControllerTest {
                 .andExpect(jsonPath("$.totalElements").value(100))
                 .andExpect(jsonPath("$.totalPages").value(5));
 
-        verify(auditLogService).findPaged(0, 20, null, null, null, "createdAt", "desc");
+        verify(auditLogService).findPaged(0, 20, null, null, null, null, null, null, null, "createdAt", "desc");
     }
 
     @Test
     @DisplayName("Overflowing page parameter results in HTTP 400 Bad Request with client validation message")
     void testFindPagedWithIntegerOverflowThrows400BadRequest() throws Exception {
-        when(auditLogService.findPaged(eq(Integer.MAX_VALUE), eq(20), any(), any(), any(), any(), any()))
+        when(auditLogService.findPaged(eq(Integer.MAX_VALUE), eq(20), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenThrow(new ClientValidationException("Pagination offset exceeds maximum supported limit (42949672940 > 2147483647)"));
 
         mockMvc.perform(get("/api/v1/admin/audit-logs/paged")

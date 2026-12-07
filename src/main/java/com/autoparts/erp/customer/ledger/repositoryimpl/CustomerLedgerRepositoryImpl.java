@@ -118,6 +118,7 @@ public class CustomerLedgerRepositoryImpl
                            )))
                       AND sr.status IN (
                           'ACCEPTED',
+                          'RETURN_AMOUNT_SET',
                           'PARTIALLY_REFUNDED',
                           'REFUNDED'
                       )
@@ -242,6 +243,7 @@ public class CustomerLedgerRepositoryImpl
                            )))
                       AND sr.status IN (
                           'ACCEPTED',
+                          'RETURN_AMOUNT_SET',
                           'PARTIALLY_REFUNDED',
                           'REFUNDED'
                       )
@@ -434,6 +436,7 @@ public class CustomerLedgerRepositoryImpl
                            )))
                       AND sr.status IN (
                           'ACCEPTED',
+                          'RETURN_AMOUNT_SET',
                           'PARTIALLY_REFUNDED',
                           'REFUNDED'
                       )
@@ -620,6 +623,7 @@ public class CustomerLedgerRepositoryImpl
                       AND s.status = 'COMPLETED'
                       AND sr.status IN (
                           'ACCEPTED',
+                          'RETURN_AMOUNT_SET',
                           'PARTIALLY_REFUNDED',
                           'REFUNDED'
                       )

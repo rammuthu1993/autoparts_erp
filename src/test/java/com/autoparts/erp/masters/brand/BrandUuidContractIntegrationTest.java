@@ -339,18 +339,9 @@ class BrandUuidContractIntegrationTest {
     }
 
     private String createBearerToken(String username, List<String> roles, Long userId) {
-        Instant now = Instant.now();
-        JwtClaimsSet claims = JwtClaimsSet.builder()
-                .issuer(ISSUER)
-                .issuedAt(now)
-                .expiresAt(now.plusSeconds(300))
-                .subject(username)
-                .claim("roles", roles)
-                .claim("user_id", userId)
-                .build();
-
-        JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
-        return jwtEncoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
+        return com.autoparts.erp.security.TestSessionTokenHelper.createBearerToken(
+                jwtEncoder, jdbcTemplate, ISSUER, username, roles, userId
+        );
     }
 
     private static String resolveSecret(String propertyKey, String defaultVal) {

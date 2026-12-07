@@ -103,6 +103,17 @@ public class SupplierLedgerRepositoryImpl
                     WHERE p.supplier_id = :supplierId
                       AND p.status = 'RECEIVED'
                       AND CAST(pr.return_date AS DATE) < :fromDate
+
+                    UNION ALL
+
+                    SELECT sr.amount AS transaction_amount
+                    FROM supplier_refunds sr
+                    JOIN supplier_credits sc ON sc.id = sr.supplier_credit_id
+                    JOIN purchase_returns pr ON pr.id = sc.purchase_return_id
+                    JOIN purchases p ON p.id = pr.purchase_id
+                    WHERE p.supplier_id = :supplierId
+                      AND p.status = 'RECEIVED'
+                      AND CAST(sr.refund_date AS DATE) < :fromDate
                 ) transactions
                 """;
 
@@ -134,14 +145,17 @@ public class SupplierLedgerRepositoryImpl
                     COALESCE(SUM(payment_amount), 0)
                         AS total_payments,
                     COALESCE(SUM(purchase_return_amount), 0)
-                        AS total_purchase_returns
+                        AS total_purchase_returns,
+                    COALESCE(SUM(supplier_refund_amount), 0)
+                        AS total_supplier_refunds
                 FROM (
 
                     -- Purchases
                     SELECT
                         p.grand_total AS purchase_amount,
                         0::numeric AS payment_amount,
-                        0::numeric AS purchase_return_amount
+                        0::numeric AS purchase_return_amount,
+                        0::numeric AS supplier_refund_amount
                     FROM purchases p
                     WHERE p.supplier_id = :supplierId
                       AND p.status = 'RECEIVED'
@@ -154,7 +168,8 @@ public class SupplierLedgerRepositoryImpl
                     SELECT
                         0::numeric AS purchase_amount,
                         pp.amount AS payment_amount,
-                        0::numeric AS purchase_return_amount
+                        0::numeric AS purchase_return_amount,
+                        0::numeric AS supplier_refund_amount
                     FROM purchase_payments pp
                     JOIN purchases p ON p.id = pp.purchase_id
                     WHERE p.supplier_id = :supplierId
@@ -168,13 +183,31 @@ public class SupplierLedgerRepositoryImpl
                     SELECT
                         0::numeric AS purchase_amount,
                         0::numeric AS payment_amount,
-                        pr.total_return_amount AS purchase_return_amount
+                        pr.total_return_amount AS purchase_return_amount,
+                        0::numeric AS supplier_refund_amount
                     FROM purchase_returns pr
                     JOIN purchases p ON p.id = pr.purchase_id
                     WHERE p.supplier_id = :supplierId
                       AND p.status = 'RECEIVED'
                       AND (CAST(:fromDate AS DATE) IS NULL OR CAST(pr.return_date AS DATE) >= CAST(:fromDate AS DATE))
                       AND (CAST(:toDate AS DATE) IS NULL OR CAST(pr.return_date AS DATE) <= CAST(:toDate AS DATE))
+
+                    UNION ALL
+
+                    -- Supplier refunds (cash/bank received back settles supplier credit)
+                    SELECT
+                        0::numeric AS purchase_amount,
+                        0::numeric AS payment_amount,
+                        0::numeric AS purchase_return_amount,
+                        sr.amount AS supplier_refund_amount
+                    FROM supplier_refunds sr
+                    JOIN supplier_credits sc ON sc.id = sr.supplier_credit_id
+                    JOIN purchase_returns pr ON pr.id = sc.purchase_return_id
+                    JOIN purchases p ON p.id = pr.purchase_id
+                    WHERE p.supplier_id = :supplierId
+                      AND p.status = 'RECEIVED'
+                      AND (CAST(:fromDate AS DATE) IS NULL OR CAST(sr.refund_date AS DATE) >= CAST(:fromDate AS DATE))
+                      AND (CAST(:toDate AS DATE) IS NULL OR CAST(sr.refund_date AS DATE) <= CAST(:toDate AS DATE))
 
                 ) transactions
                 """;
@@ -198,8 +231,12 @@ public class SupplierLedgerRepositoryImpl
                     BigDecimal purchaseReturns =
                             rs.getBigDecimal("total_purchase_returns");
 
+                    BigDecimal supplierRefunds =
+                            rs.getBigDecimal("total_supplier_refunds");
+
                     BigDecimal closingBalance = openingBalance
                             .add(purchases)
+                            .add(supplierRefunds)
                             .subtract(payments)
                             .subtract(purchaseReturns);
 
@@ -300,6 +337,31 @@ public class SupplierLedgerRepositoryImpl
                         3 AS sort_order,
                         pr.id AS sort_id
                     FROM purchase_returns pr
+                    JOIN purchases p ON p.id = pr.purchase_id
+                    WHERE p.supplier_id = :supplierId
+                      AND p.status = 'RECEIVED'
+
+                    UNION ALL
+
+                    -- Supplier refunds
+                    SELECT
+                        sr.uuid AS transaction_uuid,
+                        'SUPPLIER_REFUND' AS transaction_type,
+                        sr.fund_type AS fund_type,
+                        COALESCE(
+                            sr.reference_number,
+                            pr.return_number
+                        ) AS reference_number,
+                        CAST(sr.refund_date AS DATE) AS transaction_date,
+                        sr.amount AS purchase_amount,
+                        0::numeric AS payment_amount,
+                        0::numeric AS purchase_return_amount,
+                        sr.amount AS signed_amount,
+                        4 AS sort_order,
+                        sr.id AS sort_id
+                    FROM supplier_refunds sr
+                    JOIN supplier_credits sc ON sc.id = sr.supplier_credit_id
+                    JOIN purchase_returns pr ON pr.id = sc.purchase_return_id
                     JOIN purchases p ON p.id = pr.purchase_id
                     WHERE p.supplier_id = :supplierId
                       AND p.status = 'RECEIVED'
@@ -408,6 +470,18 @@ public class SupplierLedgerRepositoryImpl
                       AND p.status = 'RECEIVED'
                       AND (CAST(:fromDate AS DATE) IS NULL OR CAST(pr.return_date AS DATE) >= CAST(:fromDate AS DATE))
                       AND (CAST(:toDate AS DATE) IS NULL OR CAST(pr.return_date AS DATE) <= CAST(:toDate AS DATE))
+
+                    UNION ALL
+
+                    SELECT sr.id, sr.fund_type AS fund_type
+                    FROM supplier_refunds sr
+                    JOIN supplier_credits sc ON sc.id = sr.supplier_credit_id
+                    JOIN purchase_returns pr ON pr.id = sc.purchase_return_id
+                    JOIN purchases p ON p.id = pr.purchase_id
+                    WHERE p.supplier_id = :supplierId
+                      AND p.status = 'RECEIVED'
+                      AND (CAST(:fromDate AS DATE) IS NULL OR CAST(sr.refund_date AS DATE) >= CAST(:fromDate AS DATE))
+                      AND (CAST(:toDate AS DATE) IS NULL OR CAST(sr.refund_date AS DATE) <= CAST(:toDate AS DATE))
 
                 ) transactions
                 WHERE (CAST(:fundType AS VARCHAR) IS NULL OR fund_type = :fundType)

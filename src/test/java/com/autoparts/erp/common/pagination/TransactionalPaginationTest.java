@@ -71,8 +71,10 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -138,11 +140,11 @@ class TransactionalPaginationTest {
                 OffsetDateTime.now(), OffsetDateTime.now()
         );
 
-        when(salesRepository.findPaged(eq(40), eq(20), eq("INV"), eq("COMPLETED"), eq("PAID"), eq("id"), eq("desc")))
+        when(salesRepository.findPaged(eq(40), eq(20), eq("INV"), eq("COMPLETED"), eq("PAID"),
+                isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), eq("id"), eq("desc")))
                 .thenReturn(List.of(sale));
-        when(salesRepository.countPaged(eq("INV"), eq("COMPLETED"), eq("PAID"))).thenReturn(55L);
-        when(salesRepository.findProductsBySaleId(1L)).thenReturn(List.of());
-        when(salesRepository.findPaymentsBySaleId(1L)).thenReturn(List.of());
+        when(salesRepository.countPaged(eq("INV"), eq("COMPLETED"), eq("PAID"),
+                isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull())).thenReturn(55L);
 
         var result = service.findPaged(2, 20, "INV", "COMPLETED", "PAID", "id", "desc");
 
@@ -170,13 +172,13 @@ class TransactionalPaginationTest {
                 OffsetDateTime.now(), OffsetDateTime.now(), OffsetDateTime.now()
         );
 
-        when(purchaseRepository.findPaged(eq(0), eq(100), any(), any(), any(), any()))
+        when(purchaseRepository.findPaged(eq(0), eq(100), any(), any(), any(), any(), any(), any(), anyBoolean(), any(), any()))
                 .thenReturn(List.of(purchase));
-        when(purchaseRepository.countPaged(any(), any())).thenReturn(1L);
+        when(purchaseRepository.countPaged(any(), any(), any(), any(), any(), any(), anyBoolean())).thenReturn(1L);
 
         var result = service.findPaged(-1, 500, null, null, "id", "desc");
 
-        verify(purchaseRepository).findPaged(0, 100, null, null, "id", "desc");
+        verify(purchaseRepository).findPaged(0, 100, null, null, null, null, null, null, false, "id", "desc");
         assertEquals(0, result.page());
         assertEquals(100, result.size());
         assertEquals(1, result.content().size());
@@ -194,9 +196,9 @@ class TransactionalPaginationTest {
                 BigDecimal.valueOf(50), BigDecimal.valueOf(10), "PCS"
         );
 
-        when(inventoryRepository.findStockPaged(eq(0), eq(20), eq("Brake"), eq("productName"), eq("asc")))
+        when(inventoryRepository.findStockPaged(eq(0), eq(20), eq("Brake"), any(), eq("productName"), eq("asc")))
                 .thenReturn(List.of(stock));
-        when(inventoryRepository.countStockPaged(eq("Brake"))).thenReturn(1L);
+        when(inventoryRepository.countStockPaged(eq("Brake"), any())).thenReturn(1L);
 
         var result = service.findStockPaged(0, 20, "Brake", "productName", "asc");
 
@@ -300,9 +302,9 @@ class TransactionalPaginationTest {
                 true, OffsetDateTime.now(), OffsetDateTime.now()
         );
 
-        when(productBrandRepository.findPaged(eq(0), eq(20), any(), any(), any()))
+        when(productBrandRepository.findPaged(eq(0), eq(20), any(), any(), any(), any()))
                 .thenReturn(List.of(brand));
-        when(productBrandRepository.countPaged(any())).thenReturn(1L);
+        when(productBrandRepository.countPaged(any(), any())).thenReturn(1L);
 
         var result = service.findPaged(0, 20, null, "id", "desc");
 
@@ -325,9 +327,9 @@ class TransactionalPaginationTest {
                 true, OffsetDateTime.now(), OffsetDateTime.now()
         );
 
-        when(productCategoryRepository.findPaged(eq(0), eq(20), any(), any(), any()))
+        when(productCategoryRepository.findPaged(eq(0), eq(20), any(), any(), any(), any()))
                 .thenReturn(List.of(category));
-        when(productCategoryRepository.countPaged(any())).thenReturn(1L);
+        when(productCategoryRepository.countPaged(any(), any())).thenReturn(1L);
 
         var result = service.findPaged(0, 20, null, "id", "desc");
 
@@ -432,9 +434,9 @@ class TransactionalPaginationTest {
                 LocalDate.now(), null, true, OffsetDateTime.now(), OffsetDateTime.now()
         );
 
-        when(taxRateRepository.findPaged(eq(0), eq(20), any(), any(), any()))
+        when(taxRateRepository.findPaged(eq(0), eq(20), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(List.of(rate));
-        when(taxRateRepository.countPaged(any())).thenReturn(1L);
+        when(taxRateRepository.countPaged(any(), any(), any(), any(), any())).thenReturn(1L);
 
         var result = service.findPaged(0, 20, null, "effectiveFrom", "desc");
 
