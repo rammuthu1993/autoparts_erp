@@ -31,7 +31,9 @@ public class RefreshTokenRepositoryImpl implements RefreshTokenRepository {
 			    rt.token_hash,
 			    rt.token_family,
 			    rt.expires_at,
-			    rt.revoked_at
+			    rt.revoked_at,
+			    rt.last_activity_at,
+			    rt.absolute_expires_at
 			FROM refresh_tokens rt
 			JOIN users u ON u.id = rt.user_id
 			WHERE rt.token_hash = :tokenHash
@@ -40,14 +42,9 @@ public class RefreshTokenRepositoryImpl implements RefreshTokenRepository {
 
 	private static final String INSERT_SQL = """
 			INSERT INTO refresh_tokens (
-			    user_id,
-			    token_hash,
-			    token_family,
-			    expires_at,
-			    user_agent,
-			    ip_address
+			    user_id, token_hash, token_family, expires_at, last_activity_at, absolute_expires_at, user_agent, ip_address
 			)
-			VALUES (:userId, :tokenHash, :tokenFamily, :expiresAt, :userAgent, :ipAddress)
+			VALUES (:userId, :tokenHash, :tokenFamily, :expiresAt, :lastActivityAt, :absoluteExpiresAt, :userAgent, :ipAddress)
 			""";
 
 	private static final String REVOKE_AND_REPLACE_SQL = """
@@ -96,12 +93,42 @@ public class RefreshTokenRepositoryImpl implements RefreshTokenRepository {
 	@Override
 	public void insert(Long userId, String tokenHash, UUID tokenFamily, Instant expiresAt, String userAgent,
 			String ipAddress) {
+		insertSession(userId, tokenHash, tokenFamily, expiresAt, Instant.now(), Instant.now().plusSeconds(518400), userAgent, ipAddress);
+	}
+
+	@Override
+	public void insertSession(Long userId, String tokenHash, UUID tokenFamily, Instant expiresAt,
+			Instant lastActivityAt, Instant absoluteExpiresAt, String userAgent, String ipAddress) {
 		MapSqlParameterSource params = new MapSqlParameterSource().addValue("userId", userId)
 				.addValue("tokenHash", tokenHash).addValue("tokenFamily", tokenFamily)
-				.addValue("expiresAt", java.sql.Timestamp.from(expiresAt)).addValue("userAgent", userAgent)
-				.addValue("ipAddress", ipAddress);
-
+				.addValue("expiresAt", java.sql.Timestamp.from(expiresAt))
+				.addValue("lastActivityAt", java.sql.Timestamp.from(lastActivityAt))
+				.addValue("absoluteExpiresAt", java.sql.Timestamp.from(absoluteExpiresAt))
+				.addValue("userAgent", userAgent).addValue("ipAddress", ipAddress);
 		jdbcTemplate.update(INSERT_SQL, params);
+	}
+
+	@Override
+	public boolean isSessionActive(UUID tokenFamily, Instant now, Instant idleCutoff) {
+		Integer count = jdbcTemplate.queryForObject("""
+			SELECT COUNT(*) FROM refresh_tokens
+			WHERE token_family = :family AND revoked_at IS NULL
+			  AND expires_at > :now AND absolute_expires_at > :now AND last_activity_at > :idleCutoff
+			""", new MapSqlParameterSource().addValue("family", tokenFamily)
+				.addValue("now", java.sql.Timestamp.from(now))
+				.addValue("idleCutoff", java.sql.Timestamp.from(idleCutoff)), Integer.class);
+		return count != null && count > 0;
+	}
+
+	@Override
+	public int recordUserActivity(UUID tokenFamily, Instant now, Instant idleCutoff) {
+		return jdbcTemplate.update("""
+			UPDATE refresh_tokens SET last_activity_at = :now
+			WHERE token_family = :family AND revoked_at IS NULL
+			  AND expires_at > :now AND absolute_expires_at > :now AND last_activity_at > :idleCutoff
+			""", new MapSqlParameterSource().addValue("family", tokenFamily)
+				.addValue("now", java.sql.Timestamp.from(now))
+				.addValue("idleCutoff", java.sql.Timestamp.from(idleCutoff)));
 	}
 
 	@Override
@@ -134,7 +161,9 @@ public class RefreshTokenRepositoryImpl implements RefreshTokenRepository {
 		return new RefreshToken(rs.getLong("id"), rs.getLong("user_id"), rs.getString("username"),
 				rs.getString("token_hash"), rs.getObject("token_family", UUID.class),
 				rs.getTimestamp("expires_at").toInstant(),
-				rs.getTimestamp("revoked_at") != null ? rs.getTimestamp("revoked_at").toInstant() : null);
+				rs.getTimestamp("revoked_at") != null ? rs.getTimestamp("revoked_at").toInstant() : null,
+				rs.getTimestamp("last_activity_at").toInstant(),
+				rs.getTimestamp("absolute_expires_at").toInstant());
 	}
 
 	@Override

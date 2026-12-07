@@ -18,6 +18,12 @@ public interface PurchaseReturnService {
 
     PurchaseReturnResponse findReturnByUuid(UUID returnUuid);
 
+    PurchaseReturnResponse setReturnAmount(UUID returnUuid, java.math.BigDecimal amount);
+
+    default List<com.autoparts.erp.purchase.returns.dto.SupplierRefundResponse> getRefundHistory(UUID returnUuid) {
+        return List.of();
+    }
+
     List<PurchaseReturnResponse> findReturnsByPurchaseUuid(UUID purchaseUuid);
 
     com.autoparts.erp.common.dto.PageResponse<PurchaseReturnResponse> findReturnsPaged(

@@ -15,6 +15,10 @@ public record SalesRefundResponse(
     String referenceNumber,
     OffsetDateTime refundDate,
     String notes,
+    Long createdBy,
+    String createdByUsername,
+    UUID cashSessionUuid,
+    String cashRegisterName,
     OffsetDateTime createdAt
 ) {
     public SalesRefundResponse(
@@ -26,6 +30,19 @@ public record SalesRefundResponse(
         String notes,
         OffsetDateTime createdAt
     ) {
-        this(uuid, paymentMethod, null, amount, referenceNumber, refundDate, notes, createdAt);
+        this(uuid, paymentMethod, null, amount, referenceNumber, refundDate, notes, null, null, null, null, createdAt);
+    }
+
+    public SalesRefundResponse(
+        UUID uuid,
+        PaymentMethod paymentMethod,
+        FundType fundType,
+        BigDecimal amount,
+        String referenceNumber,
+        OffsetDateTime refundDate,
+        String notes,
+        OffsetDateTime createdAt
+    ) {
+        this(uuid, paymentMethod, fundType, amount, referenceNumber, refundDate, notes, null, null, null, null, createdAt);
     }
 }

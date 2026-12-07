@@ -119,7 +119,7 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
             )
             VALUES (:uuid, :purchaseNumber, :supplierId, TRIM(:supplierInvoiceNo), :purchaseDate, :notes)
             RETURNING id, uuid, purchase_number, supplier_id,
-                      supplier_invoice_no, purchase_date, status,
+                      supplier_invoice_no, purchase_date, status, return_status,
                       subtotal, discount_total, tax_total, grand_total,
                       notes, created_at, updated_at, received_at
             """,
@@ -133,6 +133,7 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
                 rs.getString("supplier_invoice_no"),
                 rs.getObject("purchase_date", LocalDate.class),
                 PurchaseStatus.valueOf(rs.getString("status")),
+                rs.getString("return_status"),
                 rs.getBigDecimal("subtotal"),
                 rs.getBigDecimal("discount_total"),
                 rs.getBigDecimal("tax_total"),
@@ -280,7 +281,7 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
             """
             SELECT p.id, p.uuid, p.purchase_number, p.supplier_id,
                    s.supplier_name, p.supplier_invoice_no,
-                   p.purchase_date, p.status, p.subtotal,
+                   p.purchase_date, p.status, p.return_status, p.subtotal,
                    p.discount_total, p.tax_total, p.grand_total,
                    p.notes, p.created_at, p.updated_at, p.received_at
             FROM purchases p
@@ -318,7 +319,7 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
             """
             SELECT p.id, p.uuid, p.purchase_number, p.supplier_id,
                    s.supplier_name, p.supplier_invoice_no,
-                   p.purchase_date, p.status, p.subtotal,
+                   p.purchase_date, p.status, p.return_status, p.subtotal,
                    p.discount_total, p.tax_total, p.grand_total,
                    p.notes, p.created_at, p.updated_at, p.received_at
             FROM purchases p
@@ -376,7 +377,7 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
         StringBuilder sql = new StringBuilder("""
             SELECT p.id, p.uuid, p.purchase_number, p.supplier_id,
                    s.supplier_name, p.supplier_invoice_no,
-                   p.purchase_date, p.status, p.subtotal,
+                   p.purchase_date, p.status, p.return_status, p.subtotal,
                    p.discount_total, p.tax_total, p.grand_total,
                    p.notes, p.created_at, p.updated_at, p.received_at
             FROM purchases p
@@ -563,6 +564,7 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
             rs.getString("supplier_invoice_no"),
             rs.getObject("purchase_date", LocalDate.class),
             PurchaseStatus.valueOf(rs.getString("status")),
+            rs.getString("return_status"),
             rs.getBigDecimal("subtotal"),
             rs.getBigDecimal("discount_total"),
             rs.getBigDecimal("tax_total"),
@@ -618,6 +620,7 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
             purchase.supplierInvoiceNo(),
             purchase.purchaseDate(),
             purchase.status(),
+            purchase.returnStatus(),
             purchase.subtotal(),
             purchase.discountTotal(),
             purchase.taxTotal(),
@@ -636,7 +639,7 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
             """
             SELECT p.id, p.uuid, p.purchase_number, p.supplier_id,
                    s.supplier_name, p.supplier_invoice_no,
-                   p.purchase_date, p.status, p.subtotal,
+                   p.purchase_date, p.status, p.return_status, p.subtotal,
                    p.discount_total, p.tax_total, p.grand_total,
                    p.notes, p.created_at, p.updated_at, p.received_at
             FROM purchases p
@@ -672,5 +675,58 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
             """,
             new MapSqlParameterSource("purchaseUuid", purchaseUuid)
         ) == 1;
+    }
+
+    @Override
+    public Map<Long, BigDecimal> findReturnedQuantitiesByPurchaseId(Long purchaseId) {
+        Map<Long, BigDecimal> quantities = new java.util.HashMap<>();
+        jdbcTemplate.query(
+            """
+            SELECT prp.purchase_product_id, COALESCE(SUM(prp.quantity), 0) AS returned_qty
+            FROM purchase_return_products prp
+            JOIN purchase_returns pr ON pr.id = prp.purchase_return_id
+            WHERE pr.purchase_id = :purchaseId
+            GROUP BY prp.purchase_product_id
+            """,
+            new MapSqlParameterSource("purchaseId", purchaseId),
+            rs -> {
+                quantities.put(rs.getLong("purchase_product_id"), rs.getBigDecimal("returned_qty"));
+            }
+        );
+        return quantities;
+    }
+
+    @Override
+    public PurchaseReturnFinancials findPurchaseReturnFinancials(Long purchaseId) {
+        return jdbcTemplate.queryForObject(
+            """
+            SELECT
+                COALESCE((
+                    SELECT SUM(pr.total_return_amount)
+                    FROM purchase_returns pr
+                    WHERE pr.purchase_id = :purchaseId
+                ), 0) AS total_return_amount,
+                COALESCE((
+                    SELECT SUM(sr.amount)
+                    FROM supplier_refunds sr
+                    JOIN supplier_credits sc ON sc.id = sr.supplier_credit_id
+                    JOIN purchase_returns pr ON pr.id = sc.purchase_return_id
+                    WHERE pr.purchase_id = :purchaseId
+                ), 0) AS total_refunded_amount,
+                COALESCE((
+                    SELECT SUM(sca.amount)
+                    FROM supplier_credit_applications sca
+                    JOIN supplier_credits sc ON sc.id = sca.supplier_credit_id
+                    JOIN purchase_returns pr ON pr.id = sc.purchase_return_id
+                    WHERE pr.purchase_id = :purchaseId
+                ), 0) AS total_credit_applied_amount
+            """,
+            new MapSqlParameterSource("purchaseId", purchaseId),
+            (rs, rowNum) -> new PurchaseReturnFinancials(
+                rs.getBigDecimal("total_return_amount"),
+                rs.getBigDecimal("total_refunded_amount"),
+                rs.getBigDecimal("total_credit_applied_amount")
+            )
+        );
     }
 }

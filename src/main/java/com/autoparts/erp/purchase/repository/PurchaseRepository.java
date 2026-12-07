@@ -115,4 +115,18 @@ public interface PurchaseRepository {
         boolean onlyOutstanding
     );
 
+    default java.util.Map<Long, BigDecimal> findReturnedQuantitiesByPurchaseId(Long purchaseId) {
+        return java.util.Map.of();
+    }
+
+    default PurchaseReturnFinancials findPurchaseReturnFinancials(Long purchaseId) {
+        return new PurchaseReturnFinancials(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+    }
+
+    record PurchaseReturnFinancials(
+        BigDecimal totalReturnAmount,
+        BigDecimal totalRefundedAmount,
+        BigDecimal totalCreditAppliedAmount
+    ) {}
+
 }

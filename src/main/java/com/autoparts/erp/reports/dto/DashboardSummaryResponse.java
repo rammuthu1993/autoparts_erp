@@ -87,6 +87,10 @@ public record DashboardSummaryResponse(
 
             BigDecimal purchaseTotal,
 
+            BigDecimal purchaseReturnTotal,
+
+            BigDecimal netPurchaseTotal,
+
             BigDecimal paymentTotal,
 
             BigDecimal cashPayments,

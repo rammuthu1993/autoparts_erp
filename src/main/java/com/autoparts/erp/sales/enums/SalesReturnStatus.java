@@ -1,14 +1,12 @@
 package com.autoparts.erp.sales.enums;
 
 /**
- * Invoice-level return status exposed by the Sales register.
- *
- * The first three values are retained for compatibility with existing
- * return workflows; the invoice summary values are used by SalesResponse
- * and the paginated Sales register.
+ * Return status values for both return documents and invoice-level summaries.
  */
 public enum SalesReturnStatus {
     ACCEPTED,
+    RETURN_AMOUNT_PENDING,
+    RETURN_AMOUNT_SET,
     PARTIALLY_REFUNDED,
     REFUNDED,
     NO_RETURNS,

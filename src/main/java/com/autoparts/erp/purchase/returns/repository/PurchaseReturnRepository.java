@@ -1,5 +1,6 @@
 package com.autoparts.erp.purchase.returns.repository;
 
+import com.autoparts.erp.purchase.returns.dto.SupplierRefundResponse;
 import com.autoparts.erp.purchase.returns.model.PurchaseReturn;
 import com.autoparts.erp.purchase.returns.model.PurchaseReturnProduct;
 import com.autoparts.erp.purchase.returns.model.SupplierCredit;
@@ -30,6 +31,24 @@ public interface PurchaseReturnRepository {
 
     Optional<PurchaseReturn> findReturnByUuid(UUID uuid);
 
+    Optional<PurchaseReturn> findReturnByUuidForUpdate(UUID uuid);
+
+    void updateReturnAmount(Long returnId, BigDecimal amount);
+
+    default void updateReturnStatus(Long returnId, String returnStatus) {}
+
+    default void updateSupplierCreditAmount(Long creditId, BigDecimal amount) {}
+
+    default String calculatePurchaseReturnStatus(Long purchaseId) {
+        return "NO_RETURN";
+    }
+
+    default void updatePurchaseReturnStatus(Long purchaseId, String returnStatus) {}
+
+    default Optional<String> findSupplierNameById(Long supplierId) {
+        return Optional.empty();
+    }
+
     List<PurchaseReturn> findReturnsByPurchaseId(Long purchaseId);
 
     List<PurchaseReturnProduct> findReturnProducts(Long returnId);
@@ -58,6 +77,29 @@ public interface PurchaseReturnRepository {
         String notes,
         Long userId
     );
+
+    default void createSupplierRefund(
+        UUID uuid,
+        Long creditId,
+        String paymentMethod,
+        String fundType,
+        BigDecimal amount,
+        java.time.OffsetDateTime refundDate,
+        String referenceNumber,
+        String notes,
+        String idempotencyKey,
+        Long userId
+    ) {
+        createSupplierRefund(uuid, creditId, paymentMethod, fundType, amount, referenceNumber, notes, userId);
+    }
+
+    default Optional<UUID> findRefundByIdempotencyKey(String idempotencyKey) {
+        return Optional.empty();
+    }
+
+    default List<SupplierRefundResponse> findRefundsByCreditId(Long creditId) {
+        return List.of();
+    }
 
     default void createSupplierRefund(
         UUID uuid,

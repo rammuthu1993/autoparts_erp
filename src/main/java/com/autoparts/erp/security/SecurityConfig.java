@@ -28,6 +28,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
@@ -43,15 +44,25 @@ public class SecurityConfig {
     private final CustomAuthenticationEntryPoint authenticationEntryPoint;
     private final CustomAccessDeniedHandler accessDeniedHandler;
     private final AuthRateLimitFilter authRateLimitFilter;
+    private final SessionPolicyFilter sessionPolicyFilter;
 
     public SecurityConfig(
             CustomAuthenticationEntryPoint authenticationEntryPoint,
             CustomAccessDeniedHandler accessDeniedHandler,
-            AuthRateLimitFilter authRateLimitFilter
+            AuthRateLimitFilter authRateLimitFilter,
+            SessionPolicyFilter sessionPolicyFilter
     ) {
         this.authenticationEntryPoint = authenticationEntryPoint;
         this.accessDeniedHandler = accessDeniedHandler;
         this.authRateLimitFilter = authRateLimitFilter;
+        this.sessionPolicyFilter = sessionPolicyFilter;
+    }
+
+    @Bean
+    public FilterRegistrationBean<SessionPolicyFilter> sessionPolicyFilterRegistration(SessionPolicyFilter filter) {
+        FilterRegistrationBean<SessionPolicyFilter> registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false); // Execute only inside Spring Security after JWT authentication.
+        return registration;
     }
 
     // =========================================================
@@ -122,6 +133,8 @@ public class SecurityConfig {
                 authRateLimitFilter,
                 SecurityCorrelationFilter.class
             )
+
+            .addFilterAfter(sessionPolicyFilter, BearerTokenAuthenticationFilter.class)
 
             .authorizeHttpRequests(auth -> auth
 
@@ -308,7 +321,7 @@ public class SecurityConfig {
                 "GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of(
                 "Authorization", "Content-Type", "Accept", "X-Requested-With",
-                "X-Correlation-Id", "X-Request-Id"));
+                "X-Correlation-Id", "X-Request-Id", "X-ERP-User-Activity"));
         configuration.setExposedHeaders(List.of("Location", "Retry-After", "X-Correlation-Id"));
         configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);

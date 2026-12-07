@@ -17,6 +17,23 @@ public record BusinessTrendResponse(
             BigDecimal refunds,
             long purchaseCount,
             BigDecimal purchaseValue,
+            BigDecimal purchaseReturns,
+            BigDecimal netPurchaseValue,
             BigDecimal supplierPayments,
-            BigDecimal expenses) {}
+            BigDecimal expenses) {
+        public TrendPoint(
+                LocalDate periodStart,
+                long invoiceCount,
+                BigDecimal salesRevenue,
+                BigDecimal collections,
+                BigDecimal refunds,
+                long purchaseCount,
+                BigDecimal purchaseValue,
+                BigDecimal supplierPayments,
+                BigDecimal expenses) {
+            this(periodStart, invoiceCount, salesRevenue, collections, refunds,
+                    purchaseCount, purchaseValue, BigDecimal.ZERO, purchaseValue,
+                    supplierPayments, expenses);
+        }
+    }
 }

@@ -1,5 +1,6 @@
 package com.autoparts.erp.purchase.returns.repositoryimpl;
 
+import com.autoparts.erp.purchase.returns.dto.SupplierRefundResponse;
 import com.autoparts.erp.purchase.returns.model.PurchaseReturn;
 import com.autoparts.erp.purchase.returns.model.PurchaseReturnProduct;
 import com.autoparts.erp.purchase.returns.model.SupplierCredit;
@@ -50,6 +51,7 @@ public class PurchaseReturnRepositoryImpl
             rs.getBigDecimal("discount_total"),
             rs.getBigDecimal("tax_total"),
             rs.getBigDecimal("total_return_amount"),
+            rs.getString("return_status"),
             rs.getObject("created_at", OffsetDateTime.class),
             rs.getObject("updated_at", OffsetDateTime.class)
         );
@@ -226,12 +228,12 @@ public class PurchaseReturnRepositoryImpl
             INSERT INTO purchase_returns (
                 uuid, return_number, purchase_id, return_date,
                 reason, notes, subtotal, discount_total,
-                tax_total, total_return_amount
+                tax_total, total_return_amount, return_status
             )
             VALUES (
                 :uuid, :returnNumber, :purchaseId, :returnDate,
                 :reason, :notes, :subtotal, :discountTotal,
-                :taxTotal, :totalReturnAmount
+                :taxTotal, :totalReturnAmount, :returnStatus
             )
             RETURNING *
             """;
@@ -246,7 +248,8 @@ public class PurchaseReturnRepositoryImpl
                 .addValue("subtotal", value.subtotal())
                 .addValue("discountTotal", value.discountTotal())
                 .addValue("taxTotal", value.taxTotal())
-                .addValue("totalReturnAmount", value.totalReturnAmount());
+                .addValue("totalReturnAmount", value.totalReturnAmount())
+                .addValue("returnStatus", value.returnStatus() != null ? value.returnStatus() : "RETURN_AMOUNT_PENDING");
 
         return jdbcTemplate.queryForObject(
             sql,
@@ -287,6 +290,103 @@ public class PurchaseReturnRepositoryImpl
             """,
             params
         );
+    }
+
+    @Override
+    public void updateReturnAmount(Long returnId, BigDecimal amount) {
+        jdbcTemplate.update("""
+            UPDATE purchase_returns
+            SET total_return_amount = :amount,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = :returnId
+            """, new MapSqlParameterSource()
+                .addValue("amount", amount)
+                .addValue("returnId", returnId));
+    }
+
+    @Override
+    public void updateReturnStatus(Long returnId, String returnStatus) {
+        jdbcTemplate.update("""
+            UPDATE purchase_returns
+            SET return_status = :returnStatus,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = :returnId
+            """, new MapSqlParameterSource()
+                .addValue("returnStatus", returnStatus)
+                .addValue("returnId", returnId));
+    }
+
+    @Override
+    public void updateSupplierCreditAmount(Long creditId, BigDecimal amount) {
+        jdbcTemplate.update("""
+            UPDATE supplier_credits
+            SET amount = :amount
+            WHERE id = :creditId
+            """, new MapSqlParameterSource()
+                .addValue("amount", amount)
+                .addValue("creditId", creditId));
+    }
+
+    @Override
+    public String calculatePurchaseReturnStatus(Long purchaseId) {
+        Boolean hasAnyReturn = jdbcTemplate.queryForObject("""
+            SELECT EXISTS (
+                SELECT 1
+                FROM purchase_return_products prp
+                JOIN purchase_returns pr ON pr.id = prp.purchase_return_id
+                WHERE pr.purchase_id = :purchaseId
+            )
+            """, new MapSqlParameterSource("purchaseId", purchaseId), Boolean.class);
+        if (!Boolean.TRUE.equals(hasAnyReturn)) {
+            return "NO_RETURN";
+        }
+        Boolean hasRemaining = jdbcTemplate.queryForObject("""
+            SELECT EXISTS (
+                SELECT 1
+                FROM purchase_products pp
+                WHERE pp.purchase_id = :purchaseId
+                  AND pp.quantity > COALESCE((
+                      SELECT SUM(prp.quantity)
+                      FROM purchase_return_products prp
+                      WHERE prp.purchase_product_id = pp.id
+                  ), 0)
+            )
+            """, new MapSqlParameterSource("purchaseId", purchaseId), Boolean.class);
+        return Boolean.TRUE.equals(hasRemaining) ? "PARTIALLY_RETURNED" : "FULLY_RETURNED";
+    }
+
+    @Override
+    public void updatePurchaseReturnStatus(Long purchaseId, String returnStatus) {
+        jdbcTemplate.update("""
+            UPDATE purchases
+            SET return_status = :returnStatus,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = :purchaseId
+            """, new MapSqlParameterSource()
+                .addValue("returnStatus", returnStatus)
+                .addValue("purchaseId", purchaseId));
+    }
+
+    @Override
+    public Optional<String> findSupplierNameById(Long supplierId) {
+        return jdbcTemplate.query(
+            "SELECT supplier_name FROM suppliers WHERE id = :supplierId",
+            new MapSqlParameterSource("supplierId", supplierId),
+            (rs, rowNum) -> rs.getString("supplier_name")
+        ).stream().findFirst();
+    }
+
+    @Override
+    public Optional<PurchaseReturn> findReturnByUuidForUpdate(UUID uuid) {
+        return jdbcTemplate.query("""
+            SELECT *
+            FROM purchase_returns
+            WHERE uuid = :uuid
+            FOR UPDATE
+            """,
+            new MapSqlParameterSource("uuid", uuid),
+            returnMapper
+        ).stream().findFirst();
     }
 
     @Override
@@ -507,27 +607,103 @@ public class PurchaseReturnRepositoryImpl
             String notes,
             Long userId
     ) {
+        createSupplierRefund(uuid, creditId, paymentMethod, fundType, amount, null, referenceNumber, notes, null, userId);
+    }
+
+    @Override
+    public void createSupplierRefund(
+            UUID uuid,
+            Long creditId,
+            String paymentMethod,
+            String fundType,
+            BigDecimal amount,
+            OffsetDateTime refundDate,
+            String referenceNumber,
+            String notes,
+            String idempotencyKey,
+            Long userId
+    ) {
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("uuid", uuid)
                 .addValue("creditId", creditId)
                 .addValue("paymentMethod", paymentMethod)
                 .addValue("fundType", fundType)
                 .addValue("amount", amount)
+                .addValue("refundDate", refundDate)
                 .addValue("referenceNumber", referenceNumber)
                 .addValue("notes", notes)
+                .addValue("idempotencyKey", idempotencyKey)
                 .addValue("userId", userId);
 
         jdbcTemplate.update("""
             INSERT INTO supplier_refunds (
                 uuid, supplier_credit_id, payment_method, fund_type,
-                amount, reference_number, notes, created_by
+                amount, refund_date, reference_number, notes, idempotency_key, created_by
             )
             VALUES (
                 :uuid, :creditId, :paymentMethod, :fundType,
-                :amount, :referenceNumber, :notes, :userId
+                :amount, COALESCE(:refundDate, CURRENT_TIMESTAMP), :referenceNumber, :notes, :idempotencyKey, :userId
             )
             """,
             params
+        );
+    }
+
+    @Override
+    public Optional<UUID> findRefundByIdempotencyKey(String idempotencyKey) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            return Optional.empty();
+        }
+        return jdbcTemplate.query(
+            "SELECT uuid FROM supplier_refunds WHERE idempotency_key = :idempotencyKey",
+            new MapSqlParameterSource("idempotencyKey", idempotencyKey.trim()),
+            (rs, rowNum) -> rs.getObject("uuid", UUID.class)
+        ).stream().findFirst();
+    }
+
+    @Override
+    public List<SupplierRefundResponse> findRefundsByCreditId(Long creditId) {
+        return jdbcTemplate.query(
+            """
+            SELECT
+                sr.uuid,
+                sr.payment_method,
+                sr.fund_type,
+                sr.amount,
+                sr.refund_date,
+                sr.reference_number,
+                sr.notes,
+                sr.created_by,
+                u.username AS created_by_username,
+                crs.uuid AS cash_session_uuid,
+                cr.name AS cash_register_name
+            FROM supplier_refunds sr
+            JOIN users u ON u.id = sr.created_by
+            LEFT JOIN cash_register_movements crm
+                ON crm.source_type = 'SUPPLIER_REFUND'
+               AND crm.source_uuid = sr.uuid
+               AND crm.movement_type = 'IN'
+            LEFT JOIN cash_register_sessions crs
+                ON crs.id = crm.session_id
+            LEFT JOIN cash_registers cr
+                ON cr.id = crs.cash_register_id
+            WHERE sr.supplier_credit_id = :creditId
+            ORDER BY sr.refund_date DESC, sr.id DESC
+            """,
+            new MapSqlParameterSource("creditId", creditId),
+            (rs, rowNum) -> new SupplierRefundResponse(
+                rs.getObject("uuid", UUID.class),
+                rs.getString("payment_method"),
+                rs.getString("fund_type"),
+                rs.getBigDecimal("amount"),
+                rs.getObject("refund_date", OffsetDateTime.class),
+                rs.getString("reference_number"),
+                rs.getString("notes"),
+                rs.getLong("created_by"),
+                rs.getString("created_by_username"),
+                rs.getObject("cash_session_uuid", UUID.class),
+                rs.getString("cash_register_name")
+            )
         );
     }
 
@@ -767,21 +943,7 @@ public class PurchaseReturnRepositoryImpl
         params.addValue("limit", Math.max(1, Math.min(limit, 100)));
         params.addValue("offset", Math.max(0, offset));
 
-        return jdbcTemplate.query(sql.toString(), params, (rs, rowNum) -> new PurchaseReturn(
-            rs.getLong("id"),
-            rs.getObject("uuid", UUID.class),
-            rs.getString("return_number"),
-            rs.getLong("purchase_id"),
-            rs.getObject("return_date", java.time.OffsetDateTime.class),
-            rs.getString("reason"),
-            rs.getString("notes"),
-            rs.getBigDecimal("subtotal"),
-            rs.getBigDecimal("discount_total"),
-            rs.getBigDecimal("tax_total"),
-            rs.getBigDecimal("total_return_amount"),
-            rs.getObject("created_at", java.time.OffsetDateTime.class),
-            rs.getObject("updated_at", java.time.OffsetDateTime.class)
-        ));
+        return jdbcTemplate.query(sql.toString(), params, returnMapper);
     }
 
     @Override
@@ -826,8 +988,40 @@ public class PurchaseReturnRepositoryImpl
             params.addValue("search", "%" + search.trim() + "%");
         }
         if (creditStatus != null && !creditStatus.isBlank()) {
-            sql.append(" AND sc.status = :creditStatus");
-            params.addValue("creditStatus", creditStatus.trim().toUpperCase());
+            String normalizedStatus = creditStatus.trim().toUpperCase();
+            switch (normalizedStatus) {
+                case "PENDING_AMOUNT", "RETURN_AMOUNT_PENDING" ->
+                    sql.append(" AND sc.id IS NULL");
+                case "OPEN" -> sql.append("""
+                    AND sc.id IS NOT NULL
+                    AND COALESCE((SELECT SUM(sr.amount) FROM supplier_refunds sr WHERE sr.supplier_credit_id = sc.id), 0) = 0
+                    AND COALESCE((SELECT SUM(sca.amount) FROM supplier_credit_applications sca WHERE sca.supplier_credit_id = sc.id), 0) = 0
+                    """);
+                case "PARTIALLY_USED", "PARTIALLY_REFUNDED" -> sql.append("""
+                    AND sc.id IS NOT NULL
+                    AND (
+                        COALESCE((SELECT SUM(sr.amount) FROM supplier_refunds sr WHERE sr.supplier_credit_id = sc.id), 0) > 0
+                        OR COALESCE((SELECT SUM(sca.amount) FROM supplier_credit_applications sca WHERE sca.supplier_credit_id = sc.id), 0) > 0
+                    )
+                    AND (
+                        sc.amount
+                        - COALESCE((SELECT SUM(sr.amount) FROM supplier_refunds sr WHERE sr.supplier_credit_id = sc.id), 0)
+                        - COALESCE((SELECT SUM(sca.amount) FROM supplier_credit_applications sca WHERE sca.supplier_credit_id = sc.id), 0)
+                    ) > 0
+                    """);
+                case "SETTLED", "FULLY_REFUNDED", "SUPPLIER_CREDITED" -> sql.append("""
+                    AND sc.id IS NOT NULL
+                    AND (
+                        sc.amount
+                        - COALESCE((SELECT SUM(sr.amount) FROM supplier_refunds sr WHERE sr.supplier_credit_id = sc.id), 0)
+                        - COALESCE((SELECT SUM(sca.amount) FROM supplier_credit_applications sca WHERE sca.supplier_credit_id = sc.id), 0)
+                    ) <= 0
+                    """);
+                default -> {
+                    sql.append(" AND pr.return_status = :creditStatus");
+                    params.addValue("creditStatus", normalizedStatus);
+                }
+            }
         }
         if (fromDate != null) {
             sql.append(" AND pr.return_date >= CAST(:fromDate AS DATE)");

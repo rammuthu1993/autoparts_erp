@@ -172,8 +172,23 @@ public class AuditLogServiceImpl implements AuditLogService {
         );
     }
 
+    /**
+     * Keep this list aligned with the chk_audit_logs_action database constraint.
+     * These are the action values currently emitted by application services.
+     */
     private static final java.util.List<String> SUPPORTED_ACTIONS = java.util.List.of(
-            "CREATE", "UPDATE", "DELETE", "CANCEL", "APPROVE", "REFUND", "ADJUST"
+            "CREATE",
+            "UPDATE",
+            "DELETE",
+            "CANCEL",
+            "APPROVE",
+            "REFUND",
+            "ADJUST",
+            "CANCEL_ISSUED",
+            "RECONCILE",
+            "TRANSFER",
+            "SCRAP_RETURN",
+            "QUARANTINE_RETURN"
     );
 
     private static final java.util.Set<String> SENSITIVE_KEY_TOKENS = java.util.Set.of(

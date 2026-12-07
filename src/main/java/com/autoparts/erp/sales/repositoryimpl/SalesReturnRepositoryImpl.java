@@ -14,6 +14,7 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 import com.autoparts.erp.cashregister.enums.FundType;
+import com.autoparts.erp.sales.dto.SalesRefundResponse;
 import com.autoparts.erp.sales.enums.PaymentMethod;
 import com.autoparts.erp.sales.enums.SalesReturnStatus;
 import com.autoparts.erp.sales.model.SalesRefund;
@@ -123,6 +124,8 @@ public class SalesReturnRepositoryImpl implements SalesReturnRepository {
             rs.getString("reference_number"),
             rs.getObject("refund_date", OffsetDateTime.class),
             rs.getString("notes"),
+            rs.getString("idempotency_key"),
+            rs.getObject("created_by", Long.class),
             rs.getObject("created_at", OffsetDateTime.class)
         );
     }
@@ -266,11 +269,13 @@ public class SalesReturnRepositoryImpl implements SalesReturnRepository {
                 amount,
                 reference_number,
                 refund_date,
-                notes
+                notes,
+                idempotency_key,
+                created_by
             )
             VALUES (
                 :uuid, :salesReturnId, :paymentMethod, :fundType, :amount,
-                :referenceNumber, :refundDate, :notes
+                :referenceNumber, COALESCE(:refundDate, CURRENT_TIMESTAMP), :notes, :idempotencyKey, :createdBy
             )
             RETURNING *
             """;
@@ -283,7 +288,9 @@ public class SalesReturnRepositoryImpl implements SalesReturnRepository {
                 .addValue("amount", refund.amount())
                 .addValue("referenceNumber", refund.referenceNumber())
                 .addValue("refundDate", refund.refundDate())
-                .addValue("notes", refund.notes());
+                .addValue("notes", refund.notes())
+                .addValue("idempotencyKey", refund.idempotencyKey())
+                .addValue("createdBy", refund.createdBy());
 
         return jdbcTemplate.queryForObject(
             sql,
@@ -445,6 +452,70 @@ public class SalesReturnRepositoryImpl implements SalesReturnRepository {
             sql,
             new MapSqlParameterSource("returnId", returnId),
             refundRowMapper
+        );
+    }
+
+    @Override
+    public Optional<UUID> findRefundByIdempotencyKey(String idempotencyKey) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            return Optional.empty();
+        }
+        return jdbcTemplate.query(
+            "SELECT uuid FROM sales_refunds WHERE idempotency_key = :idempotencyKey",
+            new MapSqlParameterSource("idempotencyKey", idempotencyKey.trim()),
+            (rs, rowNum) -> rs.getObject("uuid", UUID.class)
+        ).stream().findFirst();
+    }
+
+    @Override
+    public List<SalesRefundResponse> findRefundDetailsByReturnId(Long returnId) {
+        return jdbcTemplate.query(
+            """
+            SELECT
+                sr.uuid,
+                sr.payment_method,
+                sr.fund_type,
+                sr.amount,
+                sr.reference_number,
+                sr.refund_date,
+                sr.notes,
+                sr.created_by,
+                u.username AS created_by_username,
+                crs.uuid AS cash_session_uuid,
+                cr.name AS cash_register_name,
+                sr.created_at
+            FROM sales_refunds sr
+            LEFT JOIN users u ON u.id = sr.created_by
+            LEFT JOIN cash_register_movements crm
+                ON crm.source_type = 'SALES_REFUND'
+               AND crm.source_uuid = sr.uuid
+               AND crm.movement_type = 'OUT'
+            LEFT JOIN cash_register_sessions crs
+                ON crs.id = crm.session_id
+            LEFT JOIN cash_registers cr
+                ON cr.id = crs.cash_register_id
+            WHERE sr.sales_return_id = :returnId
+            ORDER BY sr.refund_date DESC, sr.id DESC
+            """,
+            new MapSqlParameterSource("returnId", returnId),
+            (rs, rowNum) -> {
+                String fundTypeStr = rs.getString("fund_type");
+                FundType fundType = fundTypeStr != null ? FundType.valueOf(fundTypeStr) : null;
+                return new SalesRefundResponse(
+                    rs.getObject("uuid", UUID.class),
+                    PaymentMethod.valueOf(rs.getString("payment_method")),
+                    fundType,
+                    rs.getBigDecimal("amount"),
+                    rs.getString("reference_number"),
+                    rs.getObject("refund_date", OffsetDateTime.class),
+                    rs.getString("notes"),
+                    rs.getObject("created_by", Long.class),
+                    rs.getString("created_by_username"),
+                    rs.getObject("cash_session_uuid", UUID.class),
+                    rs.getString("cash_register_name"),
+                    rs.getObject("created_at", OffsetDateTime.class)
+                );
+            }
         );
     }
 

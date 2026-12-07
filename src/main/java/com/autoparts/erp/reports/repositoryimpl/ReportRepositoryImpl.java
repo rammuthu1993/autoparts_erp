@@ -42,7 +42,8 @@ public class ReportRepositoryImpl implements ReportRepository {
                 .addValue("fromDate", fromDate)
                 .addValue("toDate", toDate)
                 .addValue("fromTimestamp", fromTimestamp)
-                .addValue("toTimestamp", toTimestamp);
+                .addValue("toTimestamp", toTimestamp)
+                .addValue("businessTimeZone", "Asia/Kolkata");
 
         String invoiceSql = """
                 SELECT
@@ -166,15 +167,27 @@ public class ReportRepositoryImpl implements ReportRepository {
                 .addValue("toTimestamp", toTimestamp);
 
         String purchaseSql = """
-                SELECT
-                    COUNT(*) AS purchase_count,
-                    COALESCE(SUM(grand_total), 0) AS purchase_total
-
-                FROM purchases
-
-                WHERE purchase_date >= :fromDate
-                  AND purchase_date <= :toDate
-                  AND status = 'RECEIVED'
+                WITH gross AS (
+                    SELECT COUNT(*) AS purchase_count,
+                           COALESCE(SUM(grand_total), 0) AS purchase_total
+                    FROM purchases
+                    WHERE purchase_date >= :fromDate
+                      AND purchase_date <= :toDate
+                      AND status = 'RECEIVED'
+                ),
+                returned AS (
+                    SELECT COALESCE(SUM(pr.total_return_amount), 0) AS return_total
+                    FROM purchase_returns pr
+                    JOIN purchases p ON p.id = pr.purchase_id
+                    WHERE pr.return_date >= :fromTimestamp
+                      AND pr.return_date < :toTimestamp
+                      AND p.status = 'RECEIVED'
+                )
+                SELECT gross.purchase_count,
+                       gross.purchase_total,
+                       returned.return_total,
+                       GREATEST(gross.purchase_total - returned.return_total, 0) AS net_purchase_total
+                FROM gross CROSS JOIN returned
                 """;
 
         PurchaseTotals purchases = jdbc.queryForObject(
@@ -182,7 +195,9 @@ public class ReportRepositoryImpl implements ReportRepository {
                 params,
                 (rs, rowNum) -> new PurchaseTotals(
                         rs.getLong("purchase_count"),
-                        rs.getBigDecimal("purchase_total")
+                        rs.getBigDecimal("purchase_total"),
+                        rs.getBigDecimal("return_total"),
+                        rs.getBigDecimal("net_purchase_total")
                 )
         );
 
@@ -231,6 +246,8 @@ public class ReportRepositoryImpl implements ReportRepository {
         return new PurchaseSummary(
                 purchases.purchaseCount(),
                 purchases.purchaseTotal(),
+                purchases.returnTotal(),
+                purchases.netPurchaseTotal(),
                 payments.total(),
                 payments.cash(),
                 payments.upi(),
@@ -344,6 +361,15 @@ public class ReportRepositoryImpl implements ReportRepository {
                     FROM purchases p WHERE p.purchase_date BETWEEN :fromDate AND :toDate
                       AND p.status = 'RECEIVED' GROUP BY 1
                 ),
+                purchase_return_data AS (
+                    SELECT date_trunc(:bucket, (pr.return_date AT TIME ZONE :businessTimeZone))::date period_start,
+                           COALESCE(SUM(pr.total_return_amount), 0) purchase_returns
+                    FROM purchase_returns pr
+                    JOIN purchases p ON p.id = pr.purchase_id
+                    WHERE pr.return_date >= :fromTimestamp AND pr.return_date < :toTimestamp
+                      AND p.status = 'RECEIVED'
+                    GROUP BY 1
+                ),
                 supplier_payment_data AS (
                     SELECT date_trunc(:bucket, (pp.payment_date AT TIME ZONE :businessTimeZone))::date period_start,
                            COALESCE(SUM(pp.amount), 0) supplier_payments
@@ -364,6 +390,8 @@ public class ReportRepositoryImpl implements ReportRepository {
                        COALESCE(r.refunds, 0) refunds,
                        COALESCE(p.purchase_count, 0) purchase_count,
                        COALESCE(p.purchase_value, 0) purchase_value,
+                       COALESCE(pr.purchase_returns, 0) purchase_returns,
+                       GREATEST(COALESCE(p.purchase_value, 0) - COALESCE(pr.purchase_returns, 0), 0) net_purchase_value,
                        COALESCE(sp.supplier_payments, 0) supplier_payments,
                        COALESCE(e.expenses, 0) expenses
                 FROM periods
@@ -371,6 +399,7 @@ public class ReportRepositoryImpl implements ReportRepository {
                 LEFT JOIN collection_data c ON c.period_start = periods.period_start
                 LEFT JOIN refund_data r ON r.period_start = periods.period_start
                 LEFT JOIN purchase_data p ON p.period_start = periods.period_start
+                LEFT JOIN purchase_return_data pr ON pr.period_start = periods.period_start
                 LEFT JOIN supplier_payment_data sp ON sp.period_start = periods.period_start
                 LEFT JOIN expense_data e ON e.period_start = periods.period_start
                 ORDER BY periods.period_start
@@ -380,6 +409,7 @@ public class ReportRepositoryImpl implements ReportRepository {
                 rs.getLong("invoice_count"), rs.getBigDecimal("sales_revenue"),
                 rs.getBigDecimal("collections"), rs.getBigDecimal("refunds"),
                 rs.getLong("purchase_count"), rs.getBigDecimal("purchase_value"),
+                rs.getBigDecimal("purchase_returns"), rs.getBigDecimal("net_purchase_value"),
                 rs.getBigDecimal("supplier_payments"), rs.getBigDecimal("expenses")));
     }
 
@@ -507,7 +537,9 @@ public class ReportRepositoryImpl implements ReportRepository {
 
     private record PurchaseTotals(
             long purchaseCount,
-            BigDecimal purchaseTotal
+            BigDecimal purchaseTotal,
+            BigDecimal returnTotal,
+            BigDecimal netPurchaseTotal
     ) {}
 
     private record PurchasePaymentTotals(

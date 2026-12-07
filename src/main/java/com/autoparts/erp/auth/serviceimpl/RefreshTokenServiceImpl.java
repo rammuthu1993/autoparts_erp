@@ -12,6 +12,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -34,19 +35,33 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
 
 	private final SecureRandom secureRandom = new SecureRandom();
 	private final Duration refreshTokenLifetime;
+	private final Duration idleTimeout;
+	private final Duration absoluteSessionLifetime;
 
+	@Autowired
 	public RefreshTokenServiceImpl(RefreshTokenRepository refreshTokenRepository,
 			CustomUserDetailsService userDetailsService, JwtService jwtService,
-			@Value("${app.security.refresh-token.expiration-seconds}") long expirationSeconds) {
+			@Value("${app.security.refresh-token.expiration-seconds}") long expirationSeconds,
+			@Value("${app.security.session.idle-timeout-seconds:172800}") long idleTimeoutSeconds,
+			@Value("${app.security.session.absolute-timeout-seconds:518400}") long absoluteTimeoutSeconds) {
 
-		if (expirationSeconds <= 0) {
-			throw new IllegalArgumentException("Refresh token expiration must be positive.");
+		if (expirationSeconds <= 0 || idleTimeoutSeconds <= 0 || absoluteTimeoutSeconds <= 0
+				|| idleTimeoutSeconds > absoluteTimeoutSeconds) {
+			throw new IllegalArgumentException("Refresh and session timeout configuration must be positive; idle timeout cannot exceed absolute lifetime.");
 		}
 
 		this.refreshTokenRepository = refreshTokenRepository;
 		this.userDetailsService = userDetailsService;
 		this.jwtService = jwtService;
 		this.refreshTokenLifetime = Duration.ofSeconds(expirationSeconds);
+		this.idleTimeout = Duration.ofSeconds(idleTimeoutSeconds);
+		this.absoluteSessionLifetime = Duration.ofSeconds(absoluteTimeoutSeconds);
+	}
+
+	/** Backward-compatible constructor for unit tests and existing direct instantiation. */
+	public RefreshTokenServiceImpl(RefreshTokenRepository repository, CustomUserDetailsService userDetailsService,
+			JwtService jwtService, long expirationSeconds) {
+		this(repository, userDetailsService, jwtService, expirationSeconds, 172800, 518400);
 	}
 
 	/**
@@ -67,18 +82,15 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
 
 		UUID tokenFamily = UUID.randomUUID();
 
-		Instant expiresAt = Instant.now().plus(refreshTokenLifetime);
+		Instant now = Instant.now();
+		Instant absoluteExpiresAt = now.plus(absoluteSessionLifetime);
+		Instant expiresAt = min(now.plus(refreshTokenLifetime), absoluteExpiresAt);
 
-		refreshTokenRepository.insert(
-				userId,
-				tokenHash,
-				tokenFamily,
-				expiresAt,
-				sanitizeUserAgent(userAgent),
-				sanitizeIpAddress(ipAddress)
-		);
+		refreshTokenRepository.insertSession(userId, tokenHash, tokenFamily, expiresAt, now, absoluteExpiresAt,
+				sanitizeUserAgent(userAgent), sanitizeIpAddress(ipAddress));
 
-		return new IssuedRefreshToken(rawToken, refreshTokenLifetime.toSeconds());
+		return new IssuedRefreshToken(rawToken, Duration.between(now, expiresAt).toSeconds(), tokenFamily,
+				absoluteExpiresAt, now.plus(idleTimeout));
 	}
 
 	/**
@@ -118,8 +130,10 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
 			return Optional.empty();
 		}
 
-		// Expired token.
-		if (!existingToken.expiresAt().isAfter(now)) {
+		// Enforce refresh expiry, fixed absolute login lifetime, and idle timeout.
+		if (!existingToken.expiresAt().isAfter(now)
+				|| !existingToken.absoluteExpiresAt().isAfter(now)
+				|| !existingToken.lastActivityAt().plus(idleTimeout).isAfter(now)) {
 
 			refreshTokenRepository.revokeTokenFamily(existingToken.tokenFamily(), now);
 
@@ -159,24 +173,21 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
 		}
 
 		// Keep the same token family during rotation.
-		Instant newExpiresAt = now.plus(refreshTokenLifetime);
+		Instant newExpiresAt = min(now.plus(refreshTokenLifetime), existingToken.absoluteExpiresAt());
 
-		refreshTokenRepository.insert(
-				existingToken.userId(),
-				newTokenHash,
-				existingToken.tokenFamily(),
-				newExpiresAt,
-				sanitizeUserAgent(userAgent),
-				sanitizeIpAddress(ipAddress)
-		);
+		refreshTokenRepository.insertSession(existingToken.userId(), newTokenHash, existingToken.tokenFamily(),
+				newExpiresAt, existingToken.lastActivityAt(), existingToken.absoluteExpiresAt(),
+				sanitizeUserAgent(userAgent), sanitizeIpAddress(ipAddress));
 
 		Authentication authentication = UsernamePasswordAuthenticationToken.authenticated(userDetails, null,
 				userDetails.getAuthorities());
 
-		String newAccessToken = jwtService.generateAccessToken(authentication);
+		String newAccessToken = jwtService.generateAccessToken(authentication, existingToken.tokenFamily());
+		long refreshRemaining = Math.max(0, Duration.between(now, newExpiresAt).toSeconds());
 
 		return Optional.of(new RotatedTokens(newAccessToken, newRawToken, jwtService.getExpirationSeconds(),
-				refreshTokenLifetime.toSeconds(), userDetails.getUsername()));
+				refreshRemaining, userDetails.getUsername(), existingToken.tokenFamily(),
+				existingToken.absoluteExpiresAt(), existingToken.lastActivityAt().plus(idleTimeout)));
 	}
 
 	/**
@@ -210,6 +221,8 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
 
 		refreshTokenRepository.revokeAllActiveByUserId(userId);
 	}
+
+	private static Instant min(Instant first, Instant second) { return first.isBefore(second) ? first : second; }
 
 	private String generateSecureToken() {
 

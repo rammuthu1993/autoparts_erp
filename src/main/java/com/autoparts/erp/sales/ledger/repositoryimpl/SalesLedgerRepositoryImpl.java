@@ -85,7 +85,7 @@ public class SalesLedgerRepositoryImpl implements SalesLedgerRepository {
                 s.invoice_number,
                 s.customer_name,
                 'Sales return'::VARCHAR AS description,
-                0::NUMERIC(14,2) AS credit,
+                0::NUMERIC(14,2) AS debit,
                 sr.total_return_amount AS credit
             FROM sales_returns sr
             INNER JOIN sales s ON s.id = sr.sale_id
@@ -179,7 +179,7 @@ public class SalesLedgerRepositoryImpl implements SalesLedgerRepository {
             WHERE transaction_date >= :fromDate
               AND transaction_date <= :toDate
               AND (
-                    :searchPattern IS NULL
+                    CAST(:searchPattern AS TEXT) IS NULL
                     OR invoice_number ILIKE :searchPattern
                     OR COALESCE(customer_name, '') ILIKE :searchPattern
                     OR description ILIKE :searchPattern

@@ -59,7 +59,8 @@ public class AuthController {
 		ResponseCookie cookie = refreshTokenCookieService.buildRefreshTokenCookie(loginResponse.refreshToken(),
 				loginResponse.refreshExpiresInSeconds());
 		LoginResponse body = new LoginResponse(loginResponse.accessToken(), null, loginResponse.tokenType(),
-				loginResponse.expiresInSeconds(), loginResponse.refreshExpiresInSeconds(), loginResponse.username());
+				loginResponse.expiresInSeconds(), loginResponse.refreshExpiresInSeconds(), loginResponse.username(),
+				loginResponse.absoluteExpiresAt(), loginResponse.idleExpiresAt());
 		return ResponseEntity.ok().header(HttpHeaders.SET_COOKIE, cookie.toString()).body(body);
 	}
 
@@ -91,9 +92,15 @@ public class AuthController {
 
 		LoginResponse response = new LoginResponse(tokens.accessToken(),
 				cookieToken != null ? null : tokens.refreshToken(), "Bearer", tokens.expiresInSeconds(),
-				tokens.refreshExpiresInSeconds(), tokens.username());
+				tokens.refreshExpiresInSeconds(), tokens.username(), tokens.absoluteExpiresAt(), tokens.idleExpiresAt());
 
 		return ResponseEntity.ok().header(HttpHeaders.SET_COOKIE, rotatedCookie.toString()).body(response);
+	}
+
+	/** Records genuine foreground user activity; background token refresh does not call this endpoint. */
+	@PostMapping("/session/activity")
+	public ResponseEntity<Void> recordSessionActivity() {
+		return ResponseEntity.noContent().build();
 	}
 
 	@SecurityRequirements

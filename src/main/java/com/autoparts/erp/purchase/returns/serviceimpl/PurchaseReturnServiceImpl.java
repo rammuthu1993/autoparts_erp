@@ -1,5 +1,6 @@
 package com.autoparts.erp.purchase.returns.serviceimpl;
 
+import com.autoparts.erp.audit.service.AuditLogService;
 import com.autoparts.erp.auth.security.CurrentUserService;
 import com.autoparts.erp.auth.security.annotation.AdminOrManager;
 import com.autoparts.erp.auth.security.annotation.AuthenticatedUser;
@@ -16,6 +17,8 @@ import com.autoparts.erp.purchase.returns.repository.PurchaseReturnRepository.Or
 import com.autoparts.erp.purchase.returns.repository.PurchaseReturnRepository.PurchaseInfo;
 import com.autoparts.erp.purchase.returns.service.PurchaseReturnService;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,15 +39,27 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
     private final PurchaseReturnRepository repository;
     private final CurrentUserService currentUserService;
     private final CashRegisterService cashRegisterService;
+    private final AuditLogService auditLogService;
 
     public PurchaseReturnServiceImpl(
             PurchaseReturnRepository repository,
             CurrentUserService currentUserService,
             CashRegisterService cashRegisterService
     ) {
+        this(repository, currentUserService, cashRegisterService, null);
+    }
+
+    @Autowired
+    public PurchaseReturnServiceImpl(
+            PurchaseReturnRepository repository,
+            CurrentUserService currentUserService,
+            CashRegisterService cashRegisterService,
+            AuditLogService auditLogService
+    ) {
         this.repository = repository;
         this.currentUserService = currentUserService;
         this.cashRegisterService = cashRegisterService;
+        this.auditLogService = auditLogService;
     }
 
     @Override
@@ -213,13 +228,13 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
         subtotal = money(subtotal);
         discountTotal = money(discountTotal);
         taxTotal = money(taxTotal);
-        returnTotal = money(returnTotal);
-
-        if (returnTotal.compareTo(BigDecimal.ZERO) <= 0) {
-            throw badRequest(
-                "Purchase return amount must be greater than zero"
-            );
+        if (request.returnAmount() != null && request.returnAmount().compareTo(BigDecimal.ZERO) <= 0) {
+            throw badRequest("Return amount must be greater than zero");
         }
+        returnTotal = money(request.returnAmount() != null ? request.returnAmount() : BigDecimal.ZERO);
+        String initialReturnStatus = returnTotal.compareTo(BigDecimal.ZERO) > 0
+                ? "RETURN_AMOUNT_SET"
+                : "RETURN_AMOUNT_PENDING";
 
         PurchaseReturn savedReturn = repository.createReturn(
             new PurchaseReturn(
@@ -234,6 +249,7 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
                 discountTotal,
                 taxTotal,
                 returnTotal,
+                initialReturnStatus,
                 null,
                 null
             )
@@ -289,13 +305,128 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
             );
         }
 
-        repository.createSupplierCredit(
-            UUID.randomUUID(),
-            savedReturn.id(),
-            returnTotal
+        UUID creditUuid = null;
+        if (returnTotal.compareTo(BigDecimal.ZERO) > 0) {
+            creditUuid = UUID.randomUUID();
+            repository.createSupplierCredit(
+                creditUuid,
+                savedReturn.id(),
+                returnTotal
+            );
+            audit("CREATE", "SUPPLIER_CREDIT", creditUuid.toString(),
+                "Supplier credit created for purchase return " + savedReturn.returnNumber(),
+                null,
+                Map.of("purchaseReturnUuid", savedReturn.uuid().toString(), "amount", returnTotal));
+        }
+
+        BigDecimal immediateRefund = money(
+            request.immediateRefundAmount() == null ? BigDecimal.ZERO : request.immediateRefundAmount()
         );
+        if (immediateRefund.compareTo(BigDecimal.ZERO) < 0 || immediateRefund.compareTo(returnTotal) > 0) {
+            throw badRequest("Immediate refund cannot exceed the return amount");
+        }
+        if (immediateRefund.compareTo(BigDecimal.ZERO) > 0) {
+            if (creditUuid == null) {
+                throw badRequest("Enter the return amount before recording an immediate refund");
+            }
+            if (request.refundPaymentMethod() == null) {
+                throw badRequest("Refund payment method is required for an immediate refund");
+            }
+            recordRefundForCredit(creditUuid, new SupplierRefundRequest(
+                request.refundPaymentMethod(),
+                request.refundFundType(),
+                immediateRefund,
+                request.refundDate(),
+                request.refundReferenceNumber(),
+                request.refundNotes(),
+                request.refundIdempotencyKey()
+            ));
+        }
+
+        String updatedPurchaseReturnStatus = repository.calculatePurchaseReturnStatus(purchase.id());
+        repository.updatePurchaseReturnStatus(purchase.id(), updatedPurchaseReturnStatus);
+
+        audit("CREATE", "PURCHASE_RETURN", savedReturn.uuid().toString(),
+            "Purchase return created: " + savedReturn.returnNumber(),
+            null,
+            Map.of(
+                "returnNumber", savedReturn.returnNumber(),
+                "purchaseUuid", purchase.uuid().toString(),
+                "totalReturnAmount", returnTotal,
+                "returnStatus", initialReturnStatus,
+                "purchaseReturnStatus", updatedPurchaseReturnStatus
+            ));
+
+        audit("UPDATE", "PURCHASE", purchase.uuid().toString(),
+            "Purchase invoice return status updated to " + updatedPurchaseReturnStatus,
+            null,
+            Map.of("returnStatus", updatedPurchaseReturnStatus, "purchaseReturnUuid", savedReturn.uuid().toString()));
 
         return findReturnByUuid(savedReturn.uuid());
+    }
+
+    @Override
+    @Transactional
+    @AdminOrManager
+    @RequiresPermission("PURCHASE_RETURNS.CREATE")
+    public PurchaseReturnResponse setReturnAmount(UUID returnUuid, BigDecimal requestedAmount) {
+        if (requestedAmount == null) {
+            throw badRequest("Return amount is required");
+        }
+        BigDecimal amount = money(requestedAmount);
+        if (amount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw badRequest("Return amount must be greater than zero");
+        }
+
+        PurchaseReturn purchaseReturn = repository.findReturnByUuidForUpdate(returnUuid)
+            .orElseThrow(() -> notFound("Purchase return not found"));
+
+        Optional<SupplierCredit> existingCreditOpt = repository.findCreditByReturnId(purchaseReturn.id());
+        if (existingCreditOpt.isPresent()) {
+            SupplierCredit existingCredit = existingCreditOpt.get();
+            BigDecimal refunded = repository.getRefundedAmount(existingCredit.id());
+            BigDecimal applied = repository.getAppliedAmount(existingCredit.id());
+            if (refunded.compareTo(BigDecimal.ZERO) > 0 || applied.compareTo(BigDecimal.ZERO) > 0) {
+                throw badRequest("Cannot modify return amount after financial settlement has been recorded");
+            }
+            BigDecimal previousAmount = purchaseReturn.totalReturnAmount();
+            repository.updateReturnAmount(purchaseReturn.id(), amount);
+            repository.updateSupplierCreditAmount(existingCredit.id(), amount);
+            repository.updateReturnStatus(purchaseReturn.id(), "RETURN_AMOUNT_SET");
+
+            audit("UPDATE", "PURCHASE_RETURN", purchaseReturn.uuid().toString(),
+                "Agreed purchase return amount updated for " + purchaseReturn.returnNumber(),
+                Map.of("totalReturnAmount", previousAmount != null ? previousAmount : BigDecimal.ZERO),
+                Map.of("totalReturnAmount", amount, "returnStatus", "RETURN_AMOUNT_SET"));
+        } else {
+            repository.updateReturnAmount(purchaseReturn.id(), amount);
+            UUID creditUuid = UUID.randomUUID();
+            repository.createSupplierCredit(creditUuid, purchaseReturn.id(), amount);
+            repository.updateReturnStatus(purchaseReturn.id(), "RETURN_AMOUNT_SET");
+
+            audit("UPDATE", "PURCHASE_RETURN", purchaseReturn.uuid().toString(),
+                "Agreed purchase return amount set for " + purchaseReturn.returnNumber(),
+                Map.of("totalReturnAmount", BigDecimal.ZERO, "returnStatus", "RETURN_AMOUNT_PENDING"),
+                Map.of("totalReturnAmount", amount, "returnStatus", "RETURN_AMOUNT_SET"));
+
+            audit("CREATE", "SUPPLIER_CREDIT", creditUuid.toString(),
+                "Supplier credit created for purchase return " + purchaseReturn.returnNumber(),
+                null,
+                Map.of("purchaseReturnUuid", purchaseReturn.uuid().toString(), "amount", amount));
+        }
+
+        return findReturnByUuid(returnUuid);
+    }
+
+    @Override
+    @AuthenticatedUser
+    @RequiresPermission("PURCHASE_RETURNS.VIEW")
+    public List<SupplierRefundResponse> getRefundHistory(UUID returnUuid) {
+        PurchaseReturn purchaseReturn = repository.findReturnByUuid(returnUuid)
+            .orElseThrow(() -> notFound("Purchase return not found"));
+        return repository.findCreditByReturnId(purchaseReturn.id())
+            .map(credit -> repository.findRefundsByCreditId(credit.id()))
+            .orElse(List.of());
     }
 
     @Override
@@ -367,6 +498,15 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
             UUID creditUuid,
             SupplierRefundRequest request
     ) {
+        return recordRefundForCredit(creditUuid, request);
+    }
+
+    private SupplierCreditResponse recordRefundForCredit(UUID creditUuid, SupplierRefundRequest request) {
+        String idempotencyKey = clean(request.idempotencyKey());
+        if (idempotencyKey != null && repository.findRefundByIdempotencyKey(idempotencyKey).isPresent()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Duplicate supplier refund submission");
+        }
+
         SupplierCredit credit = repository
             .findCreditByUuidForUpdate(creditUuid)
             .orElseThrow(() -> notFound("Supplier credit not found"));
@@ -378,6 +518,9 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
             .subtract(refunded)
             .subtract(applied);
 
+        if (request.amount() == null) {
+            throw badRequest("Refund amount is required");
+        }
         BigDecimal amount = money(request.amount());
 
         if (amount.compareTo(BigDecimal.ZERO) <= 0) {
@@ -391,6 +534,10 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
             );
         }
 
+        if (request.refundDate() != null && request.refundDate().toLocalDate().isAfter(java.time.LocalDate.now())) {
+            throw badRequest("Refund date cannot be in the future");
+        }
+
         UUID refundUuid = UUID.randomUUID();
 
         Long userId = currentUserService.getCurrentUserId();
@@ -399,36 +546,50 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
             ? request.fundType()
             : (request.paymentMethod() == SupplierRefundPaymentMethod.CASH ? FundType.PETTY_CASH : FundType.ACCOUNT);
 
-        repository.createSupplierRefund(
+        try {
+            repository.createSupplierRefund(
+                refundUuid,
+                credit.id(),
+                request.paymentMethod().name(),
+                resolvedFund.name(),
+                amount,
+                request.refundDate(),
+                clean(request.referenceNumber()),
+                clean(request.notes()),
+                idempotencyKey,
+                userId
+            );
+        } catch (DataIntegrityViolationException ex) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Duplicate supplier refund submission");
+        }
+
+        cashRegisterService.recordTransactionMovement(
+            resolvedFund,
+            CashMovementType.IN,
+            CashMovementSourceType.SUPPLIER_REFUND,
             refundUuid,
-            credit.id(),
-            request.paymentMethod().name(),
-            resolvedFund.name(),
             amount,
-            clean(request.referenceNumber()),
-            clean(request.notes()),
-            userId
+            "Refund received from supplier (" + request.paymentMethod().name() + ")"
         );
 
-        if (resolvedFund == FundType.PETTY_CASH || request.fundType() != null) {
-            cashRegisterService.recordTransactionMovement(
-                resolvedFund,
-                CashMovementType.IN,
-                CashMovementSourceType.SUPPLIER_REFUND,
-                refundUuid,
-                amount,
-                "Refund received from supplier (" + request.paymentMethod().name() + ")"
-            );
-        } else {
-                            cashRegisterService.recordTransactionMovement(
-                    resolvedFund,
-                    CashMovementType.IN,
-                    CashMovementSourceType.SUPPLIER_REFUND,
-                    refundUuid,
-                    amount,
-                    "Refund received from supplier (" + request.paymentMethod().name() + ")"
-                );
-        }
+        BigDecimal newRefunded = refunded.add(amount);
+        BigDecimal newAvailable = credit.amount().subtract(newRefunded).subtract(applied);
+        String newReturnStatus = newAvailable.compareTo(BigDecimal.ZERO) <= 0
+            ? (newRefunded.compareTo(BigDecimal.ZERO) > 0 ? "FULLY_REFUNDED" : "SUPPLIER_CREDITED")
+            : "PARTIALLY_REFUNDED";
+        repository.updateReturnStatus(credit.purchaseReturnId(), newReturnStatus);
+
+        audit("REFUND", "SUPPLIER_CREDIT", credit.uuid().toString(),
+            "Supplier refund recorded (" + request.paymentMethod().name() + " / " + resolvedFund.name() + ")",
+            Map.of("refundedAmount", refunded, "availableAmount", available),
+            Map.of(
+                "refundUuid", refundUuid.toString(),
+                "amount", amount,
+                "paymentMethod", request.paymentMethod().name(),
+                "fundType", resolvedFund.name(),
+                "refundedAmount", newRefunded,
+                "availableAmount", newAvailable
+            ));
 
         return buildCreditResponse(credit.uuid());
     }
@@ -514,6 +675,23 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
             currentUserService.getCurrentUserId()
         );
 
+        BigDecimal newApplied = applied.add(amount);
+        BigDecimal newAvailable = credit.amount().subtract(refunded).subtract(newApplied);
+        String newReturnStatus = newAvailable.compareTo(BigDecimal.ZERO) <= 0
+            ? (refunded.compareTo(BigDecimal.ZERO) > 0 ? "FULLY_REFUNDED" : "SUPPLIER_CREDITED")
+            : "PARTIALLY_REFUNDED";
+        repository.updateReturnStatus(credit.purchaseReturnId(), newReturnStatus);
+
+        audit("UPDATE", "SUPPLIER_CREDIT", credit.uuid().toString(),
+            "Supplier credit applied to purchase " + targetPurchase.purchaseNumber(),
+            Map.of("appliedAmount", applied, "availableAmount", availableCredit),
+            Map.of(
+                "targetPurchaseUuid", targetPurchase.uuid().toString(),
+                "amount", amount,
+                "appliedAmount", newApplied,
+                "availableAmount", newAvailable
+            ));
+
         return buildCreditResponse(credit.uuid());
     }
 
@@ -539,18 +717,46 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
                 ))
                 .toList();
 
-        SupplierCredit credit = repository
+        SupplierCreditResponse creditResponse = repository
             .findCreditByReturnId(purchaseReturn.id())
-            .orElseThrow(() -> notFound("Supplier credit not found"));
+            .map(credit -> buildCreditResponse(credit.uuid()))
+            .orElse(null);
 
-        SupplierCreditResponse creditResponse =
-            buildCreditResponse(credit.uuid());
+        String supplierName = repository.findSupplierNameById(purchase.supplierId()).orElse(null);
+
+        boolean hasAmount = purchaseReturn.totalReturnAmount() != null
+            && purchaseReturn.totalReturnAmount().compareTo(BigDecimal.ZERO) > 0;
+        String amountStatus = hasAmount ? "RETURN_AMOUNT_SET" : "RETURN_AMOUNT_PENDING";
+
+        BigDecimal refunded = creditResponse != null ? creditResponse.refundedAmount() : BigDecimal.ZERO;
+        BigDecimal applied = creditResponse != null ? creditResponse.appliedAmount() : BigDecimal.ZERO;
+        BigDecimal outstanding = creditResponse != null ? creditResponse.availableAmount() : BigDecimal.ZERO;
+
+        String settlementStatus;
+        if (!hasAmount) {
+            settlementStatus = "PENDING";
+        } else if (outstanding.compareTo(BigDecimal.ZERO) <= 0) {
+            settlementStatus = refunded.compareTo(BigDecimal.ZERO) > 0 ? "FULLY_REFUNDED" : "SUPPLIER_CREDITED";
+        } else if (refunded.compareTo(BigDecimal.ZERO) > 0 || applied.compareTo(BigDecimal.ZERO) > 0) {
+            settlementStatus = "PARTIALLY_REFUNDED";
+        } else {
+            settlementStatus = "PENDING";
+        }
+
+        String returnStatus = purchaseReturn.returnStatus() != null
+            ? purchaseReturn.returnStatus()
+            : (hasAmount ? ("PENDING".equals(settlementStatus) ? "RETURN_AMOUNT_SET" : settlementStatus) : "RETURN_AMOUNT_PENDING");
+
+        List<SupplierRefundResponse> refundHistory = creditResponse != null && creditResponse.refunds() != null
+            ? creditResponse.refunds()
+            : List.of();
 
         return new PurchaseReturnResponse(
             purchaseReturn.uuid(),
             purchaseReturn.returnNumber(),
             purchase.uuid(),
             purchase.purchaseNumber(),
+            supplierName,
             purchaseReturn.returnDate(),
             purchaseReturn.reason(),
             purchaseReturn.notes(),
@@ -558,8 +764,15 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
             purchaseReturn.discountTotal(),
             purchaseReturn.taxTotal(),
             purchaseReturn.totalReturnAmount(),
+            returnStatus,
+            amountStatus,
+            settlementStatus,
+            refunded,
+            applied,
+            outstanding,
             products,
             creditResponse,
+            refundHistory,
             purchaseReturn.createdAt()
         );
     }
@@ -571,6 +784,13 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
 
         BigDecimal refunded = repository.getRefundedAmount(credit.id());
         BigDecimal applied = repository.getAppliedAmount(credit.id());
+        BigDecimal available = credit.amount().subtract(refunded).subtract(applied);
+        String status = available.compareTo(BigDecimal.ZERO) <= 0
+            ? "SETTLED"
+            : ((refunded.compareTo(BigDecimal.ZERO) > 0 || applied.compareTo(BigDecimal.ZERO) > 0)
+                ? "PARTIALLY_USED"
+                : "OPEN");
+        List<SupplierRefundResponse> refunds = repository.findRefundsByCreditId(credit.id());
 
         return new SupplierCreditResponse(
             credit.uuid(),
@@ -578,10 +798,27 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
             credit.creditNoteNumber(),
             credit.creditDate(),
             credit.amount(),
+            credit.amount(),
             refunded,
             applied,
-            credit.amount().subtract(refunded).subtract(applied)
+            available,
+            available,
+            status,
+            refunds
         );
+    }
+
+    private void audit(
+            String action,
+            String entityType,
+            String entityId,
+            String description,
+            Map<String, Object> oldValues,
+            Map<String, Object> newValues
+    ) {
+        if (auditLogService != null) {
+            auditLogService.log(action, entityType, entityId, description, oldValues, newValues);
+        }
     }
 
     private BigDecimal allocateAmount(

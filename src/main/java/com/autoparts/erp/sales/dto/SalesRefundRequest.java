@@ -1,6 +1,7 @@
 package com.autoparts.erp.sales.dto;
 
 import java.math.BigDecimal;
+import java.time.OffsetDateTime;
 
 import com.autoparts.erp.cashregister.enums.FundType;
 import com.autoparts.erp.sales.enums.PaymentMethod;
@@ -33,7 +34,15 @@ public record SalesRefundRequest(
     )
     String notes,
 
-    FundType fundType
+    FundType fundType,
+
+    OffsetDateTime refundDate,
+
+    @Size(
+        max = 100,
+        message = "Idempotency key cannot exceed 100 characters"
+    )
+    String idempotencyKey
 
 ) {
     public SalesRefundRequest(
@@ -42,6 +51,16 @@ public record SalesRefundRequest(
         String referenceNumber,
         String notes
     ) {
-        this(paymentMethod, amount, referenceNumber, notes, null);
+        this(paymentMethod, amount, referenceNumber, notes, null, null, null);
+    }
+
+    public SalesRefundRequest(
+        PaymentMethod paymentMethod,
+        BigDecimal amount,
+        String referenceNumber,
+        String notes,
+        FundType fundType
+    ) {
+        this(paymentMethod, amount, referenceNumber, notes, fundType, null, null);
     }
 }

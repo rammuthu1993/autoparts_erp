@@ -81,7 +81,7 @@ class RefreshTokenLifecycleAndCookieTest {
         assertNotEquals("raw-token-value", rotated.get().refreshToken());
         assertEquals("alice", rotated.get().username());
         verify(repo).revokeAndReplace(eq(10L), any(Instant.class), anyString());
-        verify(repo).insert(eq(1L), anyString(), eq(family), any(Instant.class), eq("Chrome"), eq("127.0.0.1"));
+        verify(repo).insertSession(eq(1L), anyString(), eq(family), any(Instant.class), any(Instant.class), any(Instant.class), eq("Chrome"), eq("127.0.0.1"));
     }
 
     @Test
@@ -113,6 +113,38 @@ class RefreshTokenLifecycleAndCookieTest {
         when(repo.findByTokenHashForUpdate(anyString())).thenReturn(Optional.of(expired));
 
         Optional<RefreshTokenService.RotatedTokens> rotated = service.refresh("expired-token");
+
+        assertTrue(rotated.isEmpty());
+        verify(repo).revokeTokenFamily(eq(family), any(Instant.class));
+    }
+
+    @Test
+    void sessionPastAbsoluteExpiryIsRejectedAndFamilyRevoked() {
+        RefreshTokenRepository repo = mock(RefreshTokenRepository.class);
+        CustomUserDetailsService userDetailsService = mock(CustomUserDetailsService.class);
+        RefreshTokenServiceImpl service = new RefreshTokenServiceImpl(repo, userDetailsService, jwtService(), 604800);
+        UUID family = UUID.randomUUID();
+        RefreshToken expired = new RefreshToken(10L, 1L, "alice", "hash", family,
+                Instant.now().plusSeconds(3600), null, Instant.now(), Instant.now().minusSeconds(1));
+        when(repo.findByTokenHashForUpdate(anyString())).thenReturn(Optional.of(expired));
+
+        Optional<RefreshTokenService.RotatedTokens> rotated = service.refresh("absolute-expired-token");
+
+        assertTrue(rotated.isEmpty());
+        verify(repo).revokeTokenFamily(eq(family), any(Instant.class));
+    }
+
+    @Test
+    void sessionPastIdleDeadlineIsRejectedAndFamilyRevoked() {
+        RefreshTokenRepository repo = mock(RefreshTokenRepository.class);
+        CustomUserDetailsService userDetailsService = mock(CustomUserDetailsService.class);
+        RefreshTokenServiceImpl service = new RefreshTokenServiceImpl(repo, userDetailsService, jwtService(), 604800);
+        UUID family = UUID.randomUUID();
+        RefreshToken idle = new RefreshToken(10L, 1L, "alice", "hash", family,
+                Instant.now().plusSeconds(3600), null, Instant.now().minusSeconds(172801), Instant.now().plusSeconds(3600));
+        when(repo.findByTokenHashForUpdate(anyString())).thenReturn(Optional.of(idle));
+
+        Optional<RefreshTokenService.RotatedTokens> rotated = service.refresh("idle-expired-token");
 
         assertTrue(rotated.isEmpty());
         verify(repo).revokeTokenFamily(eq(family), any(Instant.class));
@@ -199,8 +231,17 @@ class RefreshTokenLifecycleAndCookieTest {
         assertNull(loginResp.getBody().refreshToken());
         assertTrue(loginResp.getHeaders().getFirst(HttpHeaders.SET_COOKIE).contains("autoparts_refresh_token=refresh-1"));
 
+        Instant now = Instant.now();
         when(refreshService.refresh(eq("refresh-1"), any(), any()))
-                .thenReturn(Optional.of(new RefreshTokenService.RotatedTokens("jwt-2", "refresh-2", 900, 604800, "alice")));
+                .thenReturn(Optional.of(new RefreshTokenService.RotatedTokens(
+                        "jwt-2",
+                        "refresh-2",
+                        900,
+                        604800,
+                        "alice",
+                        UUID.randomUUID(),
+                        now.plusSeconds(604800),
+                        now.plusSeconds(172800))));
 
         MockHttpServletRequest refreshReq = new MockHttpServletRequest("POST", "/api/v1/auth/refresh");
         refreshReq.addHeader("Origin", "http://localhost:4200");

@@ -102,11 +102,12 @@ public class AuthServiceImpl implements AuthService {
 				? refreshTokenService.createRefreshToken(userDetails.getUserId())
 				: refreshTokenService.createRefreshToken(userDetails.getUserId(), userAgent, ipAddress);
 
-		String accessToken = jwtService.generateAccessToken(authentication);
+		String accessToken = jwtService.generateAccessToken(authentication, refreshToken.sessionId());
 
 		logger.info("Login succeeded.");
 
 		return new LoginResponse(accessToken, refreshToken.refreshToken(), "Bearer", jwtService.getExpirationSeconds(),
-				refreshToken.expiresInSeconds(), authentication.getName());
+				refreshToken.expiresInSeconds(), authentication.getName(), refreshToken.absoluteExpiresAt(),
+				refreshToken.idleExpiresAt());
 	}
 }

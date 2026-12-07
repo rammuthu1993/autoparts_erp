@@ -43,6 +43,10 @@ public class JwtService {
     }
 
     public String generateAccessToken(Authentication authentication) {
+        return generateAccessToken(authentication, null);
+    }
+
+    public String generateAccessToken(Authentication authentication, java.util.UUID sessionId) {
 
         Instant now = Instant.now();
 
@@ -59,6 +63,10 @@ public class JwtService {
                 .expiresAt(now.plus(tokenLifetime))
                 .subject(authentication.getName())
                 .claim("roles", roles);
+
+        if (sessionId != null) {
+            claimsBuilder.claim("sid", sessionId.toString());
+        }
 
         if (authentication.getPrincipal() instanceof AuthenticatedUserDetails userDetails
                 && userDetails.getUserId() != null) {

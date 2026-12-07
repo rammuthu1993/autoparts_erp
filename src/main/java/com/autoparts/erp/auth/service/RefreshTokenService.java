@@ -20,10 +20,8 @@ public interface RefreshTokenService {
 
     void revokeAllForUser(Long userId);
 
-    record IssuedRefreshToken(
-            String refreshToken,
-            long expiresInSeconds
-    ) {
+    record IssuedRefreshToken(String refreshToken, long expiresInSeconds, java.util.UUID sessionId,
+                              java.time.Instant absoluteExpiresAt, java.time.Instant idleExpiresAt) {
     }
 
     record RotatedTokens(
@@ -31,7 +29,10 @@ public interface RefreshTokenService {
             String refreshToken,
             long expiresInSeconds,
             long refreshExpiresInSeconds,
-            String username
+            String username,
+            java.util.UUID sessionId,
+            java.time.Instant absoluteExpiresAt,
+            java.time.Instant idleExpiresAt
     ) {
     }
 }

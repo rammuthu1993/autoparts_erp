@@ -11,6 +11,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
 import javax.crypto.SecretKey;
 
@@ -68,10 +69,14 @@ class AuthenticationFlowTests {
         JwtService jwtService = new JwtService(jwtEncoder, ISSUER, 900);
         RefreshTokenService refreshTokenService =
                 Mockito.mock(RefreshTokenService.class);
+        Instant now = Instant.now();
         Mockito.when(refreshTokenService.createRefreshToken(1L))
                 .thenReturn(new RefreshTokenService.IssuedRefreshToken(
                         "test-refresh-token",
-                        3600));
+                        3600,
+                        UUID.randomUUID(),
+                        now.plusSeconds(86400),
+                        now.plusSeconds(3600)));
         AuthServiceImpl authService = authService(
                 authenticationManager,
                 jwtService,

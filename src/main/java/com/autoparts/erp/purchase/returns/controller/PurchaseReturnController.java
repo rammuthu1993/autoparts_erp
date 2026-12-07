@@ -56,6 +56,16 @@ public class PurchaseReturnController {
         return service.findReturnsPaged(search, creditStatus, fromDate, toDate, page, size);
     }
 
+    // Set the agreed amount later when the return was created without an amount.
+    @PutMapping("/purchase-returns/{returnUuid}/amount")
+    @RequiresPermission("PURCHASE_RETURNS.CREATE")
+    public PurchaseReturnResponse setReturnAmount(
+            @PathVariable UUID returnUuid,
+            @Valid @RequestBody SetPurchaseReturnAmountRequest request
+    ) {
+        return service.setReturnAmount(returnUuid, request.amount());
+    }
+
     // Get purchase return details.
     @GetMapping("/purchase-returns/{returnUuid}")
     @RequiresPermission("PURCHASE_RETURNS.VIEW")
@@ -71,9 +81,30 @@ public class PurchaseReturnController {
     @RequiresPermission("PURCHASE_RETURNS.CREATE")
     public SupplierCreditResponse recordRefund(
             @PathVariable UUID creditUuid,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKeyHeader,
             @Valid @RequestBody SupplierRefundRequest request
     ) {
-        return service.recordRefund(creditUuid, request);
+        SupplierRefundRequest effectiveRequest =
+                (request.idempotencyKey() == null || request.idempotencyKey().isBlank()) && idempotencyKeyHeader != null && !idempotencyKeyHeader.isBlank()
+                        ? new SupplierRefundRequest(
+                                request.paymentMethod(),
+                                request.fundType(),
+                                request.amount(),
+                                request.refundDate(),
+                                request.referenceNumber(),
+                                request.notes(),
+                                idempotencyKeyHeader.trim())
+                        : request;
+        return service.recordRefund(creditUuid, effectiveRequest);
+    }
+
+    // Get refund history for a purchase return.
+    @GetMapping("/purchase-returns/{returnUuid}/refunds")
+    @RequiresPermission("PURCHASE_RETURNS.VIEW")
+    public List<SupplierRefundResponse> getRefundHistory(
+            @PathVariable UUID returnUuid
+    ) {
+        return service.getRefundHistory(returnUuid);
     }
 
     // Apply supplier credit to another purchase.

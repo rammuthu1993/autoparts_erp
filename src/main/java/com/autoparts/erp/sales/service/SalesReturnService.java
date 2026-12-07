@@ -37,4 +37,17 @@ public interface SalesReturnService {
             UUID returnUuid,
             SalesRefundRequest request
     );
+
+    default SalesReturnResponse setReturnAmount(
+            UUID returnUuid,
+            java.math.BigDecimal amount
+    ) {
+        throw new UnsupportedOperationException("Not implemented");
+    }
+
+    default List<com.autoparts.erp.sales.dto.SalesRefundResponse> getRefundHistory(
+            UUID returnUuid
+    ) {
+        return List.of();
+    }
 }

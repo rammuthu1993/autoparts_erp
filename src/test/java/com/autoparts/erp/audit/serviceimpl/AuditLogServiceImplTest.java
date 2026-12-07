@@ -214,6 +214,20 @@ class AuditLogServiceImplTest {
     }
 
     @Test
+    void metadataIncludesEverySupportedAuditAction() {
+        when(auditLogRepository.findDistinctEntityTypes()).thenReturn(List.of("SALES", "PURCHASE"));
+
+        var metadata = auditLogService.getMetadata();
+
+        assertNotNull(metadata);
+        assertTrue(metadata.actions().containsAll(List.of(
+                "CREATE", "UPDATE", "DELETE", "CANCEL", "APPROVE",
+                "REFUND", "ADJUST", "CANCEL_ISSUED", "RECONCILE", "TRANSFER",
+                "SCRAP_RETURN", "QUARANTINE_RETURN"
+        )));
+    }
+
+    @Test
     void getRecentLogsEnforcesFixedCeilingOf50AndQueriesLimitPlusOne() {
         // limit = 20 -> queries safeLimit + 1 = 21
         auditLogService.getRecentLogs(20, 0);

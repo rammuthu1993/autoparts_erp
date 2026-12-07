@@ -1,4 +1,3 @@
-
 package com.autoparts.erp.purchase.dto;
 
 import com.autoparts.erp.purchase.model.PurchaseStatus;
@@ -18,13 +17,43 @@ public record PurchaseResponse(
     String supplierInvoiceNo,
     LocalDate purchaseDate,
     PurchaseStatus status,
+    String returnStatus,
     BigDecimal subtotal,
     BigDecimal discountTotal,
     BigDecimal taxTotal,
     BigDecimal grandTotal,
+    BigDecimal totalReturnAmount,
+    BigDecimal totalRefundedAmount,
+    BigDecimal totalCreditAppliedAmount,
+    BigDecimal outstandingRefundAmount,
     String notes,
     List<PurchaseProductResponse> products,
     OffsetDateTime createdAt,
     OffsetDateTime updatedAt,
     OffsetDateTime receivedAt
-) {}
+) {
+    public PurchaseResponse(
+        Long id,
+        UUID uuid,
+        String purchaseNumber,
+        Long supplierId,
+        String supplierName,
+        String supplierInvoiceNo,
+        LocalDate purchaseDate,
+        PurchaseStatus status,
+        BigDecimal subtotal,
+        BigDecimal discountTotal,
+        BigDecimal taxTotal,
+        BigDecimal grandTotal,
+        String notes,
+        List<PurchaseProductResponse> products,
+        OffsetDateTime createdAt,
+        OffsetDateTime updatedAt,
+        OffsetDateTime receivedAt
+    ) {
+        this(id, uuid, purchaseNumber, supplierId, supplierName, supplierInvoiceNo, purchaseDate, status,
+            "NO_RETURN", subtotal, discountTotal, taxTotal, grandTotal,
+            BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+            notes, products, createdAt, updatedAt, receivedAt);
+    }
+}

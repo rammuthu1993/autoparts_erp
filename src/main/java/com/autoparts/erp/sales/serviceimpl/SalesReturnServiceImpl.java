@@ -3,6 +3,7 @@ package com.autoparts.erp.sales.serviceimpl;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -15,11 +16,14 @@ import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.autoparts.erp.auth.security.CurrentUserService;
 import com.autoparts.erp.auth.security.annotation.AdminOrManager;
 import com.autoparts.erp.auth.security.annotation.RequiresPermission;
 import com.autoparts.erp.auth.security.annotation.SalesAccess;
@@ -64,6 +68,7 @@ public class SalesReturnServiceImpl implements SalesReturnService {
     private final InventoryService inventoryService;
     private final CashRegisterService cashRegisterService;
     private final AuditLogService auditLogService;
+    private final CurrentUserService currentUserService;
 
     public SalesReturnServiceImpl(
             SalesRepository salesRepository,
@@ -72,11 +77,24 @@ public class SalesReturnServiceImpl implements SalesReturnService {
             CashRegisterService cashRegisterService,
             AuditLogService auditLogService
     ) {
+        this(salesRepository, returnRepository, inventoryService, cashRegisterService, auditLogService, null);
+    }
+
+    @Autowired
+    public SalesReturnServiceImpl(
+            SalesRepository salesRepository,
+            SalesReturnRepository returnRepository,
+            InventoryService inventoryService,
+            CashRegisterService cashRegisterService,
+            AuditLogService auditLogService,
+            CurrentUserService currentUserService
+    ) {
         this.salesRepository = salesRepository;
         this.returnRepository = returnRepository;
         this.inventoryService = inventoryService;
         this.cashRegisterService = cashRegisterService;
         this.auditLogService = auditLogService;
+        this.currentUserService = currentUserService;
     }
 
     // ---------------------------------------------------------
@@ -261,6 +279,26 @@ public class SalesReturnServiceImpl implements SalesReturnService {
             totalReturn = totalReturn.add(returnProduct.lineTotal());
         }
 
+        if (request.returnAmount() != null && request.returnAmount().compareTo(BigDecimal.ZERO) <= 0) {
+            throw badRequest("Return amount must be greater than zero");
+        }
+        BigDecimal agreedReturnAmount = money(
+                request.returnAmount() != null ? request.returnAmount() : BigDecimal.ZERO
+        );
+        SalesReturnStatus initialStatus = agreedReturnAmount.compareTo(BigDecimal.ZERO) > 0
+                ? SalesReturnStatus.RETURN_AMOUNT_SET
+                : SalesReturnStatus.RETURN_AMOUNT_PENDING;
+
+        BigDecimal immediateRefund = money(
+                request.immediateRefundAmount() == null ? BigDecimal.ZERO : request.immediateRefundAmount()
+        );
+        if (immediateRefund.compareTo(BigDecimal.ZERO) < 0 || immediateRefund.compareTo(agreedReturnAmount) > 0) {
+            throw badRequest("Immediate refund cannot exceed the return amount");
+        }
+        if (immediateRefund.compareTo(BigDecimal.ZERO) > 0 && request.refundPaymentMethod() == null) {
+            throw badRequest("Refund payment method is required for an immediate refund");
+        }
+
         salesReturn = new SalesReturn(
                 salesReturn.id(),
                 salesReturn.uuid(),
@@ -275,8 +313,8 @@ public class SalesReturnServiceImpl implements SalesReturnService {
                 money(sgst),
                 money(igst),
                 money(totalTax),
-                money(totalReturn),
-                SalesReturnStatus.ACCEPTED,
+                agreedReturnAmount,
+                initialStatus,
                 salesReturn.createdAt(),
                 salesReturn.updatedAt()
         );
@@ -307,10 +345,26 @@ public class SalesReturnServiceImpl implements SalesReturnService {
                 "CREATE",
                 "SALES_RETURN",
                 salesReturn.uuid().toString(),
-                "Sales return created and stock restored",
+                "Sales return created and stock processed",
                 null,
                 returnAuditData
         );
+
+        if (immediateRefund.compareTo(BigDecimal.ZERO) > 0) {
+            return recordRefundInternal(
+                    salesReturn,
+                    sale,
+                    new SalesRefundRequest(
+                            request.refundPaymentMethod(),
+                            immediateRefund,
+                            request.refundReferenceNumber(),
+                            request.refundNotes(),
+                            request.refundFundType(),
+                            request.refundDate(),
+                            request.refundIdempotencyKey()
+                    )
+            );
+        }
 
         logger.info(
                 "Sales return created. Return UUID: {}, invoice UUID: {}",
@@ -319,6 +373,80 @@ public class SalesReturnServiceImpl implements SalesReturnService {
         );
 
         return buildResponse(salesReturn, sale);
+    }
+
+    @Override
+    @Transactional
+    @RequiresPermission("SALES_RETURNS.CREATE")
+    public SalesReturnResponse setReturnAmount(UUID returnUuid, BigDecimal requestedAmount) {
+        if (requestedAmount == null) {
+            throw badRequest("Return amount is required");
+        }
+        BigDecimal amount = money(requestedAmount);
+        if (amount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw badRequest("Return amount must be greater than zero");
+        }
+
+        SalesReturn salesReturn = returnRepository.findReturnByUuidForUpdate(returnUuid)
+                .orElseThrow(() -> notFound("Sales return not found"));
+
+        BigDecimal refundedAmount = returnRepository.getRefundedAmount(salesReturn.id());
+        if (refundedAmount.compareTo(BigDecimal.ZERO) > 0) {
+            throw badRequest("Cannot modify return amount after customer refund has been recorded");
+        }
+
+        BigDecimal previousAmount = salesReturn.totalReturnAmount() != null
+                ? salesReturn.totalReturnAmount()
+                : BigDecimal.ZERO;
+
+        SalesReturn updated = new SalesReturn(
+                salesReturn.id(),
+                salesReturn.uuid(),
+                salesReturn.saleId(),
+                salesReturn.returnDate(),
+                salesReturn.reason(),
+                salesReturn.notes(),
+                salesReturn.subtotal(),
+                salesReturn.discountAmount(),
+                salesReturn.taxableAmount(),
+                salesReturn.cgstAmount(),
+                salesReturn.sgstAmount(),
+                salesReturn.igstAmount(),
+                salesReturn.totalTaxAmount(),
+                amount,
+                SalesReturnStatus.RETURN_AMOUNT_SET,
+                salesReturn.createdAt(),
+                OffsetDateTime.now()
+        );
+        returnRepository.updateReturn(updated);
+
+        auditLogService.log(
+                "UPDATE",
+                "SALES_RETURN",
+                salesReturn.uuid().toString(),
+                "Agreed sales return amount updated",
+                Map.of("totalReturnAmount", previousAmount, "status", salesReturn.status().name()),
+                Map.of("totalReturnAmount", amount, "status", SalesReturnStatus.RETURN_AMOUNT_SET.name())
+        );
+
+        Sales sale = salesRepository.findByUuid(findSaleUuidForReturn(updated))
+                .orElseThrow(() -> notFound("Sales invoice not found"));
+        return buildResponse(updated, sale);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    @RequiresPermission("SALES_RETURNS.VIEW")
+    public List<SalesRefundResponse> getRefundHistory(UUID returnUuid) {
+        SalesReturn salesReturn = returnRepository.findReturnByUuid(returnUuid)
+                .orElseThrow(() -> notFound("Sales return not found"));
+        List<SalesRefundResponse> details = returnRepository.findRefundDetailsByReturnId(salesReturn.id());
+        if (!details.isEmpty()) {
+            return details;
+        }
+        return returnRepository.findRefundsByReturnId(salesReturn.id()).stream()
+                .map(this::toRefundResponse)
+                .toList();
     }
 
     // ---------------------------------------------------------
@@ -551,12 +679,30 @@ public class SalesReturnServiceImpl implements SalesReturnService {
             UUID returnUuid,
             SalesRefundRequest request
     ) {
-
         SalesReturn salesReturn =
                 returnRepository.findReturnByUuidForUpdate(returnUuid)
                         .orElseThrow(() ->
                                 notFound("Sales return not found")
                         );
+        Sales sale = salesRepository.findByUuid(
+                findSaleUuidForReturn(salesReturn)
+        ).orElseThrow(() ->
+                notFound("Sales invoice not found")
+        );
+        return recordRefundInternal(salesReturn, sale, request);
+    }
+
+    private SalesReturnResponse recordRefundInternal(
+            SalesReturn salesReturn,
+            Sales sale,
+            SalesRefundRequest request
+    ) {
+        String idempotencyKey = request.idempotencyKey() != null && !request.idempotencyKey().isBlank()
+                ? request.idempotencyKey().trim()
+                : null;
+        if (idempotencyKey != null && returnRepository.findRefundByIdempotencyKey(idempotencyKey).isPresent()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Duplicate customer refund submission");
+        }
 
         BigDecimal refundedAmount =
                 returnRepository.getRefundedAmount(salesReturn.id());
@@ -579,9 +725,15 @@ public class SalesReturnServiceImpl implements SalesReturnService {
             );
         }
 
+        if (request.refundDate() != null && request.refundDate().toLocalDate().isAfter(LocalDate.now())) {
+            throw badRequest("Refund date cannot be in the future");
+        }
+
         FundType resolvedFund = request.fundType() != null
                 ? request.fundType()
                 : (request.paymentMethod() == PaymentMethod.CASH ? FundType.PETTY_CASH : FundType.ACCOUNT);
+
+        Long createdBy = currentUserService != null ? currentUserService.getCurrentUserId() : null;
 
         SalesRefund refund = new SalesRefund(
                 null,
@@ -591,36 +743,28 @@ public class SalesReturnServiceImpl implements SalesReturnService {
                 resolvedFund,
                 money(request.amount()),
                 request.referenceNumber(),
-                OffsetDateTime.now(),
+                request.refundDate() != null ? request.refundDate() : OffsetDateTime.now(),
                 request.notes(),
+                idempotencyKey,
+                createdBy,
                 null
         );
 
-        // Save refund.
-        refund = returnRepository.createRefund(refund);
-
-        // Record fund movement for refund.
-        if (resolvedFund == FundType.PETTY_CASH || request.fundType() != null) {
-            cashRegisterService.recordTransactionMovement(
-                    resolvedFund,
-                    CashMovementType.OUT,
-                    CashMovementSourceType.SALES_REFUND,
-                    refund.uuid(),
-                    refund.amount(),
-                    "Sales refund - Return UUID: "
-                            + salesReturn.uuid()
-            );
-        } else {
-                            cashRegisterService.recordTransactionMovement(
-                        resolvedFund,
-                        CashMovementType.OUT,
-                        CashMovementSourceType.SALES_REFUND,
-                        refund.uuid(),
-                        refund.amount(),
-                        "Sales refund (" + refund.paymentMethod().name() + ") - Return UUID: "
-                                + salesReturn.uuid()
-                );
+        try {
+            refund = returnRepository.createRefund(refund);
+        } catch (DataIntegrityViolationException ex) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Duplicate customer refund submission");
         }
+
+        cashRegisterService.recordTransactionMovement(
+                resolvedFund,
+                CashMovementType.OUT,
+                CashMovementSourceType.SALES_REFUND,
+                refund.uuid(),
+                refund.amount(),
+                "Sales refund (" + refund.paymentMethod().name() + ") - Return UUID: "
+                        + salesReturn.uuid()
+        );
 
         BigDecimal newRefundedAmount =
                 refundedAmount.add(refund.amount());
@@ -668,20 +812,15 @@ public class SalesReturnServiceImpl implements SalesReturnService {
                         "refundUuid", refund.uuid().toString(),
                         "refundAmount", refund.amount(),
                         "paymentMethod", refund.paymentMethod().name(),
+                        "fundType", resolvedFund.name(),
                         "totalRefundedAmount", newRefundedAmount,
                         "status", newStatus.name()
                 )
         );
 
-        Sales sale = salesRepository.findByUuid(
-                findSaleUuidForReturn(updatedReturn)
-        ).orElseThrow(() ->
-                notFound("Sales invoice not found")
-        );
-
         logger.info(
                 "Refund recorded for return UUID {}. Amount: {}",
-                returnUuid,
+                salesReturn.uuid(),
                 request.amount()
         );
 
@@ -703,30 +842,42 @@ public class SalesReturnServiceImpl implements SalesReturnService {
                         .map(this::toProductResponse)
                         .toList();
 
-        List<SalesRefund> refunds =
-                returnRepository.findRefundsByReturnId(salesReturn.id());
-
         List<SalesRefundResponse> refundResponses =
-                refunds.stream()
-                        .map(this::toRefundResponse)
-                        .toList();
+                returnRepository.findRefundDetailsByReturnId(salesReturn.id());
+        if (refundResponses.isEmpty()) {
+            List<SalesRefund> refunds =
+                    returnRepository.findRefundsByReturnId(salesReturn.id());
+            refundResponses = refunds.stream()
+                    .map(this::toRefundResponse)
+                    .toList();
+        }
 
         BigDecimal refundedAmount =
                 returnRepository.getRefundedAmount(salesReturn.id());
 
         BigDecimal refundableAmount =
-                salesReturn.totalReturnAmount().subtract(refundedAmount);
+                salesReturn.totalReturnAmount().subtract(refundedAmount).max(BigDecimal.ZERO);
 
         String returnNumber = "SR-%s-%06d".formatted(
                 salesReturn.returnDate().toLocalDate().format(DateTimeFormatter.BASIC_ISO_DATE),
                 salesReturn.id()
         );
 
+        boolean hasAmount = salesReturn.totalReturnAmount() != null
+                && salesReturn.totalReturnAmount().compareTo(BigDecimal.ZERO) > 0;
+        String amountStatus = hasAmount ? "RETURN_AMOUNT_SET" : "RETURN_AMOUNT_PENDING";
+        String settlementStatus = !hasAmount
+                ? "PENDING"
+                : (refundableAmount.compareTo(BigDecimal.ZERO) <= 0
+                    ? "FULLY_REFUNDED"
+                    : (refundedAmount.compareTo(BigDecimal.ZERO) > 0 ? "PARTIALLY_REFUNDED" : "PENDING"));
+
         return new SalesReturnResponse(
                 salesReturn.uuid(),
                 returnNumber,
                 sale.uuid(),
                 sale.invoiceNumber(),
+                sale.customerName(),
                 salesReturn.returnDate(),
                 salesReturn.reason(),
                 salesReturn.notes(),
@@ -741,6 +892,8 @@ public class SalesReturnServiceImpl implements SalesReturnService {
                 refundedAmount,
                 refundableAmount,
                 salesReturn.status(),
+                amountStatus,
+                settlementStatus,
                 products,
                 refundResponses,
                 salesReturn.createdAt(),

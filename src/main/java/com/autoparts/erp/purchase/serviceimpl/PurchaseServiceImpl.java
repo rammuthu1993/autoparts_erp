@@ -452,9 +452,29 @@ public class PurchaseServiceImpl implements PurchaseService {
 
     private PurchaseResponse toResponse(Purchase purchase) {
 
+        String returnStatus = purchase.returnStatus() != null ? purchase.returnStatus() : "NO_RETURN";
+        boolean hasReturns = purchase.status() == PurchaseStatus.RECEIVED && !"NO_RETURN".equals(returnStatus);
+        Map<Long, BigDecimal> returnedQuantities = hasReturns
+                ? repository.findReturnedQuantitiesByPurchaseId(purchase.id())
+                : Map.of();
+        PurchaseRepository.PurchaseReturnFinancials financials = hasReturns
+                ? repository.findPurchaseReturnFinancials(purchase.id())
+                : new PurchaseRepository.PurchaseReturnFinancials(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+
+        BigDecimal totalReturnAmount = financials.totalReturnAmount() != null ? financials.totalReturnAmount() : BigDecimal.ZERO;
+        BigDecimal totalRefundedAmount = financials.totalRefundedAmount() != null ? financials.totalRefundedAmount() : BigDecimal.ZERO;
+        BigDecimal totalCreditAppliedAmount = financials.totalCreditAppliedAmount() != null ? financials.totalCreditAppliedAmount() : BigDecimal.ZERO;
+        BigDecimal outstandingRefundAmount = totalReturnAmount
+                .subtract(totalRefundedAmount)
+                .subtract(totalCreditAppliedAmount)
+                .max(BigDecimal.ZERO);
+
         List<PurchaseProductResponse> products = purchase.products()
                 .stream()
-                .map(this::toProductResponse)
+                .map(product -> toProductResponse(
+                        product,
+                        returnedQuantities.getOrDefault(product.id(), BigDecimal.ZERO)
+                ))
                 .toList();
 
         return new PurchaseResponse(
@@ -466,10 +486,15 @@ public class PurchaseServiceImpl implements PurchaseService {
                 purchase.supplierInvoiceNo(),
                 purchase.purchaseDate(),
                 purchase.status(),
+                returnStatus,
                 purchase.subtotal(),
                 purchase.discountTotal(),
                 purchase.taxTotal(),
                 purchase.grandTotal(),
+                totalReturnAmount,
+                totalRefundedAmount,
+                totalCreditAppliedAmount,
+                outstandingRefundAmount,
                 purchase.notes(),
                 products,
                 purchase.createdAt(),
@@ -483,8 +508,11 @@ public class PurchaseServiceImpl implements PurchaseService {
     // ---------------------------------------------------------
 
     private PurchaseProductResponse toProductResponse(
-            PurchaseProduct product
+            PurchaseProduct product,
+            BigDecimal returnedQuantity
     ) {
+        BigDecimal safeReturned = returnedQuantity != null ? returnedQuantity : BigDecimal.ZERO;
+        BigDecimal remaining = product.quantity().subtract(safeReturned).max(BigDecimal.ZERO);
 
         return new PurchaseProductResponse(
                 product.uuid(),
@@ -493,6 +521,8 @@ public class PurchaseServiceImpl implements PurchaseService {
                 product.partNo(),
                 product.productName(),
                 product.quantity(),
+                safeReturned,
+                remaining,
                 product.purchasePrice(),
                 product.discountAmount(),
                 product.taxPercent(),

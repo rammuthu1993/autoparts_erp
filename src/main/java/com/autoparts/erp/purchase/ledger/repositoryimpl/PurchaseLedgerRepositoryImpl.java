@@ -43,7 +43,7 @@ public class PurchaseLedgerRepositoryImpl
               OR s.uuid = CAST(:supplierUuid AS UUID)
           )
           AND (
-              :searchPattern IS NULL
+              CAST(:searchPattern AS TEXT) IS NULL
               OR p.purchase_number ILIKE :searchPattern
               OR p.supplier_invoice_no ILIKE :searchPattern
               OR s.supplier_name ILIKE :searchPattern
