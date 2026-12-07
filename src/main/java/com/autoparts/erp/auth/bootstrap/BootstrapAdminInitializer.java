@@ -50,7 +50,7 @@ public class BootstrapAdminInitializer implements ApplicationRunner {
 		}
 
 		if (password.length() < 6 || password.length() > 128) {
-			throw new IllegalStateException("Bootstrap ADMIN password must contain between 12 and 128 characters");
+			throw new IllegalStateException("Bootstrap ADMIN password must contain between 6 and 128 characters");
 		}
 
 		transactionTemplate.executeWithoutResult(status -> {

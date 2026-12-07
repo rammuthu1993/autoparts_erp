@@ -24,7 +24,7 @@ public record UserCreateRequest(
         String email,
 
         @NotBlank(message = "Password is required")
-        @Size(min = 12, max = 128)
+        @Size(min = 6, max = 128)
         String password,
 
         @NotEmpty(message = "At least one role is required")
