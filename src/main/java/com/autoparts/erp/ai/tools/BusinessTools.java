@@ -26,7 +26,7 @@ public class BusinessTools {
     private final AiSecurityService security;
 
     public BusinessTools(
-            @Qualifier("namedParameterJdbcTemplate") NamedParameterJdbcTemplate jdbc,
+            @Qualifier("aiNamedParameterJdbcTemplate") NamedParameterJdbcTemplate jdbc,
             ToolRegistry registry,
             AiSecurityService security
     ) {

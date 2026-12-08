@@ -46,10 +46,43 @@ public class AiConfiguration {
     @Bean(name = "dataSource", destroyMethod = "close")
     @Primary
     @ConfigurationProperties(prefix = "spring.datasource.hikari")
-    public HikariDataSource applicationDataSource(DataSourceProperties properties) {
+    public HikariDataSource applicationDataSource(
+            @Qualifier("spring.datasource-org.springframework.boot.jdbc.autoconfigure.DataSourceProperties")
+            DataSourceProperties properties) {
         return properties.initializeDataSourceBuilder()
                 .type(HikariDataSource.class)
                 .build();
+    }
+
+    /**
+     * Dedicated read-only connection for AI business-data tools. AI conversation,
+     * security, audit, and RAG repositories intentionally remain on the primary
+     * datasource because some of those workflows persist data.
+     */
+    @Bean(name = "aiDataSourceProperties")
+    @ConfigurationProperties(prefix = "app.ai.datasource")
+    public DataSourceProperties aiDataSourceProperties() {
+        return new DataSourceProperties();
+    }
+
+    @Bean(name = "aiDataSource", destroyMethod = "close")
+    @ConfigurationProperties(prefix = "app.ai.datasource.hikari")
+    public HikariDataSource aiDataSource(
+            @Qualifier("aiDataSourceProperties") DataSourceProperties properties) {
+        HikariDataSource dataSource = properties.initializeDataSourceBuilder()
+                .type(HikariDataSource.class)
+                .build();
+        dataSource.setPoolName("AutopartsAiReadOnlyPool");
+        dataSource.setReadOnly(true);
+        dataSource.setMaximumPoolSize(3);
+        dataSource.setMinimumIdle(0);
+        return dataSource;
+    }
+
+    @Bean(name = "aiNamedParameterJdbcTemplate")
+    public NamedParameterJdbcTemplate aiNamedParameterJdbcTemplate(
+            @Qualifier("aiDataSource") DataSource dataSource) {
+        return new NamedParameterJdbcTemplate(dataSource);
     }
 
     @Bean(name = "namedParameterJdbcTemplate")
