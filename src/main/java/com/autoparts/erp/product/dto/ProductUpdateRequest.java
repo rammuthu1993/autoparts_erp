@@ -53,6 +53,32 @@ public record ProductUpdateRequest(
 
         @NotBlank(message = "Unit is required")
         @Size(max = 20, message = "Unit cannot exceed 20 characters")
-        String unit
+        String unit,
 
-) {}
+        @DecimalMin("0.00")
+        @DecimalMax("100.00")
+        @Digits(integer = 3, fraction = 2)
+        BigDecimal purchasePercentage,
+
+        @DecimalMin("0.00")
+        @DecimalMax("100.00")
+        @Digits(integer = 3, fraction = 2)
+        BigDecimal salesPercentage
+
+) {
+        public ProductUpdateRequest(
+                String productCode,
+                String partNo,
+                String name,
+                String description,
+                Long categoryId,
+                Long brandId,
+                BigDecimal purchasePrice,
+                BigDecimal sellingPrice,
+                BigDecimal minimumStock,
+                String unit
+        ) {
+                this(productCode, partNo, name, description, categoryId, brandId,
+                        purchasePrice, sellingPrice, minimumStock, unit, null, null);
+        }
+}

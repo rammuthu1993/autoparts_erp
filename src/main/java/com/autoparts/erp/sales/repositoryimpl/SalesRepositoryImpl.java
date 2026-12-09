@@ -109,12 +109,14 @@ public class SalesRepositoryImpl implements SalesRepository {
             rs.getBigDecimal("sgst_amount"),
             rs.getBigDecimal("igst_amount"),
             rs.getBigDecimal("total_tax_amount"),
+            rs.getBigDecimal("packing_forwarding_amount") != null ? rs.getBigDecimal("packing_forwarding_amount") : BigDecimal.ZERO,
             rs.getBigDecimal("grand_total"),
             rs.getBigDecimal("paid_amount"),
             rs.getBigDecimal("balance_amount"),
             SalesStatus.valueOf(rs.getString("status")),
             SalesPaymentStatus.valueOf(rs.getString("payment_status")),
             rs.getString("notes"),
+            rs.getString("thermal_bill_number"),
             rs.getObject("created_at", OffsetDateTime.class),
             rs.getObject("updated_at", OffsetDateTime.class)
         );
@@ -163,6 +165,7 @@ public class SalesRepositoryImpl implements SalesRepository {
                 sgst_amount,
                 igst_amount,
                 total_tax_amount,
+                packing_forwarding_amount,
                 round_off_amount,
                 grand_total,
                 paid_amount,
@@ -178,7 +181,7 @@ public class SalesRepositoryImpl implements SalesRepository {
                 :supplyType, :placeOfSupply, :billingAddress, :shippingAddress, :customerReference,
                 :paymentTerms, :dueDate, :saleDate,
                 :subtotal, :discountAmount, :taxableAmount, :cgstAmount, :sgstAmount, :igstAmount,
-                :totalTaxAmount, :roundOffAmount, :grandTotal, :paidAmount, :balanceAmount,
+                :totalTaxAmount, :packingForwardingAmount, :roundOffAmount, :grandTotal, :paidAmount, :balanceAmount,
                 :status, :paymentStatus, :notes,
                 CURRENT_TIMESTAMP,
                 CURRENT_TIMESTAMP
@@ -208,7 +211,8 @@ public class SalesRepositoryImpl implements SalesRepository {
             .addValue("sgstAmount", sale.sgstAmount())
             .addValue("igstAmount", sale.igstAmount())
             .addValue("totalTaxAmount", sale.totalTaxAmount())
-            .addValue("roundOffAmount", sale.grandTotal().subtract(sale.taxableAmount()).subtract(sale.totalTaxAmount()))
+            .addValue("packingForwardingAmount", sale.packingForwardingAmount() != null ? sale.packingForwardingAmount() : BigDecimal.ZERO)
+            .addValue("roundOffAmount", sale.grandTotal().subtract(sale.taxableAmount()).subtract(sale.totalTaxAmount()).subtract(sale.packingForwardingAmount() != null ? sale.packingForwardingAmount() : BigDecimal.ZERO))
             .addValue("grandTotal", sale.grandTotal())
             .addValue("paidAmount", sale.paidAmount())
             .addValue("balanceAmount", sale.balanceAmount())
@@ -243,6 +247,7 @@ public class SalesRepositoryImpl implements SalesRepository {
                 sgst_amount = :sgstAmount,
                 igst_amount = :igstAmount,
                 total_tax_amount = :totalTaxAmount,
+                packing_forwarding_amount = :packingForwardingAmount,
                 round_off_amount = :roundOffAmount,
                 grand_total = :grandTotal,
                 paid_amount = :paidAmount,
@@ -276,7 +281,8 @@ public class SalesRepositoryImpl implements SalesRepository {
             .addValue("sgstAmount", sale.sgstAmount())
             .addValue("igstAmount", sale.igstAmount())
             .addValue("totalTaxAmount", sale.totalTaxAmount())
-            .addValue("roundOffAmount", sale.grandTotal().subtract(sale.taxableAmount()).subtract(sale.totalTaxAmount()))
+            .addValue("packingForwardingAmount", sale.packingForwardingAmount() != null ? sale.packingForwardingAmount() : BigDecimal.ZERO)
+            .addValue("roundOffAmount", sale.grandTotal().subtract(sale.taxableAmount()).subtract(sale.totalTaxAmount()).subtract(sale.packingForwardingAmount() != null ? sale.packingForwardingAmount() : BigDecimal.ZERO))
             .addValue("grandTotal", sale.grandTotal())
             .addValue("paidAmount", sale.paidAmount())
             .addValue("balanceAmount", sale.balanceAmount())
@@ -764,11 +770,30 @@ public class SalesRepositoryImpl implements SalesRepository {
 
     @Override
     public String generateInvoiceNumber(LocalDate saleDate) {
+        return generateSequenceNumber(saleDate, "INV");
+    }
+
+    @Override
+    public String generateThermalBillNumber(LocalDate saleDate) {
+        return generateSequenceNumber(saleDate, "EST");
+    }
+
+    @Override
+    public void saveThermalBillNumber(Long saleId, String thermalBillNumber) {
+        jdbcTemplate.update(
+            "UPDATE sales SET thermal_bill_number = :thermalBillNumber, updated_at = CURRENT_TIMESTAMP WHERE id = :saleId AND thermal_bill_number IS NULL",
+            new MapSqlParameterSource()
+                .addValue("thermalBillNumber", thermalBillNumber)
+                .addValue("saleId", saleId)
+        );
+    }
+
+    private String generateSequenceNumber(LocalDate saleDate, String docType) {
         int financialYearStart = saleDate.getMonthValue() >= 4
             ? saleDate.getYear() : saleDate.getYear() - 1;
         int financialYearEnd = financialYearStart + 1;
-        String prefix = String.format("INV/%02d-%02d",
-            financialYearStart % 100, financialYearEnd % 100);
+        String prefix = String.format("%s/%02d-%02d",
+            docType, financialYearStart % 100, financialYearEnd % 100);
 
         String lockSql = """
             SELECT last_number

@@ -37,6 +37,8 @@ public class ProductRepositoryImpl implements ProductRepository {
                     rs.getString("brand_name"),
                     rs.getBigDecimal("purchase_price"),
                     rs.getBigDecimal("selling_price"),
+                    rs.getBigDecimal("purchase_percentage") != null ? rs.getBigDecimal("purchase_percentage") : BigDecimal.ZERO,
+                    rs.getBigDecimal("sales_percentage") != null ? rs.getBigDecimal("sales_percentage") : BigDecimal.ZERO,
                     rs.getInt("qty"),
                     rs.getBigDecimal("minimum_stock"),
                     rs.getString("unit"),
@@ -61,7 +63,7 @@ public class ProductRepositoryImpl implements ProductRepository {
                    p.name, p.description,
                    p.category_id, c.name AS category_name,
                    p.brand_id, b.name AS brand_name,
-                   p.purchase_price, p.selling_price,
+                   p.purchase_price, p.selling_price, p.purchase_percentage, p.sales_percentage,
                    p.qty, p.minimum_stock, p.unit,
                    p.barcode, p.barcode_type,
                    p.active, p.created_at, p.updated_at,
@@ -147,13 +149,13 @@ public class ProductRepositoryImpl implements ProductRepository {
                 INSERT INTO products (
                     uuid, product_code, part_no, name, description,
                     category_id, brand_id,
-                    purchase_price, selling_price, qty, minimum_stock, unit,
+                    purchase_price, selling_price, purchase_percentage, sales_percentage, qty, minimum_stock, unit,
                     barcode, barcode_type
                 )
                 VALUES (
                     :uuid, :productCode, :partNo, :name, :description,
                     :categoryId, :brandId,
-                    :purchasePrice, :sellingPrice, :qty, :minimumStock, :unit,
+                    :purchasePrice, :sellingPrice, :purchasePercentage, :salesPercentage, :qty, :minimumStock, :unit,
                     :barcode, :barcodeType
                 )
                 RETURNING id
@@ -169,6 +171,8 @@ public class ProductRepositoryImpl implements ProductRepository {
                 .addValue("brandId", brandId)
                 .addValue("purchasePrice", purchasePrice)
                 .addValue("sellingPrice", sellingPrice)
+                .addValue("purchasePercentage", computePurchasePct(purchasePrice, sellingPrice))
+                .addValue("salesPercentage", computeSalesPct(purchasePrice, sellingPrice))
                 .addValue("qty", qty != null ? qty : BigDecimal.ZERO)
                 .addValue("minimumStock", minimumStock)
                 .addValue("unit", unit)
@@ -331,6 +335,8 @@ public class ProductRepositoryImpl implements ProductRepository {
                     brand_id = :brandId,
                     purchase_price = :purchasePrice,
                     selling_price = :sellingPrice,
+                    purchase_percentage = :purchasePercentage,
+                    sales_percentage = :salesPercentage,
                     minimum_stock = :minimumStock,
                     unit = :unit,
                     barcode = :barcode,
@@ -348,6 +354,8 @@ public class ProductRepositoryImpl implements ProductRepository {
                 .addValue("brandId", brandId)
                 .addValue("purchasePrice", purchasePrice)
                 .addValue("sellingPrice", sellingPrice)
+                .addValue("purchasePercentage", computePurchasePct(purchasePrice, sellingPrice))
+                .addValue("salesPercentage", computeSalesPct(purchasePrice, sellingPrice))
                 .addValue("minimumStock", minimumStock)
                 .addValue("unit", unit)
                 .addValue("barcode", barcode)
@@ -453,5 +461,51 @@ public class ProductRepositoryImpl implements ProductRepository {
                 )
                 """, params, Boolean.class);
         return Boolean.TRUE.equals(exists);
+    }
+
+    @Override
+    public void lockProductForPricingUpdate(Long productId) {
+        jdbcTemplate.query(
+            "SELECT id FROM products WHERE id = :productId FOR UPDATE",
+            new MapSqlParameterSource("productId", productId),
+            rs -> {}
+        );
+    }
+
+
+    @Override
+    public void updatePricingPercentages(Long productId, BigDecimal purchasePercentage, BigDecimal salesPercentage) {
+        jdbcTemplate.update(
+            "UPDATE products SET purchase_percentage = :purchasePercentage, sales_percentage = :salesPercentage, updated_at = CURRENT_TIMESTAMP WHERE id = :productId",
+            new MapSqlParameterSource()
+                .addValue("productId", productId)
+                .addValue("purchasePercentage", purchasePercentage)
+                .addValue("salesPercentage", salesPercentage)
+        );
+    }
+
+    @Override
+    public void updateSalesPercentage(Long productId, BigDecimal salesPercentage) {
+        jdbcTemplate.update(
+            "UPDATE products SET sales_percentage = :salesPercentage, updated_at = CURRENT_TIMESTAMP WHERE id = :productId",
+            new MapSqlParameterSource()
+                .addValue("salesPercentage", salesPercentage)
+                .addValue("productId", productId)
+        );
+    }
+
+    private BigDecimal computePurchasePct(BigDecimal purchasePrice, BigDecimal mrp) {
+        if (mrp == null || mrp.compareTo(BigDecimal.ZERO) <= 0 || purchasePrice == null) {
+            return BigDecimal.ZERO.setScale(2, java.math.RoundingMode.HALF_UP);
+        }
+        return mrp.subtract(purchasePrice)
+            .divide(mrp, 6, java.math.RoundingMode.HALF_UP)
+            .multiply(BigDecimal.valueOf(100))
+            .setScale(2, java.math.RoundingMode.HALF_UP);
+    }
+
+    private BigDecimal computeSalesPct(BigDecimal purchasePrice, BigDecimal mrp) {
+        return computePurchasePct(purchasePrice, mrp)
+            .divide(BigDecimal.valueOf(2), 2, java.math.RoundingMode.HALF_UP);
     }
 }

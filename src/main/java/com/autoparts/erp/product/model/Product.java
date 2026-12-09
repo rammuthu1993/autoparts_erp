@@ -18,6 +18,8 @@ public record Product(
         String brandName,
         BigDecimal purchasePrice,
         BigDecimal sellingPrice,
+        BigDecimal purchasePercentage,
+        BigDecimal salesPercentage,
         int qty,
         BigDecimal minimumStock,
         String unit,

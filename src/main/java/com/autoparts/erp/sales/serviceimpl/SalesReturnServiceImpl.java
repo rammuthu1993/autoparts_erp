@@ -279,24 +279,47 @@ public class SalesReturnServiceImpl implements SalesReturnService {
             totalReturn = totalReturn.add(returnProduct.lineTotal());
         }
 
-        if (request.returnAmount() != null && request.returnAmount().compareTo(BigDecimal.ZERO) <= 0) {
-            throw badRequest("Return amount must be greater than zero");
+        BigDecimal calculatedTotal = money(totalReturn);
+        BigDecimal requestedAgreed = request.agreedReturnAmount() != null
+                ? request.agreedReturnAmount()
+                : request.returnAmount();
+        if (requestedAgreed != null && requestedAgreed.compareTo(BigDecimal.ZERO) <= 0) {
+            throw badRequest("Agreed return amount must be greater than zero");
         }
         BigDecimal agreedReturnAmount = money(
-                request.returnAmount() != null ? request.returnAmount() : BigDecimal.ZERO
+                requestedAgreed != null ? requestedAgreed : calculatedTotal
         );
-        SalesReturnStatus initialStatus = agreedReturnAmount.compareTo(BigDecimal.ZERO) > 0
-                ? SalesReturnStatus.RETURN_AMOUNT_SET
-                : SalesReturnStatus.RETURN_AMOUNT_PENDING;
+        if (agreedReturnAmount.compareTo(calculatedTotal) > 0) {
+            throw badRequest("Agreed return amount cannot exceed calculated eligible return value (" + calculatedTotal + ")");
+        }
+        BigDecimal adjustmentDiff = money(calculatedTotal.subtract(agreedReturnAmount));
+        if (adjustmentDiff.compareTo(BigDecimal.ZERO) != 0
+                && (request.amountAdjustmentReason() == null || request.amountAdjustmentReason().isBlank())) {
+            throw badRequest("Adjustment reason is required when agreed return amount differs from calculated value");
+        }
+        SalesReturnStatus initialStatus = SalesReturnStatus.ACCEPTED;
 
         BigDecimal immediateRefund = money(
                 request.immediateRefundAmount() == null ? BigDecimal.ZERO : request.immediateRefundAmount()
         );
         if (immediateRefund.compareTo(BigDecimal.ZERO) < 0 || immediateRefund.compareTo(agreedReturnAmount) > 0) {
-            throw badRequest("Immediate refund cannot exceed the return amount");
+            throw badRequest("Immediate refund cannot exceed the agreed return amount");
         }
-        if (immediateRefund.compareTo(BigDecimal.ZERO) > 0 && request.refundPaymentMethod() == null) {
-            throw badRequest("Refund payment method is required for an immediate refund");
+        if (immediateRefund.compareTo(BigDecimal.ZERO) > 0) {
+            var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+            boolean canRefund = auth != null && auth.getAuthorities().stream()
+                    .anyMatch(a -> "SALES_RETURNS.REFUND".equals(a.getAuthority())
+                            || "ROLE_ADMIN".equals(a.getAuthority())
+                            || "ROLE_MANAGER".equals(a.getAuthority()));
+            if (!canRefund) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Missing SALES_RETURNS.REFUND permission for immediate refund");
+            }
+            if (request.refundPaymentMethod() == null) {
+                throw badRequest("Refund payment method is required for an immediate refund");
+            }
+            if (request.refundFundType() == null) {
+                throw badRequest("Refund fund type is required for an immediate refund");
+            }
         }
 
         salesReturn = new SalesReturn(
@@ -336,6 +359,11 @@ public class SalesReturnServiceImpl implements SalesReturnService {
                 "totalReturnAmount",
                 salesReturn.totalReturnAmount()
         );
+        returnAuditData.put("calculatedReturnAmount", calculatedTotal);
+        returnAuditData.put("amountAdjustmentDifference", adjustmentDiff);
+        if (request.amountAdjustmentReason() != null && !request.amountAdjustmentReason().isBlank()) {
+            returnAuditData.put("amountAdjustmentReason", request.amountAdjustmentReason().trim());
+        }
         returnAuditData.put(
                 "productCount",
                 request.products().size()

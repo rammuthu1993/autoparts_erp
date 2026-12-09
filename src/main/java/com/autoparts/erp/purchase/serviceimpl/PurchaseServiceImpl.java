@@ -13,6 +13,7 @@ import com.autoparts.erp.purchase.dto.PurchaseProductRequest;
 import com.autoparts.erp.purchase.dto.PurchaseProductResponse;
 import com.autoparts.erp.purchase.dto.PurchaseResponse;
 import com.autoparts.erp.purchase.exception.PurchaseErrorCode;
+import com.autoparts.erp.purchase.enums.PurchasePaymentStatus;
 import com.autoparts.erp.purchase.model.Purchase;
 import com.autoparts.erp.purchase.model.PurchaseProduct;
 import com.autoparts.erp.purchase.model.PurchaseStatus;
@@ -40,15 +41,27 @@ public class PurchaseServiceImpl implements PurchaseService {
     private final PurchaseRepository repository;
     private final InventoryService inventoryService;
     private final AuditLogService auditLogService;
+    private final com.autoparts.erp.product.service.ProductSupplierPricingService productSupplierPricingService;
 
     public PurchaseServiceImpl(
             PurchaseRepository repository,
             InventoryService inventoryService,
             AuditLogService auditLogService
     ) {
+        this(repository, inventoryService, auditLogService, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public PurchaseServiceImpl(
+            PurchaseRepository repository,
+            InventoryService inventoryService,
+            AuditLogService auditLogService,
+            com.autoparts.erp.product.service.ProductSupplierPricingService productSupplierPricingService
+    ) {
         this.repository = repository;
         this.inventoryService = inventoryService;
         this.auditLogService = auditLogService;
+        this.productSupplierPricingService = productSupplierPricingService;
     }
 
     // ---------------------------------------------------------
@@ -161,6 +174,8 @@ public class PurchaseServiceImpl implements PurchaseService {
                         product.productId(),
                         product.quantity(),
                         money(product.purchasePrice()),
+                        product.purchasePercentage(),
+                        product.salesPercentage(),
                         discount,
                         product.taxPercent(),
                         tax,
@@ -271,7 +286,7 @@ public class PurchaseServiceImpl implements PurchaseService {
         int safeSize = Math.max(1, Math.min(size, 100));
         int offset = PaginationUtils.calculateOffsetForNormalized(safePage, safeSize);
 
-        List<PurchaseResponse> content = repository.findPaged(
+        List<Purchase> pagedPurchases = repository.findPaged(
                 offset,
                 safeSize,
                 search,
@@ -283,7 +298,13 @@ public class PurchaseServiceImpl implements PurchaseService {
                 onlyOutstanding,
                 sortBy,
                 sortDir
-        ).stream().map(this::toResponse).toList();
+        );
+        Map<Long, BigDecimal> settledByPurchaseId = repository.findSettledAmountsByPurchaseIds(
+                pagedPurchases.stream().map(Purchase::id).toList()
+        );
+        List<PurchaseResponse> content = pagedPurchases.stream()
+                .map(purchase -> toResponse(purchase, settledByPurchaseId.getOrDefault(purchase.id(), BigDecimal.ZERO)))
+                .toList();
 
         long total = repository.countPaged(
                 search, status, paymentStatus, supplierUuid, fromDate, toDate, onlyOutstanding
@@ -354,6 +375,8 @@ public class PurchaseServiceImpl implements PurchaseService {
                     product.productId(),
                     product.quantity(),
                     money(product.purchasePrice()),
+                    product.purchasePercentage(),
+                    product.salesPercentage(),
                     discount,
                     product.taxPercent(),
                     tax,
@@ -451,6 +474,12 @@ public class PurchaseServiceImpl implements PurchaseService {
     // ---------------------------------------------------------
 
     private PurchaseResponse toResponse(Purchase purchase) {
+        BigDecimal settled = repository.findSettledAmountsByPurchaseIds(List.of(purchase.id()))
+                .getOrDefault(purchase.id(), BigDecimal.ZERO);
+        return toResponse(purchase, settled);
+    }
+
+    private PurchaseResponse toResponse(Purchase purchase, BigDecimal settledAmount) {
 
         String returnStatus = purchase.returnStatus() != null ? purchase.returnStatus() : "NO_RETURN";
         boolean hasReturns = purchase.status() == PurchaseStatus.RECEIVED && !"NO_RETURN".equals(returnStatus);
@@ -477,6 +506,26 @@ public class PurchaseServiceImpl implements PurchaseService {
                 ))
                 .toList();
 
+        BigDecimal grandTotal = money(purchase.grandTotal());
+        BigDecimal paidAmount;
+        BigDecimal balanceAmount;
+        PurchasePaymentStatus paymentStatus;
+        if (purchase.status() == PurchaseStatus.DRAFT || purchase.status() == PurchaseStatus.CANCELLED) {
+            paidAmount = money(BigDecimal.ZERO);
+            balanceAmount = money(BigDecimal.ZERO);
+            paymentStatus = PurchasePaymentStatus.UNPAID;
+        } else {
+            paidAmount = money(settledAmount != null ? settledAmount : BigDecimal.ZERO);
+            balanceAmount = money(grandTotal.subtract(paidAmount)).max(BigDecimal.ZERO);
+            if (paidAmount.compareTo(BigDecimal.ZERO) <= 0) {
+                paymentStatus = PurchasePaymentStatus.UNPAID;
+            } else if (balanceAmount.compareTo(BigDecimal.ZERO) <= 0) {
+                paymentStatus = PurchasePaymentStatus.PAID;
+            } else {
+                paymentStatus = PurchasePaymentStatus.PARTIALLY_PAID;
+            }
+        }
+
         return new PurchaseResponse(
                 purchase.id(),
                 purchase.uuid(),
@@ -495,6 +544,9 @@ public class PurchaseServiceImpl implements PurchaseService {
                 totalRefundedAmount,
                 totalCreditAppliedAmount,
                 outstandingRefundAmount,
+                paidAmount,
+                balanceAmount,
+                paymentStatus,
                 purchase.notes(),
                 products,
                 purchase.createdAt(),
@@ -524,6 +576,8 @@ public class PurchaseServiceImpl implements PurchaseService {
                 safeReturned,
                 remaining,
                 product.purchasePrice(),
+                product.purchasePercentage() != null ? product.purchasePercentage() : BigDecimal.ZERO,
+                product.salesPercentage() != null ? product.salesPercentage() : BigDecimal.ZERO,
                 product.discountAmount(),
                 product.taxPercent(),
                 product.taxAmount(),
@@ -582,6 +636,17 @@ public class PurchaseServiceImpl implements PurchaseService {
                         product.quantity(),
                         purchase.id()
                 );
+
+                if (productSupplierPricingService != null) {
+                    productSupplierPricingService.upsertSupplierPricing(
+                            product.productId(),
+                            purchase.supplierId(),
+                            product.purchasePrice(),
+                            product.purchasePercentage(),
+                            product.salesPercentage(),
+                            purchase.id()
+                    );
+                }
 
             } catch (ApiException exception) {
 

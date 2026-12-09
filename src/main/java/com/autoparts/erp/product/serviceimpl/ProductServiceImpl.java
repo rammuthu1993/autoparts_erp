@@ -94,8 +94,10 @@ public class ProductServiceImpl implements ProductService {
             throw new ApiException(ProductErrorCode.PRODUCT_NAME_ALREADY_EXISTS);
         }
 
-        if (repository.existsByPartNo(partNo)) {
-            throw new ApiException(ProductErrorCode.PRODUCT_PART_NO_ALREADY_EXISTS);
+        if (request.purchasePrice() != null && request.sellingPrice() != null
+                && request.sellingPrice().compareTo(java.math.BigDecimal.ZERO) > 0
+                && request.purchasePrice().compareTo(request.sellingPrice()) > 0) {
+            throw new IllegalArgumentException("Purchase price cannot be greater than MRP");
         }
 
         if (repository.existsByProductCode(productCode)) {
@@ -124,6 +126,15 @@ public class ProductServiceImpl implements ProductService {
                     barcode,
                     BARCODE_TYPE_CODE_128
             );
+
+            if (request.purchasePercentage() != null || request.salesPercentage() != null) {
+                repository.updatePricingPercentages(
+                    product.id(),
+                    request.purchasePercentage() != null ? request.purchasePercentage() : product.purchasePercentage(),
+                    request.salesPercentage() != null ? request.salesPercentage() : product.salesPercentage()
+                );
+                product = repository.findByUuid(product.uuid()).orElse(product);
+            }
 
             // Default policy for product creation: if no taxRateUuid is supplied,
             // resolve the configured default GST rate (initially 0.00%).
@@ -253,8 +264,10 @@ public class ProductServiceImpl implements ProductService {
             throw new ApiException(ProductErrorCode.PRODUCT_NAME_ALREADY_EXISTS);
         }
 
-        if (repository.existsByPartNoExcludingUuid(partNo, uuid)) {
-            throw new ApiException(ProductErrorCode.PRODUCT_PART_NO_ALREADY_EXISTS);
+        if (request.purchasePrice() != null && request.sellingPrice() != null
+                && request.sellingPrice().compareTo(java.math.BigDecimal.ZERO) > 0
+                && request.purchasePrice().compareTo(request.sellingPrice()) > 0) {
+            throw new IllegalArgumentException("Purchase price cannot be greater than MRP");
         }
 
         String oldCode = existingProduct.productCode();
@@ -285,6 +298,17 @@ public class ProductServiceImpl implements ProductService {
 
             if (!updated) {
                 throw new ApiException(ProductErrorCode.PRODUCT_NOT_FOUND);
+            }
+
+            if (request.purchasePercentage() != null || request.salesPercentage() != null) {
+                Product afterUpdate = repository.findByUuid(uuid).orElse(existingProduct);
+                java.math.BigDecimal targetPurchasePct = request.purchasePercentage() != null
+                        ? request.purchasePercentage().setScale(2, java.math.RoundingMode.HALF_UP)
+                        : afterUpdate.purchasePercentage();
+                java.math.BigDecimal targetSalesPct = request.salesPercentage() != null
+                        ? request.salesPercentage().setScale(2, java.math.RoundingMode.HALF_UP)
+                        : afterUpdate.salesPercentage();
+                repository.updatePricingPercentages(existingProduct.id(), targetPurchasePct, targetSalesPct);
             }
 
             ProductResponse updatedResponse = findByUuid(uuid);
@@ -388,6 +412,9 @@ public class ProductServiceImpl implements ProductService {
                 product.brandName(),
                 product.purchasePrice(),
                 product.sellingPrice(),
+                product.purchasePercentage(),
+                product.salesPercentage(),
+                product.qty(),
                 product.minimumStock(),
                 product.unit(),
                 product.barcode(),

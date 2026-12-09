@@ -63,5 +63,15 @@ public record ProductCreateRequest(
 
         @Size(max = 20)
         @Pattern(regexp = "^[0-9A-Za-z]*$", message = "Invalid HSN code")
-        String hsnCode
+        String hsnCode,
+
+        @DecimalMin("0.00")
+        @DecimalMax("100.00")
+        @Digits(integer = 3, fraction = 2)
+        BigDecimal purchasePercentage,
+
+        @DecimalMin("0.00")
+        @DecimalMax("100.00")
+        @Digits(integer = 3, fraction = 2)
+        BigDecimal salesPercentage
 ) {}

@@ -4,6 +4,7 @@ import com.autoparts.erp.auth.security.annotation.RequiresPermission;
 import com.autoparts.erp.auth.security.annotation.SalesAccess;
 import com.autoparts.erp.common.annotation.DeprecatedUnpagedEndpoint;
 import com.autoparts.erp.common.dto.PageResponse;
+import com.autoparts.erp.common.dto.ApiResponse;
 import com.autoparts.erp.sales.dto.SalesCancelRequest;
 import com.autoparts.erp.sales.dto.SalesCancellationPreviewResponse;
 import com.autoparts.erp.sales.dto.SalesCancellationRefundConfirmRequest;
@@ -109,14 +110,29 @@ public class SalesController {
 
     @RequiresPermission("SALES.VIEW")
     @GetMapping(value = "/{saleUuid}/invoice/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
-    public ResponseEntity<byte[]> downloadInvoicePdf(@PathVariable UUID saleUuid) {
-        SalesResponse sale = salesService.findByUuid(saleUuid);
-        byte[] pdfBytes = invoicePdfService.generateInvoicePdf(sale);
-        String filename = (sale.invoiceNumber() != null ? sale.invoiceNumber() : "invoice") + ".pdf";
+    public ResponseEntity<byte[]> downloadInvoicePdf(
+            @PathVariable UUID saleUuid,
+            @RequestParam(defaultValue = "STANDARD") String format) {
+        boolean thermal = "THERMAL".equalsIgnoreCase(format) || "ESTIMATE".equalsIgnoreCase(format);
+        SalesResponse sale = thermal
+            ? salesService.assignThermalBillNumberIfMissing(saleUuid)
+            : salesService.findByUuid(saleUuid);
+        byte[] pdfBytes = invoicePdfService.generateInvoicePdf(sale, thermal ? "THERMAL" : "STANDARD");
+        String billNo = thermal
+            ? (sale.thermalBillNumber() != null ? sale.thermalBillNumber() : sale.invoiceNumber())
+            : sale.invoiceNumber();
+        String filename = (billNo != null ? billNo : "invoice") + ".pdf";
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_PDF);
         headers.setContentDisposition(ContentDisposition.attachment().filename(filename).build());
         return ResponseEntity.ok().headers(headers).body(pdfBytes);
+    }
+
+    @RequiresPermission("SALES.VIEW")
+    @PostMapping("/{saleUuid}/thermal-bill-number")
+    public ResponseEntity<ApiResponse<SalesResponse>> assignThermalBillNumber(@PathVariable UUID saleUuid) {
+        SalesResponse sale = salesService.assignThermalBillNumberIfMissing(saleUuid);
+        return ResponseEntity.ok(ApiResponse.success(sale, "Thermal bill number ready"));
     }
 
     @Deprecated(since = "2.0")

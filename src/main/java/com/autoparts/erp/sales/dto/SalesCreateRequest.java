@@ -2,6 +2,7 @@ package com.autoparts.erp.sales.dto;
 
 import com.autoparts.erp.sales.enums.SupplyType;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -50,9 +51,35 @@ public record SalesCreateRequest(
     List<@Valid SalesPaymentRequest> payments,
 
     @Size(max = 1000)
-    String notes
+    String notes,
+
+    @DecimalMin(value = "0.00", message = "Packing & Forwarding amount cannot be negative")
+    java.math.BigDecimal packingForwardingAmount
 
 ) {
+    public SalesCreateRequest(
+        String customerName,
+        String customerPhone,
+        UUID customerUuid,
+        String customerGstin,
+        LocalDate saleDate,
+        SupplyType supplyType,
+        String placeOfSupply,
+        String billingAddress,
+        String shippingAddress,
+        String customerReference,
+        String paymentTerms,
+        LocalDate dueDate,
+        List<SalesProductRequest> products,
+        List<SalesPaymentRequest> payments,
+        String notes
+    ) {
+        this(
+            customerName, customerPhone, customerUuid, customerGstin, saleDate, supplyType,
+            placeOfSupply, billingAddress, shippingAddress, customerReference, paymentTerms,
+            dueDate, products, payments, notes, null
+        );
+    }
     public SalesCreateRequest(
         String customerName,
         String customerPhone,

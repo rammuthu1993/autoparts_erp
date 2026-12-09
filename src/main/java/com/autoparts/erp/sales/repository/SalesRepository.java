@@ -115,6 +115,10 @@ public interface SalesRepository {
 
     String generateInvoiceNumber(LocalDate saleDate);
 
+    String generateThermalBillNumber(LocalDate saleDate);
+
+    void saveThermalBillNumber(Long saleId, String thermalBillNumber);
+
     Optional<UUID> findUuidById(Long saleId);
 
     void saveCancellationReason(Long saleId, String reason);

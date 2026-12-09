@@ -24,6 +24,20 @@ public record PurchaseProductRequest(
     @Digits(integer = 10, fraction = 2)
     BigDecimal purchasePrice,
 
+    @DecimalMin(value = "0.00")
+    @Digits(integer = 10, fraction = 2)
+    BigDecimal mrp,
+
+    @DecimalMin(value = "0.00")
+    @DecimalMax(value = "100.00")
+    @Digits(integer = 3, fraction = 2)
+    BigDecimal purchasePercentage,
+
+    @DecimalMin(value = "0.00")
+    @DecimalMax(value = "100.00")
+    @Digits(integer = 3, fraction = 2)
+    BigDecimal salesPercentage,
+
     @NotNull
     @DecimalMin(value = "0.00")
     @Digits(integer = 12, fraction = 2)

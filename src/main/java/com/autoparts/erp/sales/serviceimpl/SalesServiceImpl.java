@@ -573,10 +573,16 @@ public class SalesServiceImpl implements SalesService {
         sgstTotal = money(sgstTotal);
         igstTotal = money(igstTotal);
         taxTotal = money(taxTotal);
-        BigDecimal calculatedGrandTotal = money(grandTotal);
-        grandTotal = calculatedGrandTotal
-            .setScale(0, RoundingMode.HALF_UP)
-            .setScale(MONEY_SCALE, RoundingMode.UNNECESSARY);
+        BigDecimal packingForwardingAmount = request.packingForwardingAmount() != null
+            ? money(request.packingForwardingAmount())
+            : BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        if (packingForwardingAmount.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("Packing & Forwarding amount cannot be negative");
+        }
+        grandTotal = grandTotal.add(packingForwardingAmount);
+        // Packing & Forwarding is the explicit invoice adjustment.
+        // Preserve the exact paise total; do not add an implicit round-off.
+        grandTotal = money(grandTotal);
 
         BigDecimal paidAmount = calculatePaymentTotal(
             request.payments()
@@ -644,12 +650,14 @@ public class SalesServiceImpl implements SalesService {
             sgstTotal,
             igstTotal,
             taxTotal,
+            packingForwardingAmount,
             grandTotal,
             paidAmount,
             balanceAmount,
             SalesStatus.DRAFT,
             paymentStatus,
             normalizeOptionalText(request.notes()),
+            null,
             null,
             null
         );
@@ -838,6 +846,22 @@ public class SalesServiceImpl implements SalesService {
     public SalesResponse findByUuid(UUID saleUuid) {
         Sales sale = salesRepository.findByUuid(saleUuid)
             .orElseThrow(() -> new ApiException(SalesErrorCode.SALES_NOT_FOUND));
+        return buildResponses(List.of(sale)).get(0);
+    }
+
+    @Override
+    @Transactional
+    @RequiresPermission("SALES.VIEW")
+    public SalesResponse assignThermalBillNumberIfMissing(UUID saleUuid) {
+        Sales sale = salesRepository.findByUuidForUpdate(saleUuid)
+            .orElseThrow(() -> new ApiException(SalesErrorCode.SALES_NOT_FOUND));
+        if (sale.thermalBillNumber() == null || sale.thermalBillNumber().isBlank()) {
+            LocalDate billDate = sale.saleDate() != null ? sale.saleDate() : LocalDate.now();
+            String thermalBillNumber = salesRepository.generateThermalBillNumber(billDate);
+            salesRepository.saveThermalBillNumber(sale.id(), thermalBillNumber);
+            sale = salesRepository.findByUuid(saleUuid)
+                .orElseThrow(() -> new ApiException(SalesErrorCode.SALES_NOT_FOUND));
+        }
         return buildResponses(List.of(sale)).get(0);
     }
 
@@ -1851,8 +1875,12 @@ public class SalesServiceImpl implements SalesService {
             sale.sgstAmount(),
             sale.igstAmount(),
             sale.totalTaxAmount(),
+            sale.packingForwardingAmount() != null ? sale.packingForwardingAmount() : BigDecimal.ZERO.setScale(MONEY_SCALE),
             sale.grandTotal(),
-            money(sale.grandTotal().subtract(sale.taxableAmount()).subtract(sale.totalTaxAmount())),
+            money(sale.grandTotal()
+                .subtract(sale.taxableAmount())
+                .subtract(sale.totalTaxAmount())
+                .subtract(sale.packingForwardingAmount() != null ? sale.packingForwardingAmount() : BigDecimal.ZERO)),
             sale.paidAmount(),
             sale.status() == SalesStatus.CANCELLED ? BigDecimal.ZERO.setScale(MONEY_SCALE) : sale.balanceAmount(),
             sale.status(),
@@ -1863,6 +1891,7 @@ public class SalesServiceImpl implements SalesService {
             outstandingRefundAmount,
             sale.notes(),
             cancellationReason,
+            sale.thermalBillNumber(),
             products,
             payments,
             sale.createdAt(),

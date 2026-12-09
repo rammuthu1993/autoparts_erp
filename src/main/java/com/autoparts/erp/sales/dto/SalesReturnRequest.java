@@ -34,6 +34,12 @@ public record SalesReturnRequest(
     @DecimalMin(value = "0.01", message = "Return amount must be greater than zero")
     BigDecimal returnAmount,
 
+    @DecimalMin(value = "0.01", message = "Agreed return amount must be greater than zero")
+    BigDecimal agreedReturnAmount,
+
+    @Size(max = 500, message = "Amount adjustment reason cannot exceed 500 characters")
+    String amountAdjustmentReason,
+
     @DecimalMin(value = "0.00", message = "Immediate refund amount cannot be negative")
     BigDecimal immediateRefundAmount,
 
@@ -56,6 +62,6 @@ public record SalesReturnRequest(
         String notes,
         List<SalesReturnProductRequest> products
     ) {
-        this(reason, notes, products, null, null, null, null, null, null, null, null);
+        this(reason, notes, products, null, null, null, null, null, null, null, null, null, null);
     }
 }

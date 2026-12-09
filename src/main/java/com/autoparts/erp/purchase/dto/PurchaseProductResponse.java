@@ -13,11 +13,31 @@ public record PurchaseProductResponse(
     BigDecimal returnedQuantity,
     BigDecimal remainingQuantity,
     BigDecimal purchasePrice,
+    BigDecimal purchasePercentage,
+    BigDecimal salesPercentage,
     BigDecimal discountAmount,
     BigDecimal taxPercent,
     BigDecimal taxAmount,
     BigDecimal lineTotal
 ) {
+    public PurchaseProductResponse(
+        UUID uuid,
+        Long productId,
+        String productCode,
+        String partNo,
+        String productName,
+        BigDecimal quantity,
+        BigDecimal returnedQuantity,
+        BigDecimal remainingQuantity,
+        BigDecimal purchasePrice,
+        BigDecimal discountAmount,
+        BigDecimal taxPercent,
+        BigDecimal taxAmount,
+        BigDecimal lineTotal
+    ) {
+        this(uuid, productId, productCode, partNo, productName, quantity, returnedQuantity, remainingQuantity,
+            purchasePrice, BigDecimal.ZERO, BigDecimal.ZERO, discountAmount, taxPercent, taxAmount, lineTotal);
+    }
     public PurchaseProductResponse(
         UUID uuid,
         Long productId,
@@ -32,6 +52,6 @@ public record PurchaseProductResponse(
         BigDecimal lineTotal
     ) {
         this(uuid, productId, productCode, partNo, productName, quantity,
-            BigDecimal.ZERO, quantity, purchasePrice, discountAmount, taxPercent, taxAmount, lineTotal);
+            BigDecimal.ZERO, quantity, purchasePrice, BigDecimal.ZERO, BigDecimal.ZERO, discountAmount, taxPercent, taxAmount, lineTotal);
     }
 }

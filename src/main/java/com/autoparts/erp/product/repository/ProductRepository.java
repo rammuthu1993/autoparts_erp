@@ -124,4 +124,10 @@ public interface ProductRepository {
     boolean existsByNameExcludingUuid(String name, UUID uuid);
 
     boolean existsByPartNoExcludingUuid(String partNo, UUID uuid);
+
+    void lockProductForPricingUpdate(Long productId);
+
+    void updateSalesPercentage(Long productId, java.math.BigDecimal salesPercentage);
+
+    void updatePricingPercentages(Long productId, BigDecimal purchasePercentage, BigDecimal salesPercentage);
 }

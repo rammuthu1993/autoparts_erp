@@ -25,6 +25,8 @@ public interface SalesService {
 
     SalesResponse findByUuid(UUID saleUuid);
 
+    SalesResponse assignThermalBillNumberIfMissing(UUID saleUuid);
+
     List<SalesResponse> findAll();
 
     default PageResponse<SalesResponse> findPaged(

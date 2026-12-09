@@ -37,11 +37,28 @@ public interface PurchaseRepository {
         Long productId,
         BigDecimal quantity,
         BigDecimal purchasePrice,
+        BigDecimal purchasePercentage,
+        BigDecimal salesPercentage,
         BigDecimal discountAmount,
         BigDecimal taxPercent,
         BigDecimal taxAmount,
         BigDecimal lineTotal
     );
+
+    default PurchaseProduct createPurchaseProduct(
+        UUID uuid,
+        UUID purchaseUuid,
+        Long productId,
+        BigDecimal quantity,
+        BigDecimal purchasePrice,
+        BigDecimal discountAmount,
+        BigDecimal taxPercent,
+        BigDecimal taxAmount,
+        BigDecimal lineTotal
+    ) {
+        return createPurchaseProduct(uuid, purchaseUuid, productId, quantity, purchasePrice,
+            null, null, discountAmount, taxPercent, taxAmount, lineTotal);
+    }
 
     void updatePurchaseTotals(
         UUID purchaseUuid,
@@ -116,6 +133,10 @@ public interface PurchaseRepository {
     );
 
     default java.util.Map<Long, BigDecimal> findReturnedQuantitiesByPurchaseId(Long purchaseId) {
+        return java.util.Map.of();
+    }
+
+    default java.util.Map<Long, BigDecimal> findSettledAmountsByPurchaseIds(List<Long> purchaseIds) {
         return java.util.Map.of();
     }
 

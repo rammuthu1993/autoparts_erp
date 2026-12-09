@@ -133,6 +133,8 @@ class ProductRepositoryImplTest {
                 "Bosch",
                 BigDecimal.valueOf(100.00),
                 BigDecimal.valueOf(150.00),
+                new BigDecimal("33.33"),
+                new BigDecimal("16.67"),
                 25,
                 BigDecimal.valueOf(10.0),
                 "PCS",

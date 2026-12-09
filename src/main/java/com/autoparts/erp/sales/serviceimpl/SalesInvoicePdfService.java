@@ -30,6 +30,13 @@ public class SalesInvoicePdfService {
     private static final float BOTTOM_MARGIN = 46f;
 
     public byte[] generateInvoicePdf(SalesResponse sale) {
+        return generateInvoicePdf(sale, "STANDARD");
+    }
+
+    public byte[] generateInvoicePdf(SalesResponse sale, String format) {
+        if ("THERMAL".equalsIgnoreCase(format) || "ESTIMATE".equalsIgnoreCase(format)) {
+            return generateThermalPdf(sale);
+        }
         PDRectangle pageSize = resolvePageSize(sale);
         try (PDDocument document = new PDDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             PdfCursor cursor = new PdfCursor(document, pageSize);
@@ -115,16 +122,11 @@ public class SalesInvoicePdfService {
         float leftY = startY;
         leftY = drawKeyVal(c, leftX, leftY, "Invoice No: ", sale.invoiceNumber());
         leftY = drawKeyVal(c, leftX, leftY, "Invoice Date: ", String.valueOf(sale.saleDate()));
-        if (sale.dueDate() != null) leftY = drawKeyVal(c, leftX, leftY, "Due Date: ", String.valueOf(sale.dueDate()));
-        if (hasText(sale.paymentTerms())) leftY = drawKeyVal(c, leftX, leftY, "Payment Terms: ", sale.paymentTerms());
-        if (hasText(sale.placeOfSupply())) leftY = drawKeyVal(c, leftX, leftY, "Place of Supply: ", sale.placeOfSupply());
-        leftY = drawKeyVal(c, leftX, leftY, "Supply Type: ", sale.supplyType() == SupplyType.INTER_STATE ? "Inter-State (IGST)" : "Intra-State (CGST + SGST)");
 
         float rightY = startY;
         String custName = hasText(sale.customerName()) ? sale.customerName() : "Walk-in Customer";
         rightY = drawKeyVal(c, rightX, rightY, "Bill To: ", custName);
         if (hasText(sale.customerPhone())) rightY = drawKeyVal(c, rightX, rightY, "Phone: ", sale.customerPhone());
-        if (hasText(sale.customerGstin())) rightY = drawKeyVal(c, rightX, rightY, "Customer GSTIN: ", sale.customerGstin());
         if (hasText(sale.billingAddress())) {
             for (String line : wrapText("Billing Address: " + sale.billingAddress(), FONT_REGULAR, 8.5f, c.contentWidth * 0.46f)) {
                 drawText(c, line, FONT_REGULAR, 8.5f, rightX, rightY, Color.BLACK);
@@ -153,18 +155,15 @@ public class SalesInvoicePdfService {
     }
 
     private float[] columnWidths(PdfCursor c) {
-        // Sl, Part No., Description, Qty, Rate, Disc, GST%, Tax, Total
+        // Sl, Part No., Description, Qty, Rate, Amount
         float w = c.contentWidth;
         return new float[]{
-            w * 0.05f, // #
-            w * 0.14f, // Part No.
-            w * 0.27f, // Description
-            w * 0.09f, // Qty
-            w * 0.10f, // Rate
-            w * 0.08f, // Disc
-            w * 0.06f, // GST%
-            w * 0.09f, // Tax
-            w * 0.12f  // Total
+            w * 0.06f, // #
+            w * 0.18f, // Part No.
+            w * 0.38f, // Description
+            w * 0.11f, // Qty
+            w * 0.13f, // Rate
+            w * 0.14f  // Amount
         };
     }
 
@@ -177,7 +176,7 @@ public class SalesInvoicePdfService {
         c.stream.fill();
         c.stream.setNonStrokingColor(Color.BLACK);
 
-        String[] headers = new String[]{"#", "Part No.", "Item Description", "Qty", "Rate", "Disc", "GST%", "Tax", "Total"};
+        String[] headers = new String[]{"#", "Part No.", "Item Description", "Qty", "Rate", "Amount"};
 
         float x = MARGIN;
         for (int i = 0; i < headers.length; i++) {
@@ -235,13 +234,7 @@ public class SalesInvoicePdfService {
                 x += cols[3];
                 drawCellText(c, formatMoney(item.unitPrice()), FONT_REGULAR, 8f, x, textY, cols[4], true);
                 x += cols[4];
-                drawCellText(c, formatMoney(item.discountAmount()), FONT_REGULAR, 8f, x, textY, cols[5], true);
-                x += cols[5];
-                drawCellText(c, formatQty(item.gstRate()) + "%", FONT_REGULAR, 8f, x, textY, cols[6], true);
-                x += cols[6];
-                drawCellText(c, formatMoney(item.totalTaxAmount()), FONT_REGULAR, 8f, x, textY, cols[7], true);
-                x += cols[7];
-                drawCellText(c, formatMoney(item.lineTotal()), FONT_BOLD, 8f, x, textY, cols[8], true);
+                drawCellText(c, formatMoney(item.lineTotal()), FONT_BOLD, 8f, x, textY, cols[5], true);
             }
 
             c.y -= fragmentLines * 10f + 5f;
@@ -265,9 +258,7 @@ public class SalesInvoicePdfService {
         List<String> noteLines = hasText(sale.notes())
                 ? wrapText("Notes: " + sale.notes(), FONT_REGULAR, 8f, c.contentWidth - 228f)
                 : List.of();
-        String terms = sale.invoiceSettings() != null && hasText(sale.invoiceSettings().termsAndConditions())
-                ? sale.invoiceSettings().termsAndConditions()
-                : "1. Goods once sold are subject to the applicable return policy. 2. Please retain this invoice for warranty claims.";
+        String terms = "Goods once sold cannot be returned.";
         List<String> termsLines = wrapText(terms, FONT_REGULAR, 7.5f, c.contentWidth);
         float totalsHeight = 10f + 4 * 11.5f + 8f + 8 * 12f + 14f + 14f;
         float requiredHeight = totalsHeight;
@@ -277,35 +268,18 @@ public class SalesInvoicePdfService {
         }
 
         c.y -= 10f;
-        float summaryStartY = c.y;
         float boxWidth = 210f;
         float boxX = MARGIN + c.contentWidth - boxWidth;
 
-        // Left-side Payment Summary
-        float payY = summaryStartY;
-        drawText(c, "Payment Summary", FONT_BOLD, 8.5f, MARGIN, payY, Color.BLACK);
-        payY -= 12f;
-        payY = drawKeyVal(c, MARGIN, payY, "Paid: ", formatMoney(sale.paidAmount()));
-        payY = drawKeyVal(c, MARGIN, payY, "Balance Due: ", formatMoney(sale.balanceAmount()));
-        payY = drawKeyVal(c, MARGIN, payY, "Payment Status: ", sale.paymentStatus() != null ? sale.paymentStatus().name() : "UNPAID");
+        BigDecimal packingForwarding = sale.packingForwardingAmount() != null
+            ? sale.packingForwardingAmount()
+            : BigDecimal.ZERO;
         c.y = drawTotalRow(c, boxX, boxWidth, "Subtotal", formatMoney(sale.subtotal()), false);
-        c.y = drawTotalRow(c, boxX, boxWidth, "Discount", formatMoney(sale.discountAmount()), false);
-        c.y = drawTotalRow(c, boxX, boxWidth, "Taxable Value", formatMoney(sale.taxableAmount()), false);
-
-        boolean showGst = sale.invoiceSettings() == null || sale.invoiceSettings().showGstBreakdown();
-        if (showGst) {
-            if (sale.supplyType() == SupplyType.INTER_STATE || (sale.igstAmount() != null && sale.igstAmount().compareTo(BigDecimal.ZERO) > 0)) {
-                c.y = drawTotalRow(c, boxX, boxWidth, "IGST", formatMoney(sale.igstAmount()), false);
-            } else {
-                c.y = drawTotalRow(c, boxX, boxWidth, "CGST", formatMoney(sale.cgstAmount()), false);
-                c.y = drawTotalRow(c, boxX, boxWidth, "SGST", formatMoney(sale.sgstAmount()), false);
-            }
-        }
-        c.y = drawTotalRow(c, boxX, boxWidth, "Round Off", formatMoney(sale.roundOffAmount()), false);
+        c.y = drawTotalRow(c, boxX, boxWidth, "Packing & Forwarding", formatMoney(packingForwarding), false);
         drawHorizontalLine(c, c.y + 6f);
         c.y = drawTotalRow(c, boxX, boxWidth, "Grand Total (INR)", formatMoney(sale.grandTotal()), true);
 
-        c.y = Math.min(c.y, payY) - 8f;
+        c.y -= 8f;
         for (String line : noteLines) {
             if (c.y - 11f < BOTTOM_MARGIN) {
                 c.newPage();
@@ -338,30 +312,81 @@ public class SalesInvoicePdfService {
             drawText(c, line, FONT_REGULAR, 7.5f, MARGIN, c.y, new Color(71, 85, 105));
             c.y -= 9.5f;
         }
-        if (c.y - 12f < BOTTOM_MARGIN) {
-            c.newPage();
-            drawContinuationHeader(c, sale);
-        }
-        for (String line : wrapText("Declaration: We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct. (E. & O.E.)", FONT_REGULAR, 7.5f, c.contentWidth)) {
-            if (c.y - 10f < BOTTOM_MARGIN) {
-                c.newPage();
-                drawContinuationHeader(c, sale);
-            }
-            drawText(c, line, FONT_REGULAR, 7.5f, MARGIN, c.y, new Color(71, 85, 105));
-            c.y -= 9f;
-        }
+    }
 
-        if (c.y - 35f < BOTTOM_MARGIN) {
-            c.newPage();
-            drawContinuationHeader(c, sale);
+    private byte[] generateThermalPdf(SalesResponse sale) {
+        float width = 226f; // ~80mm thermal paper
+        float margin = 10f;
+        float contentW = width - 2 * margin;
+        List<SalesProductResponse> items = sale.products() != null ? sale.products() : List.of();
+        float estimatedHeight = Math.max(380f, 240f + items.size() * 34f);
+        PDRectangle pageSize = new PDRectangle(width, estimatedHeight);
+        try (PDDocument document = new PDDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            PDPage page = new PDPage(pageSize);
+            document.addPage(page);
+            try (PDPageContentStream stream = new PDPageContentStream(document, page)) {
+                float y = estimatedHeight - 18f;
+                String bizName = sale.sellerProfile() != null && hasText(sale.sellerProfile().businessName())
+                    ? sale.sellerProfile().businessName() : "AUTOPARTS ERP";
+                stream.beginText();
+                stream.setFont(FONT_BOLD, 10f);
+                stream.newLineAtOffset(margin, y);
+                stream.showText(sanitize(bizName));
+                stream.endText();
+                y -= 13f;
+
+                stream.beginText();
+                stream.setFont(FONT_BOLD, 8.5f);
+                stream.newLineAtOffset(margin, y);
+                stream.showText("ESTIMATE / THERMAL BILL");
+                stream.endText();
+                y -= 12f;
+
+                String billNo = hasText(sale.thermalBillNumber()) ? sale.thermalBillNumber() : sale.invoiceNumber();
+                y = drawThermalLine(stream, margin, y, "Bill No: " + safe(billNo), false);
+                y = drawThermalLine(stream, margin, y, "Date: " + sale.saleDate(), false);
+                String custName = hasText(sale.customerName()) ? sale.customerName() : "Walk-in Customer";
+                y = drawThermalLine(stream, margin, y, "Customer: " + custName, false);
+                y -= 4f;
+                y = drawThermalLine(stream, margin, y, "----------------------------------------", false);
+
+                for (SalesProductResponse item : items) {
+                    String part = hasText(item.partNo()) ? item.partNo() : safe(item.productCode());
+                    for (String line : wrapText(part + " - " + safe(item.productName()), FONT_REGULAR, 7.5f, contentW)) {
+                        y = drawThermalLine(stream, margin, y, line, false);
+                    }
+                    String qtyRate = String.format("%s x %s = %s",
+                        formatQty(item.quantity()), formatMoney(item.unitPrice()), formatMoney(item.lineTotal()));
+                    y = drawThermalLine(stream, margin, y, qtyRate, true);
+                }
+
+                y = drawThermalLine(stream, margin, y, "----------------------------------------", false);
+                y = drawThermalLine(stream, margin, y, "Subtotal: " + formatMoney(sale.subtotal()), false);
+                BigDecimal pf = sale.packingForwardingAmount() != null ? sale.packingForwardingAmount() : BigDecimal.ZERO;
+                y = drawThermalLine(stream, margin, y, "Packing & Forwarding: " + formatMoney(pf), false);
+                if (sale.roundOffAmount() != null && sale.roundOffAmount().compareTo(BigDecimal.ZERO) != 0) {
+                    y = drawThermalLine(stream, margin, y, "Round Off: " + formatMoney(sale.roundOffAmount()), false);
+                }
+                y = drawThermalLine(stream, margin, y, "GRAND TOTAL: " + formatMoney(sale.grandTotal()), true);
+                y -= 4f;
+                for (String line : wrapText("In Words: " + amountInWordsInr(sale.grandTotal()), FONT_REGULAR, 7f, contentW)) {
+                    y = drawThermalLine(stream, margin, y, line, false);
+                }
+            }
+            document.save(out);
+            return out.toByteArray();
+        } catch (IOException e) {
+            throw new IllegalStateException("Failed to generate thermal bill PDF", e);
         }
-        c.y -= 22f;
-        drawText(c, "Customer Signature", FONT_REGULAR, 8f, MARGIN, c.y, Color.BLACK);
-        String sigLabel = sale.sellerProfile() != null && hasText(sale.sellerProfile().businessName())
-                ? "For " + sale.sellerProfile().businessName() + " (Authorized Signatory)"
-                : "Authorized Signatory";
-        float sigWidth = FONT_REGULAR.getStringWidth(sanitize(sigLabel)) / 1000f * 8f;
-        drawText(c, sigLabel, FONT_REGULAR, 8f, MARGIN + c.contentWidth - sigWidth, c.y, Color.BLACK);
+    }
+
+    private float drawThermalLine(PDPageContentStream stream, float x, float y, String text, boolean bold) throws IOException {
+        stream.beginText();
+        stream.setFont(bold ? FONT_BOLD : FONT_REGULAR, 7.5f);
+        stream.newLineAtOffset(x, y);
+        stream.showText(sanitize(text));
+        stream.endText();
+        return y - 10.5f;
     }
 
     private void stampPageNumbers(PDDocument document, SalesResponse sale, PDRectangle pageSize) throws IOException {

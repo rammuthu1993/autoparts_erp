@@ -154,6 +154,8 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
         Long productId,
         BigDecimal quantity,
         BigDecimal purchasePrice,
+        BigDecimal purchasePercentage,
+        BigDecimal salesPercentage,
         BigDecimal discountAmount,
         BigDecimal taxPercent,
         BigDecimal taxAmount,
@@ -165,12 +167,26 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
             Long.class
         );
 
+        BigDecimal mrp = jdbcTemplate.query(
+            "SELECT selling_price FROM products WHERE id = :productId",
+            new MapSqlParameterSource("productId", productId),
+            (rs, rowNum) -> rs.getBigDecimal("selling_price")
+        ).stream().findFirst().orElse(BigDecimal.ZERO);
+        BigDecimal calculatedPurchasePct = com.autoparts.erp.product.service.ProductSupplierPricingService
+            .calculatePurchasePercentage(mrp, purchasePrice);
+        BigDecimal calculatedSalesPct = com.autoparts.erp.product.service.ProductSupplierPricingService
+            .calculateSalesPercentage(calculatedPurchasePct);
+        BigDecimal purchasePct = purchasePercentage != null ? purchasePercentage : calculatedPurchasePct;
+        BigDecimal salesPct = salesPercentage != null ? salesPercentage : calculatedSalesPct;
+
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("uuid", uuid)
                 .addValue("purchaseId", purchaseId)
                 .addValue("productId", productId)
                 .addValue("quantity", quantity)
                 .addValue("purchasePrice", purchasePrice)
+                .addValue("purchasePercentage", purchasePct)
+                .addValue("salesPercentage", salesPct)
                 .addValue("discountAmount", discountAmount)
                 .addValue("taxPercent", taxPercent)
                 .addValue("taxAmount", taxAmount)
@@ -180,16 +196,19 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
             """
             INSERT INTO purchase_products (
                 uuid, purchase_id, product_id, quantity,
-                purchase_price, discount_amount, tax_percent,
+                purchase_price, purchase_percentage, sales_percentage,
+                discount_amount, tax_percent,
                 tax_amount, line_total
             )
             VALUES (
                 :uuid, :purchaseId, :productId, :quantity,
-                :purchasePrice, :discountAmount, :taxPercent,
+                :purchasePrice, :purchasePercentage, :salesPercentage,
+                :discountAmount, :taxPercent,
                 :taxAmount, :lineTotal
             )
             RETURNING id, uuid, product_id, quantity,
-                      purchase_price, discount_amount, tax_percent,
+                      purchase_price, purchase_percentage, sales_percentage,
+                      discount_amount, tax_percent,
                       tax_amount, line_total
             """,
             params,
@@ -227,6 +246,8 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
             product.name(),
             rs.getBigDecimal("quantity"),
             rs.getBigDecimal("purchase_price"),
+            rs.getBigDecimal("purchase_percentage") != null ? rs.getBigDecimal("purchase_percentage") : BigDecimal.ZERO,
+            rs.getBigDecimal("sales_percentage") != null ? rs.getBigDecimal("sales_percentage") : BigDecimal.ZERO,
             rs.getBigDecimal("discount_amount"),
             rs.getBigDecimal("tax_percent"),
             rs.getBigDecimal("tax_amount"),
@@ -581,7 +602,7 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
         return jdbcTemplate.query(
             """
             SELECT pp.id, pp.uuid, pp.product_id, pp.quantity,
-                   pp.purchase_price, pp.discount_amount,
+                   pp.purchase_price, pp.purchase_percentage, pp.sales_percentage, pp.discount_amount,
                    pp.tax_percent, pp.tax_amount, pp.line_total,
                    pr.product_code, pr.part_no, pr.name
             FROM purchase_products pp
@@ -599,6 +620,8 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
                 rs.getString("name"),
                 rs.getBigDecimal("quantity"),
                 rs.getBigDecimal("purchase_price"),
+                rs.getBigDecimal("purchase_percentage") != null ? rs.getBigDecimal("purchase_percentage") : BigDecimal.ZERO,
+                rs.getBigDecimal("sales_percentage") != null ? rs.getBigDecimal("sales_percentage") : BigDecimal.ZERO,
                 rs.getBigDecimal("discount_amount"),
                 rs.getBigDecimal("tax_percent"),
                 rs.getBigDecimal("tax_amount"),
@@ -728,5 +751,34 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
                 rs.getBigDecimal("total_credit_applied_amount")
             )
         );
+    }
+
+    @Override
+    public Map<Long, BigDecimal> findSettledAmountsByPurchaseIds(List<Long> purchaseIds) {
+        if (purchaseIds == null || purchaseIds.isEmpty()) {
+            return Map.of();
+        }
+        String sql = """
+            SELECT purchase_id, COALESCE(SUM(amount), 0) AS settled_amount
+            FROM (
+                SELECT purchase_id, amount
+                FROM purchase_payments
+                WHERE purchase_id IN (:purchaseIds)
+                UNION ALL
+                SELECT purchase_id, amount
+                FROM supplier_credit_applications
+                WHERE purchase_id IN (:purchaseIds)
+            ) t
+            GROUP BY purchase_id
+            """;
+        Map<Long, BigDecimal> settled = new java.util.HashMap<>();
+        jdbcTemplate.query(
+            sql,
+            new MapSqlParameterSource("purchaseIds", purchaseIds),
+            rs -> {
+                settled.put(rs.getLong("purchase_id"), rs.getBigDecimal("settled_amount"));
+            }
+        );
+        return settled;
     }
 }
