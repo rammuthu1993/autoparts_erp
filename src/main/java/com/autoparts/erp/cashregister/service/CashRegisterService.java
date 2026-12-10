@@ -56,6 +56,18 @@ public interface CashRegisterService {
         String sortDir
     );
 
+    default PageResponse<CashMovementResponse> findMovementsPaged(
+        UUID sessionUuid,
+        java.time.LocalDate fromDate,
+        java.time.LocalDate toDate,
+        int page,
+        int size,
+        String sortBy,
+        String sortDir
+    ) {
+        return findMovementsPaged(sessionUuid, page, size, sortBy, sortDir);
+    }
+
     default void recordTransactionMovement(
         CashMovementType movementType,
         CashMovementSourceType sourceType,

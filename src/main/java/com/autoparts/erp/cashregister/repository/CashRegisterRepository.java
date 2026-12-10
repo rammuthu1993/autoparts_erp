@@ -74,7 +74,23 @@ public interface CashRegisterRepository {
         String sortDir
     );
 
+    default List<CashRegisterMovement> findMovementsPaged(
+        Long sessionId,
+        java.time.LocalDate fromDate,
+        java.time.LocalDate toDate,
+        int offset,
+        int limit,
+        String sortBy,
+        String sortDir
+    ) {
+        return findMovementsPaged(sessionId, offset, limit, sortBy, sortDir);
+    }
+
     long countMovements(Long sessionId);
+
+    default long countMovements(Long sessionId, java.time.LocalDate fromDate, java.time.LocalDate toDate) {
+        return countMovements(sessionId);
+    }
 
     BigDecimal calculateTotalByType(
         Long sessionId,

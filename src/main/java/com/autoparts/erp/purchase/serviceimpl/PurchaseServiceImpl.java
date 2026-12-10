@@ -576,6 +576,7 @@ public class PurchaseServiceImpl implements PurchaseService {
                 safeReturned,
                 remaining,
                 product.purchasePrice(),
+                product.mrp() != null ? product.mrp() : BigDecimal.ZERO,
                 product.purchasePercentage() != null ? product.purchasePercentage() : BigDecimal.ZERO,
                 product.salesPercentage() != null ? product.salesPercentage() : BigDecimal.ZERO,
                 product.discountAmount(),

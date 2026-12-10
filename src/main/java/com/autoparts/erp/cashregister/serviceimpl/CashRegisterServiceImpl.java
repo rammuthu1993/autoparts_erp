@@ -3,6 +3,7 @@ package com.autoparts.erp.cashregister.serviceimpl;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -613,6 +614,21 @@ public class CashRegisterServiceImpl implements CashRegisterService {
             String sortBy,
             String sortDir
     ) {
+        return findMovementsPaged(sessionUuid, null, null, page, size, sortBy, sortDir);
+    }
+
+    @Override
+    @SalesAccess
+    @RequiresPermission("CASH_REGISTER.VIEW")
+    public PageResponse<CashMovementResponse> findMovementsPaged(
+            UUID sessionUuid,
+            LocalDate fromDate,
+            LocalDate toDate,
+            int page,
+            int size,
+            String sortBy,
+            String sortDir
+    ) {
         CashRegisterSession session = cashRegisterRepository
                 .findSessionByUuid(sessionUuid)
                 .orElseThrow(() ->
@@ -624,12 +640,12 @@ public class CashRegisterServiceImpl implements CashRegisterService {
         int offset = PaginationUtils.calculateOffsetForNormalized(safePage, safeSize);
 
         List<CashMovementResponse> content = cashRegisterRepository
-                .findMovementsPaged(session.id(), offset, safeSize, sortBy, sortDir)
+                .findMovementsPaged(session.id(), fromDate, toDate, offset, safeSize, sortBy, sortDir)
                 .stream()
                 .map(this::toMovementResponse)
                 .toList();
 
-        long total = cashRegisterRepository.countMovements(session.id());
+        long total = cashRegisterRepository.countMovements(session.id(), fromDate, toDate);
 
         return PageResponse.of(content, safePage, safeSize, total);
     }

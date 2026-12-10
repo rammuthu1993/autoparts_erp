@@ -3,6 +3,7 @@ package com.autoparts.erp.cashregister.repositoryimpl;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
@@ -405,12 +406,33 @@ public class CashRegisterRepositoryImpl implements CashRegisterRepository {
             String sortBy,
             String sortDir
     ) {
+        return findMovementsPaged(sessionId, null, null, offset, limit, sortBy, sortDir);
+    }
+
+    @Override
+    public List<CashRegisterMovement> findMovementsPaged(
+            Long sessionId,
+            LocalDate fromDate,
+            LocalDate toDate,
+            int offset,
+            int limit,
+            String sortBy,
+            String sortDir
+    ) {
         StringBuilder sql = new StringBuilder("""
             SELECT *
             FROM cash_register_movements
             WHERE session_id = :sessionId
             """);
         MapSqlParameterSource params = new MapSqlParameterSource("sessionId", sessionId);
+        if (fromDate != null) {
+            sql.append(" AND COALESCE(transaction_date, created_at::date) >= :fromDate");
+            params.addValue("fromDate", fromDate);
+        }
+        if (toDate != null) {
+            sql.append(" AND COALESCE(transaction_date, created_at::date) <= :toDate");
+            params.addValue("toDate", toDate);
+        }
 
         String sortColumn = CASH_MOVEMENT_SORT_ALLOWLIST.getOrDefault(sortBy, "created_at");
         String direction = "ASC".equalsIgnoreCase(sortDir) ? "ASC" : "DESC";
@@ -428,8 +450,22 @@ public class CashRegisterRepositoryImpl implements CashRegisterRepository {
 
     @Override
     public long countMovements(Long sessionId) {
-        String sql = "SELECT COUNT(*) FROM cash_register_movements WHERE session_id = :sessionId";
-        Long count = jdbcTemplate.queryForObject(sql, new MapSqlParameterSource("sessionId", sessionId), Long.class);
+        return countMovements(sessionId, null, null);
+    }
+
+    @Override
+    public long countMovements(Long sessionId, LocalDate fromDate, LocalDate toDate) {
+        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM cash_register_movements WHERE session_id = :sessionId");
+        MapSqlParameterSource params = new MapSqlParameterSource("sessionId", sessionId);
+        if (fromDate != null) {
+            sql.append(" AND COALESCE(transaction_date, created_at::date) >= :fromDate");
+            params.addValue("fromDate", fromDate);
+        }
+        if (toDate != null) {
+            sql.append(" AND COALESCE(transaction_date, created_at::date) <= :toDate");
+            params.addValue("toDate", toDate);
+        }
+        Long count = jdbcTemplate.queryForObject(sql.toString(), params, Long.class);
         return count != null ? count : 0L;
     }
 

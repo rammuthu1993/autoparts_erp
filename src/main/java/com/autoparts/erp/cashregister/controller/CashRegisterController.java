@@ -108,12 +108,14 @@ public class CashRegisterController {
     @GetMapping("/sessions/{sessionUuid}/movements/paged")
     public ResponseEntity<PageResponse<CashMovementResponse>> findMovementsPaged(
             @PathVariable UUID sessionUuid,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate fromDate,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate toDate,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(defaultValue = "createdAt") String sortBy,
             @RequestParam(defaultValue = "desc") String sortDir
     ) {
-        return ResponseEntity.ok(cashRegisterService.findMovementsPaged(sessionUuid, page, size, sortBy, sortDir));
+        return ResponseEntity.ok(cashRegisterService.findMovementsPaged(sessionUuid, fromDate, toDate, page, size, sortBy, sortDir));
     }
 
     @RequiresPermission("CASH_REGISTER.VIEW")

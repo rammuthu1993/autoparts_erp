@@ -13,6 +13,7 @@ public record PurchaseProduct(
     String productName,
     BigDecimal quantity,
     BigDecimal purchasePrice,
+    BigDecimal mrp,
     BigDecimal purchasePercentage,
     BigDecimal salesPercentage,
     BigDecimal discountAmount,
@@ -35,6 +36,6 @@ public record PurchaseProduct(
         BigDecimal lineTotal
     ) {
         this(id, uuid, productId, productCode, partNo, productName, quantity,
-            purchasePrice, BigDecimal.ZERO, BigDecimal.ZERO, discountAmount, taxPercent, taxAmount, lineTotal);
+            purchasePrice, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, discountAmount, taxPercent, taxAmount, lineTotal);
     }
 }

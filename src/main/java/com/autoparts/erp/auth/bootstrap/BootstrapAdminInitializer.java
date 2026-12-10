@@ -55,9 +55,9 @@ public class BootstrapAdminInitializer implements ApplicationRunner {
 
 		transactionTemplate.executeWithoutResult(status -> {
 
-			// Prevent concurrent application instances from
-			// creating multiple initial administrator accounts.
-			jdbcTemplate.execute("LOCK TABLE users IN EXCLUSIVE MODE");
+			// Serialize bootstrap across application instances without requiring
+			// the application database role to own the users table.
+			jdbcTemplate.execute("SELECT pg_advisory_xact_lock(72419031, 1)");
 
 			Integer userCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM users", Integer.class);
 

@@ -78,7 +78,7 @@ public class ProductServiceImpl implements ProductService {
     @RequiresPermission("PRODUCTS.CREATE")
     public ProductResponse create(ProductCreateRequest request) {
         String productCode = request.productCode().trim().toUpperCase(java.util.Locale.ROOT);
-        String name = request.name().trim();
+        String name = request.name().trim().toUpperCase(java.util.Locale.ROOT);
         String partNo = request.partNo().trim();
         String unit = request.unit().trim();
 
@@ -253,7 +253,7 @@ public class ProductServiceImpl implements ProductService {
         }
 
         String productCode = request.productCode().trim().toUpperCase(java.util.Locale.ROOT);
-        String name = request.name().trim();
+        String name = request.name().trim().toUpperCase(java.util.Locale.ROOT);
         String partNo = request.partNo().trim();
 
         if (repository.existsByProductCodeExcludingUuid(productCode, uuid)) {

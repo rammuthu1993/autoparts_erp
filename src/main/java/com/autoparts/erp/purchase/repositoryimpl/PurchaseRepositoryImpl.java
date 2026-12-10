@@ -223,7 +223,7 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
 
         List<ProductInfo> products = jdbcTemplate.query(
             """
-            SELECT product_code, part_no, name
+            SELECT product_code, part_no, name, selling_price
             FROM products
             WHERE id = :productId
             """,
@@ -231,7 +231,8 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
             (productRs, rowNum) -> new ProductInfo(
                 productRs.getString("product_code"),
                 productRs.getString("part_no"),
-                productRs.getString("name")
+                productRs.getString("name"),
+                productRs.getBigDecimal("selling_price")
             )
         );
 
@@ -246,6 +247,7 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
             product.name(),
             rs.getBigDecimal("quantity"),
             rs.getBigDecimal("purchase_price"),
+            product.mrp() != null ? product.mrp() : BigDecimal.ZERO,
             rs.getBigDecimal("purchase_percentage") != null ? rs.getBigDecimal("purchase_percentage") : BigDecimal.ZERO,
             rs.getBigDecimal("sales_percentage") != null ? rs.getBigDecimal("sales_percentage") : BigDecimal.ZERO,
             rs.getBigDecimal("discount_amount"),
@@ -258,7 +260,8 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
     private record ProductInfo(
         String productCode,
         String partNo,
-        String name
+        String name,
+        BigDecimal mrp
     ) {}
 
     @Override
@@ -604,7 +607,7 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
             SELECT pp.id, pp.uuid, pp.product_id, pp.quantity,
                    pp.purchase_price, pp.purchase_percentage, pp.sales_percentage, pp.discount_amount,
                    pp.tax_percent, pp.tax_amount, pp.line_total,
-                   pr.product_code, pr.part_no, pr.name
+                   pr.product_code, pr.part_no, pr.name, pr.selling_price AS mrp
             FROM purchase_products pp
             JOIN products pr ON pr.id = pp.product_id
             WHERE pp.purchase_id = :purchaseId
@@ -620,6 +623,7 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
                 rs.getString("name"),
                 rs.getBigDecimal("quantity"),
                 rs.getBigDecimal("purchase_price"),
+                rs.getBigDecimal("mrp") != null ? rs.getBigDecimal("mrp") : BigDecimal.ZERO,
                 rs.getBigDecimal("purchase_percentage") != null ? rs.getBigDecimal("purchase_percentage") : BigDecimal.ZERO,
                 rs.getBigDecimal("sales_percentage") != null ? rs.getBigDecimal("sales_percentage") : BigDecimal.ZERO,
                 rs.getBigDecimal("discount_amount"),
