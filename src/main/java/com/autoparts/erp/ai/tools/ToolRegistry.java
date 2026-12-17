@@ -32,7 +32,7 @@ public class ToolRegistry {
         register("PRODUCT_PRICE_HISTORY", "PRODUCT", "PRODUCTS.VIEW", "Product purchase and selling price history");
         register("UNIT_LIST", "PRODUCT", "PRODUCTS.VIEW", "Configured measurement units");
         register("PRODUCT_TAX_MAPPINGS", "TAX", "TAX_RATES.VIEW", "Product GST tax mappings");
-
+    
         // Sales & Invoices
         register("SALES_SUMMARY", "SALES", "SALES.VIEW", "Completed sales invoice totals");
         register("SALES_MONTHLY_TREND", "SALES", "SALES.VIEW", "Monthly sales ranking and trends");
@@ -45,6 +45,8 @@ public class ToolRegistry {
         register("SALES_RETURN_SUMMARY", "SALES", "SALES_RETURNS.VIEW", "Sales return totals");
         register("SALES_REFUND_SUMMARY", "SALES", "SALES_RETURNS.VIEW", "Sales refund totals");
         register("SALES_CANCELLATION_SUMMARY", "SALES", "SALES.VIEW", "Cancelled sales invoices");
+        register("PRODUCTS_MOVEMENTS", "SALES", "SALES.VIEW", "Find fast-moving products within a specified time period using configurable movement thresholds.");
+
 
         // Purchases & Supplier Credits
         register("PURCHASE_SUMMARY", "PURCHASE", "PURCHASES.VIEW", "Received purchase order totals");

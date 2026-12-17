@@ -194,6 +194,53 @@ public class BusinessTools {
                       AND (CAST(:paymentMethod AS varchar) IS NULL OR sp.payment_method=:paymentMethod)
                     GROUP BY sp.payment_method ORDER BY collected_amount DESC
                     """;
+			case "PRODUCTS_MOVEMENTS" -> """
+					SELECT
+					    p.id AS product_id,
+					    p.product_code,
+					    p.part_no,
+					    p.name AS product_name,
+					    p.brand_id,
+					    p.category_id,
+	
+					    COALESCE(SUM(si.quantity), 0) AS total_sold_qty,
+	
+					    COUNT(DISTINCT s.id) AS total_sales,
+	
+					    MIN(s.sale_date) AS first_sale_date,
+					    MAX(s.sale_date) AS last_sale_date,
+	
+					    COALESCE(
+					        SUM(si.quantity)::NUMERIC /
+					        NULLIF((:toDate - :fromDate + 1), 0),
+					        0
+					    ) AS average_daily_demand
+	
+					FROM products p
+	
+					LEFT JOIN sale_items si
+					    ON si.product_id = p.id
+	
+					LEFT JOIN sales s
+					    ON s.id = si.sale_id
+					    AND s.status = 'COMPLETED'
+					    AND s.sale_date >= :fromDate
+					    AND s.sale_date < (:toDate + INTERVAL '1 day')
+	
+					WHERE p.active = TRUE
+	
+					GROUP BY
+					    p.id,
+					    p.product_code,
+					    p.part_no,
+					    p.name,
+					    p.brand_id,
+					    p.category_id
+	
+					HAVING COALESCE(SUM(si.quantity), 0) >= :minimumSoldQty
+	
+					ORDER BY total_sold_qty DESC
+					""";
             case "PURCHASE_SUMMARY" -> """
                     SELECT COUNT(*) AS received_purchase_count,COALESCE(SUM(grand_total),0) AS purchase_total,
                       COALESCE(SUM(tax_total),0) AS tax_total,COALESCE(SUM(discount_total),0) AS discount_total

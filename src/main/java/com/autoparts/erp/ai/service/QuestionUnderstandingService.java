@@ -2,6 +2,9 @@ package com.autoparts.erp.ai.service;
 
 import org.springframework.stereotype.Service;
 
+import com.autoparts.erp.ai.enums.BusinessIntent;
+import com.autoparts.erp.ai.enums.IntentType;
+
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -185,32 +188,6 @@ public class QuestionUnderstandingService {
             }
         }
         return false;
-    }
-
-    public enum IntentType {
-        GENERAL,
-        BUSINESS,
-        DOCUMENT,
-        UNSUPPORTED_WRITE
-    }
-
-    public enum BusinessIntent {
-        MASTER_SEARCH,
-        COUNT,
-        SUMMARY,
-        RANKING,
-        AGGREGATION,
-        COMPARISON,
-        TREND_ANALYSIS,
-        BALANCE_ANALYSIS,
-        LEDGER_LOOKUP,
-        DETAIL_LOOKUP,
-        FILTERED_SEARCH,
-        CROSS_MODULE_ANALYSIS,
-        DOCUMENT_KNOWLEDGE,
-        FOLLOW_UP,
-        GENERAL_QUESTION,
-        CLARIFICATION_REQUIRED
     }
 
     public record UnderstandingResult(

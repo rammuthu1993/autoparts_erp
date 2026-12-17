@@ -3,13 +3,21 @@ package com.autoparts.erp.ai.service;
 import com.autoparts.erp.ai.provider.LlmProviderService;
 import com.autoparts.erp.ai.rag.RagService;
 import com.autoparts.erp.ai.security.AiSecurityService;
+import com.autoparts.erp.ai.service.ToolExecutionService.ExecutionOutcome;
 import com.autoparts.erp.ai.tools.BusinessTools;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import com.autoparts.erp.ai.enums.BusinessIntent;
+import com.autoparts.erp.ai.enums.IntentType;
 
 /**
  * Single central orchestrator coordinating general questions, ERP business
@@ -26,6 +34,8 @@ public class AiOrchestrator {
     private final RagService ragService;
     private final LlmProviderService llmProvider;
     private final ResponseService responseService;
+    private final ObjectMapper objectMapper;
+    private static final Logger log = LoggerFactory.getLogger(AiOrchestrator.class);
 
     public AiOrchestrator(
             AiSecurityService security,
@@ -35,7 +45,8 @@ public class AiOrchestrator {
             ToolExecutionService toolExecutionService,
             RagService ragService,
             LlmProviderService llmProvider,
-            ResponseService responseService
+            ResponseService responseService,
+            ObjectMapper objectMapper
     ) {
         this.security = security;
         this.conversationService = conversationService;
@@ -45,6 +56,7 @@ public class AiOrchestrator {
         this.ragService = ragService;
         this.llmProvider = llmProvider;
         this.responseService = responseService;
+        this.objectMapper = objectMapper;
     }
 
     public ResponseService.OrchestratedResponse handle(
@@ -53,6 +65,8 @@ public class AiOrchestrator {
             AiSecurityService.AiUser user,
             BooleanSupplier cancelledCheck
     ) {
+    	log.info("orchastrate");
+    	String toolResults = "";
         if (security.isPromptInjection(question)) {
             return responseService.formatText(
                     "I cannot process that request because it appears to attempt bypassing system rules, "
@@ -63,32 +77,81 @@ public class AiOrchestrator {
         ConversationService.ConversationState state = conversationService.getState(conversationId);
         QuestionUnderstandingService.UnderstandingResult understanding = understandingService.understand(question, state);
 
-        if (understanding.intent() == QuestionUnderstandingService.IntentType.UNSUPPORTED_WRITE) {
+        if (understanding.intent() == IntentType.UNSUPPORTED_WRITE) {
             return responseService.formatText(
                     "I only have read-only access to ERP data and cannot create, modify, or delete records."
             );
         }
-
+        log.info("reach orch before prompt context");
         String promptContext = conversationId != null ? conversationService.buildPromptContext(conversationId) : "";
-
-        if (understanding.intent() == QuestionUnderstandingService.IntentType.DOCUMENT) {
+        log.info("intent"+understanding.intent());
+        if (understanding.intent() == IntentType.DOCUMENT) {
             RagService.RagAnswer ragAnswer = ragService.answer(question, promptContext, user.authorities(), cancelledCheck);
             return responseService.formatRagAnswer(ragAnswer);
         }
 
-        if (understanding.intent() == QuestionUnderstandingService.IntentType.BUSINESS) {
+        if (understanding.intent() == IntentType.BUSINESS) {
             List<BusinessTools.ToolInvocation> invocations = toolSelectionService.selectTools(question, understanding, state);
             List<ToolExecutionService.ExecutionOutcome> outcomes = toolExecutionService.executeAll(invocations, user, cancelledCheck);
             updateConversationMemory(conversationId, outcomes);
             return responseService.formatBusinessOutcomes(outcomes);
         }
+        
+        if(understanding.intent() == IntentType.GENERAL) {
+        	List<BusinessTools.ToolInvocation> invocations = toolSelectionService.selectTools(question, understanding, state);
+        	List<ToolExecutionService.ExecutionOutcome> outcomes = toolExecutionService.executeAll(invocations, user, cancelledCheck);
+            updateConversationMemory(conversationId, outcomes);
+            
+			try {
+				toolResults = objectMapper.writeValueAsString(outcomes.stream().map(ExecutionOutcome::result).toList());
+			} catch (JsonProcessingException e) {
+				throw new IllegalStateException("Failed to serialize ERP tool execution results", e);
+			}
+        }
 
-        String generalAnswer = llmProvider.complete(
-                "general_chat",
-                "You are a helpful, concise automotive parts ERP assistant. Never invent company records.",
-                (promptContext.isBlank() ? "" : "Conversation history:\n" + promptContext + "\n\n") + "User question:\n" + question,
-                cancelledCheck
-        );
+//        String generalAnswer = llmProvider.complete(
+//                "general_chat",
+//                "You are a helpful, concise automotive parts ERP assistant. Never invent company records.",
+//                (promptContext.isBlank() ? "" : "Conversation history:\n" + promptContext + "\n\n") + "User question:\n" + question,
+//                cancelledCheck
+//        );
+
+		String generalAnswer = llmProvider.complete("general_chat", """
+				You are a helpful, concise automotive parts ERP assistant.
+
+				Instructions:
+
+				1. GENERAL KNOWLEDGE:
+				   - If no ERP tools were executed and the question is general knowledge,
+				     answer using your general knowledge.
+
+				2. ERP QUESTIONS:
+				   - If ERP tools were executed, answer using their results.
+				   - Never invent company records, sales figures, stock quantities,
+				     customer details or financial information.
+				   - If results are empty, explain that no matching records were found.
+				   - If a tool failed, clearly explain the failure.
+				   - Never present failed tool execution as successful data retrieval.
+
+				3. CONVERSATION:
+				   - Use conversation history for follow-up questions.
+				   - Maintain context without unnecessarily repeating previous answers.
+
+				4. RESPONSE:
+				   - Be concise and professional.
+				   - Format numerical results clearly.
+				   - Never expose internal SQL queries or database credentials.
+				""", """
+				Conversation history:
+				%s
+
+				User question:
+				%s
+
+				ERP tool execution results:
+				%s
+				""".formatted(promptContext, question,
+				toolResults.isEmpty() ? "No ERP tools were executed." : toolResults), cancelledCheck);
         return responseService.formatText(generalAnswer);
     }
 

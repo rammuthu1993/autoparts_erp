@@ -1,8 +1,6 @@
-
 package com.autoparts.erp.common.exception;
 
 import java.time.Instant;
-import java.util.Map;
 import java.util.UUID;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -338,5 +336,17 @@ public class GlobalExceptionHandler {
         return ResponseEntity
                 .status(HttpStatus.UNAUTHORIZED)
                 .body(error);
+    }
+    
+    @ExceptionHandler(AIRequestValidationException.class)
+    public ResponseEntity<ApiError> handleAIRequestValidationException(
+            ClientValidationException exception, HttpServletRequest request) {
+        String message = exception.getMessage();
+        if (message == null || message.isBlank()) {
+            message = "Invalid request arguments.";
+        }
+        log.warn("AIRequestValidationException argument validation rejected: path={}, message={}",
+                request.getRequestURI(), message);
+        return buildError(HttpStatus.BAD_REQUEST, "Bad Request", message, request);
     }
 }

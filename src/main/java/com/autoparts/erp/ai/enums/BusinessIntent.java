@@ -1,0 +1,20 @@
+package com.autoparts.erp.ai.enums;
+
+public enum BusinessIntent {
+    MASTER_SEARCH,
+    COUNT,
+    SUMMARY,
+    RANKING,
+    AGGREGATION,
+    COMPARISON,
+    TREND_ANALYSIS,
+    BALANCE_ANALYSIS,
+    LEDGER_LOOKUP,
+    DETAIL_LOOKUP,
+    FILTERED_SEARCH,
+    CROSS_MODULE_ANALYSIS,
+    DOCUMENT_KNOWLEDGE,
+    FOLLOW_UP,
+    GENERAL_QUESTION,
+    CLARIFICATION_REQUIRED
+}

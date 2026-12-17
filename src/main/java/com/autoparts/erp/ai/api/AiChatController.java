@@ -1,16 +1,18 @@
 package com.autoparts.erp.ai.api;
 
-import com.autoparts.erp.ai.rag.RagService;
 import com.autoparts.erp.ai.repository.ConversationRepository;
-import com.autoparts.erp.ai.repository.MessageRepository;
 import com.autoparts.erp.ai.security.AiSecurityService;
 import com.autoparts.erp.ai.service.ChatService;
+import com.autoparts.erp.audit.serviceimpl.AuditLogServiceImpl;
 import com.autoparts.erp.common.dto.PageResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.validation.annotation.Validated;
@@ -30,6 +32,7 @@ public class AiChatController {
 
 	private final ChatService chatService;
 	private final AiSecurityService security;
+	private static final Logger log = LoggerFactory.getLogger(AiChatController.class);
 
 	public AiChatController(ChatService chatService, AiSecurityService security) {
 		this.chatService = chatService;
@@ -47,8 +50,10 @@ public class AiChatController {
 
 		ChatService.ChatResult result = chatService.chat(request.conversationId(), request.message(), idempotencyKey,
 				user);
+		log.info("ai controller");
 		List<CitationDto> citations = result.citations().stream().map(c -> new CitationDto(c.documentId(),
 				c.documentCode(), c.title(), c.version(), c.sectionTitle(), c.pageNumber(), c.excerpt())).toList();
+		log.info(result.response() + "reach contr, result");
 		return ResponseEntity
 				.ok(new ChatResponse(result.conversationId(), result.response(), result.timestamp(), citations));
 	}

@@ -7,6 +7,9 @@ import com.autoparts.erp.ai.resilience.AiProviderResponseException;
 import com.autoparts.erp.ai.resilience.AiProviderTimeoutException;
 import com.autoparts.erp.ai.resilience.RateLimitService;
 import com.autoparts.erp.ai.security.AiSecurityService;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -33,6 +36,7 @@ public class ChatService {
 	private final Duration requestDeadline;
 	private final ConcurrentHashMap<UUID, ActiveRun> activeRuns = new ConcurrentHashMap<>();
 	private final ConcurrentHashMap<String, ChatResult> idempotencyCache = new ConcurrentHashMap<>();
+	private static final Logger log = LoggerFactory.getLogger(ChatService.class);
 
 	public ChatService(ConversationService conversationService, AiOrchestrator orchestrator,
 			RateLimitService rateLimitService, @Qualifier("aiExecutionExecutor") ExecutorService executor,
@@ -56,9 +60,11 @@ public class ChatService {
 				? user.subject() + ":" + (requestedConversationId != null ? requestedConversationId : "NEW") + ":"
 						+ idempotencyKey.trim()
 				: null;
+		log.info(cacheKey,"reach service");
 		if (cacheKey != null) {
 			ChatResult cached = idempotencyCache.get(cacheKey);
 			if (cached != null) {
+				log.info(cached+" reach service");
 				return cached;
 			}
 		}
@@ -67,7 +73,7 @@ public class ChatService {
 				cleanMessage);
 		try (AutoCloseable permit = rateLimitService.acquireExecutionPermit(conversationId)) {
 			conversationService.saveUserMessage(conversationId, cleanMessage);
-
+            log.info("reach char service");
 			AtomicBoolean cancelled = new AtomicBoolean(false);
 			Future<ResponseService.OrchestratedResponse> future = executor
 					.submit(() -> orchestrator.handle(conversationId, cleanMessage, user, cancelled::get));
@@ -82,6 +88,7 @@ public class ChatService {
 				conversationService.saveAssistantMessage(conversationId, response.text());
 				ChatResult result = new ChatResult(conversationId, response.text(), Instant.now(),
 						response.citations());
+				log.info(result.response()+" result reach service");
 				if (cacheKey != null) {
 					if (idempotencyCache.size() > 1000) {
 						idempotencyCache.clear();
