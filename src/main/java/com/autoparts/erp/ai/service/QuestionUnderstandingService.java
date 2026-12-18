@@ -51,7 +51,7 @@ public class QuestionUnderstandingService {
                 && explicitIdentifier.isEmpty()
                 && (hasAnaphora || (explicitDomain == null && isFollowUpPhrase(lower)) || (sameOrNoDomain && isFollowUpPhrase(lower)));
 
-        if (isDocumentQuestion(lower) && explicitDomain == null) {
+        if (isDocumentQuestion(lower)) {
             return new UnderstandingResult(
                     IntentType.DOCUMENT, BusinessIntent.DOCUMENT_KNOWLEDGE,
                     "DOCUMENT", null, null, isFollowUp, false, explicitIdentifier
@@ -142,8 +142,14 @@ public class QuestionUnderstandingService {
 
     private static boolean isDocumentQuestion(String lower) {
         return containsAny(lower,
-                "policy", "policies", "sop", "manual", "guideline", "procedure",
-                "warranty", "return policy", "refund policy", "company rule", "handbook");
+                "policy", "policies", "sop", "manual", "guideline", "guidelines",
+                "procedure", "procedures", "warranty", "return policy", "refund policy",
+                "company rule", "handbook", "can the ai", "can ai", "is the ai", "is ai",
+                "does the ai", "ai assistant", "allowed to", "permitted to",
+                "who can approve", "approval limit", "approval workflow",
+                "where should", "how should", "what should", "when should", "why should",
+                "should the erp", "should the system", "should the assistant",
+                "where does the erp", "how does the erp");
     }
 
     private static boolean isFollowUpPhrase(String lower) {

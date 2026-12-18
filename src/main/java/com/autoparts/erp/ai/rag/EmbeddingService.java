@@ -18,36 +18,47 @@ public class EmbeddingService {
 
     private static final Logger log = LoggerFactory.getLogger(EmbeddingService.class);
     private final EmbeddingModel embeddingModel;
+    private volatile boolean endpointUnsupported = false;
 
     public EmbeddingService(ObjectProvider<EmbeddingModel> embeddingModelProvider) {
         this.embeddingModel = embeddingModelProvider != null ? embeddingModelProvider.getIfAvailable() : null;
     }
 
     public boolean isAvailable() {
-        return embeddingModel != null;
+        return embeddingModel != null && !endpointUnsupported;
     }
 
     public Optional<float[]> embed(String text) {
-        if (embeddingModel == null || text == null || text.isBlank()) {
+        if (!isAvailable() || text == null || text.isBlank()) {
             return Optional.empty();
         }
         try {
             return Optional.ofNullable(embeddingModel.embed(text));
         } catch (Exception ex) {
-            log.warn("Embedding generation failed; falling back to keyword search: {}", ex.getMessage());
+            handleEmbeddingFailure("Embedding generation failed; falling back to keyword search", ex);
             return Optional.empty();
         }
     }
 
     public List<float[]> embedBatch(List<String> texts) {
-        if (embeddingModel == null || texts == null || texts.isEmpty()) {
+        if (!isAvailable() || texts == null || texts.isEmpty()) {
             return List.of();
         }
         try {
             return embeddingModel.embed(texts);
         } catch (Exception ex) {
-            log.warn("Batch embedding generation failed: {}", ex.getMessage());
+            handleEmbeddingFailure("Batch embedding generation failed; continuing with keyword indexing", ex);
             return List.of();
+        }
+    }
+
+    private void handleEmbeddingFailure(String message, Exception ex) {
+        String errMsg = ex.getMessage();
+        if (errMsg != null && errMsg.contains("404")) {
+            endpointUnsupported = true;
+            log.info("{}: embedding endpoint returned 404 (keyword-only mode enabled)", message);
+        } else {
+            log.warn("{}: {}", message, errMsg);
         }
     }
 }

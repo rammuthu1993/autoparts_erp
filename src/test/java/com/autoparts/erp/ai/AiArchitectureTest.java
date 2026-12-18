@@ -180,6 +180,10 @@ class AiArchitectureTest {
         var doc = orchestrator.handle(convId, "What is our return policy?", user, () -> false);
         assertTrue(doc.text().contains("14 days"));
 
+        assertEquals(IntentType.DOCUMENT, understandingService.understand("What is our refund policy?", ConversationState.empty()).intent());
+        assertEquals(IntentType.DOCUMENT, understandingService.understand("Can the AI assistant approve a refund or stock adjustment?", ConversationState.empty()).intent());
+        assertEquals(IntentType.DOCUMENT, understandingService.understand("Where should the ERP get the current tax rate?", ConversationState.empty()).intent());
+
         var gen = orchestrator.handle(convId, "Hello!", user, () -> false);
         assertTrue(gen.text().contains("Autoparts ERP"));
 
