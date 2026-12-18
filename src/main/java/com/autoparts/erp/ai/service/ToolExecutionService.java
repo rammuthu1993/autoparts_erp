@@ -1,6 +1,9 @@
 package com.autoparts.erp.ai.service;
 
-import com.autoparts.erp.ai.security.AiSecurityService;
+import com.autoparts.erp.ai.model.AiUser;
+import com.autoparts.erp.ai.model.ExecutionOutcome;
+import com.autoparts.erp.ai.model.ToolInvocation;
+import com.autoparts.erp.ai.model.ToolResult;
 import com.autoparts.erp.ai.tools.BusinessTools;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,17 +30,17 @@ public class ToolExecutionService {
     }
 
     public List<ExecutionOutcome> executeAll(
-            List<BusinessTools.ToolInvocation> invocations,
-            AiSecurityService.AiUser user,
+            List<ToolInvocation> invocations,
+            AiUser user,
             BooleanSupplier cancelledCheck
     ) {
         List<ExecutionOutcome> outcomes = new ArrayList<>();
-        for (BusinessTools.ToolInvocation inv : invocations) {
+        for (ToolInvocation inv : invocations) {
             if (cancelledCheck != null && cancelledCheck.getAsBoolean()) {
                 throw new CancellationException("AI request cancelled.");
             }
             try {
-                BusinessTools.ToolResult result = businessTools.execute(inv, user);
+                ToolResult result = businessTools.execute(inv, user);
                 outcomes.add(new ExecutionOutcome(inv, result, null));
             } catch (AccessDeniedException ade) {
                 log.warn("ERP tool authorization denied: tool={}, user={}", inv.toolName(), user.subject());
@@ -48,15 +51,5 @@ public class ToolExecutionService {
             }
         }
         return outcomes;
-    }
-
-    public record ExecutionOutcome(
-            BusinessTools.ToolInvocation invocation,
-            BusinessTools.ToolResult result,
-            String errorMessage
-    ) {
-        public boolean success() {
-            return result != null && errorMessage == null;
-        }
     }
 }

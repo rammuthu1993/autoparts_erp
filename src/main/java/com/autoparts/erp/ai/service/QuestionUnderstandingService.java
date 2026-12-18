@@ -4,6 +4,8 @@ import org.springframework.stereotype.Service;
 
 import com.autoparts.erp.ai.enums.BusinessIntent;
 import com.autoparts.erp.ai.enums.IntentType;
+import com.autoparts.erp.ai.model.ConversationState;
+import com.autoparts.erp.ai.model.UnderstandingResult;
 
 import java.util.Locale;
 import java.util.regex.Matcher;
@@ -27,7 +29,7 @@ public class QuestionUnderstandingService {
             "(?i)\\b(that|those|them|their|theirs|its|it|this|same|previous|above|these|ones|both)\\b"
     );
 
-    public UnderstandingResult understand(String question, ConversationService.ConversationState state) {
+    public UnderstandingResult understand(String question, ConversationState state) {
         String q = question == null ? "" : question.trim();
         String lower = q.toLowerCase(Locale.ROOT);
 
@@ -188,17 +190,5 @@ public class QuestionUnderstandingService {
             }
         }
         return false;
-    }
-
-    public record UnderstandingResult(
-            IntentType intent,
-            BusinessIntent businessIntent,
-            String domain,
-            String metric,
-            String rankingDirection,
-            boolean followUp,
-            boolean comparisonRequested,
-            String explicitIdentifier
-    ) {
     }
 }

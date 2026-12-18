@@ -1,5 +1,6 @@
 package com.autoparts.erp.ai.resilience;
 
+import com.autoparts.erp.ai.model.RateLimitWindow;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -21,7 +22,7 @@ public class RateLimitService {
     private final int maxRequestsPerWindow;
     private final long windowMillis;
     private final Semaphore globalLimiter;
-    private final ConcurrentHashMap<String, Window> userWindows = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, RateLimitWindow> userWindows = new ConcurrentHashMap<>();
     private final Set<UUID> activeConversations = ConcurrentHashMap.newKeySet();
 
     public RateLimitService(
@@ -41,16 +42,16 @@ public class RateLimitService {
             return;
         }
         long now = Instant.now().toEpochMilli();
-        Window window = userWindows.compute(subject, (k, existing) -> {
-            if (existing == null || now - existing.windowStartMs >= windowMillis) {
-                return new Window(now, new AtomicInteger(1));
+        RateLimitWindow window = userWindows.compute(subject, (k, existing) -> {
+            if (existing == null || now - existing.windowStartMs() >= windowMillis) {
+                return new RateLimitWindow(now, new AtomicInteger(1));
             }
-            existing.count.incrementAndGet();
+            existing.count().incrementAndGet();
             return existing;
         });
 
-        if (window.count.get() > maxRequestsPerWindow) {
-            long remainingMs = Math.max(1000L, windowMillis - (now - window.windowStartMs));
+        if (window.count().get() > maxRequestsPerWindow) {
+            long remainingMs = Math.max(1000L, windowMillis - (now - window.windowStartMs()));
             long retryAfter = (long) Math.ceil(remainingMs / 1000.0);
             throw new AiRateLimitExceededException(
                     "Too many AI requests. Please retry after " + retryAfter + " seconds.",
@@ -78,8 +79,5 @@ public class RateLimitService {
             }
             globalLimiter.release();
         };
-    }
-
-    private record Window(long windowStartMs, AtomicInteger count) {
     }
 }

@@ -1,5 +1,6 @@
 package com.autoparts.erp.ai.repository;
 
+import com.autoparts.erp.ai.model.ConversationRecord;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -137,8 +138,5 @@ public class ConversationRepository {
         }
         String singleLine = title.replaceAll("\\s+", " ").strip();
         return singleLine.length() <= 200 ? singleLine : singleLine.substring(0, 197) + "...";
-    }
-
-    public record ConversationRecord(UUID id, String title, Instant createdAt, Instant updatedAt) {
     }
 }

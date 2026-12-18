@@ -1,5 +1,6 @@
 package com.autoparts.erp.ai.security;
 
+import com.autoparts.erp.ai.model.AiUser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -139,11 +140,5 @@ public class AiSecurityService {
         result = JDBC_URI.matcher(result).replaceAll("[REDACTED_CONNECTION_URI]");
         result = BCRYPT_HASH.matcher(result).replaceAll("[REDACTED_HASH]");
         return result;
-    }
-
-    public record AiUser(String subject, Set<String> authorities) {
-        public boolean hasRole(String role) {
-            return role != null && authorities.contains(role);
-        }
     }
 }

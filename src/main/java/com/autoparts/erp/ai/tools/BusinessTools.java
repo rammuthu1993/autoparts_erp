@@ -1,5 +1,9 @@
 package com.autoparts.erp.ai.tools;
 
+import com.autoparts.erp.ai.model.AiUser;
+import com.autoparts.erp.ai.model.DynamicQuerySpec;
+import com.autoparts.erp.ai.model.ToolInvocation;
+import com.autoparts.erp.ai.model.ToolResult;
 import com.autoparts.erp.ai.security.AiSecurityService;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -35,7 +39,7 @@ public class BusinessTools {
         this.security = security;
     }
 
-    public ToolResult execute(ToolInvocation invocation, AiSecurityService.AiUser user) {
+    public ToolResult execute(ToolInvocation invocation, AiUser user) {
         ToolDefinition def = registry.find(invocation.toolName())
                 .orElseThrow(() -> new IllegalArgumentException("Unsupported ERP tool: " + invocation.toolName()));
 
@@ -539,7 +543,7 @@ public class BusinessTools {
             "(?i)\\b(insert|update|delete|drop|alter|truncate|create|grant|revoke|execute)\\b"
     );
 
-    public String compileSafeDynamicQuery(DynamicQuerySpec spec, AiSecurityService.AiUser user) {
+    public String compileSafeDynamicQuery(DynamicQuerySpec spec, AiUser user) {
         if (spec == null || spec.table() == null || !APPROVED_SCHEMA.containsKey(spec.table())) {
             throw new IllegalArgumentException("Unknown or unapproved ERP table.");
         }
@@ -577,33 +581,5 @@ public class BusinessTools {
         }
         sql.append(" LIMIT ").append(safeLimit);
         return sql.toString();
-    }
-
-    public record DynamicQuerySpec(
-            String table,
-            List<String> columns,
-            String joinTable,
-            String joinLeftCol,
-            String joinRightCol,
-            int limit
-    ) {
-    }
-
-    public record ToolInvocation(
-            String toolName,
-            String searchTerm,
-            LocalDate dateFrom,
-            LocalDate dateTo,
-            String paymentMethod,
-            int limit
-    ) {
-    }
-
-    public record ToolResult(
-            String toolName,
-            String domain,
-            String description,
-            List<Map<String, Object>> rows
-    ) {
     }
 }

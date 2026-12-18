@@ -1,12 +1,14 @@
 package com.autoparts.erp.ai.service;
 
-import com.autoparts.erp.ai.rag.RagService;
-import com.autoparts.erp.ai.repository.ConversationRepository;
-import com.autoparts.erp.ai.repository.MessageRepository;
+import com.autoparts.erp.ai.model.ActiveRun;
+import com.autoparts.erp.ai.model.AiUser;
+import com.autoparts.erp.ai.model.ChatResult;
+import com.autoparts.erp.ai.model.ConversationRecord;
+import com.autoparts.erp.ai.model.MessageRecord;
+import com.autoparts.erp.ai.model.OrchestratedResponse;
 import com.autoparts.erp.ai.resilience.AiProviderResponseException;
 import com.autoparts.erp.ai.resilience.AiProviderTimeoutException;
 import com.autoparts.erp.ai.resilience.RateLimitService;
-import com.autoparts.erp.ai.security.AiSecurityService;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -49,7 +51,7 @@ public class ChatService {
 	}
 
 	public ChatResult chat(UUID requestedConversationId, String message, String idempotencyKey,
-			AiSecurityService.AiUser user) {
+			AiUser user) {
 		if (!StringUtils.hasText(message)) {
 			throw new IllegalArgumentException("Message must not be blank");
 		}
@@ -75,12 +77,12 @@ public class ChatService {
 			conversationService.saveUserMessage(conversationId, cleanMessage);
             log.info("reach char service");
 			AtomicBoolean cancelled = new AtomicBoolean(false);
-			Future<ResponseService.OrchestratedResponse> future = executor
+			Future<OrchestratedResponse> future = executor
 					.submit(() -> orchestrator.handle(conversationId, cleanMessage, user, cancelled::get));
 			activeRuns.put(conversationId, new ActiveRun(user.subject(), cancelled, future));
 
 			try {
-				ResponseService.OrchestratedResponse response = future.get(requestDeadline.toMillis(),
+				OrchestratedResponse response = future.get(requestDeadline.toMillis(),
 						TimeUnit.MILLISECONDS);
 				if (cancelled.get()) {
 					throw new CancellationException("AI request was cancelled.");
@@ -121,7 +123,7 @@ public class ChatService {
 		}
 	}
 
-	public List<ConversationRepository.ConversationRecord> listConversations(String owner, int page, int size,
+	public List<ConversationRecord> listConversations(String owner, int page, int size,
 			String sortBy, String sortDir) {
 		return conversationService.list(owner, page, size, sortBy, sortDir);
 	}
@@ -130,7 +132,7 @@ public class ChatService {
 		return conversationService.count(owner);
 	}
 
-	public List<MessageRepository.MessageRecord> getMessages(UUID conversationId, String owner) {
+	public List<MessageRecord> getMessages(UUID conversationId, String owner) {
 		return conversationService.messages(conversationId, owner);
 	}
 
@@ -151,12 +153,5 @@ public class ChatService {
 			return true;
 		}
 		return false;
-	}
-
-	private record ActiveRun(String owner, AtomicBoolean cancelled, Future<?> future) {
-	}
-
-	public record ChatResult(UUID conversationId, String response, Instant timestamp,
-			List<RagService.Citation> citations) {
 	}
 }

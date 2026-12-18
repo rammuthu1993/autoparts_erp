@@ -1,10 +1,16 @@
 package com.autoparts.erp.ai.service;
 
+import com.autoparts.erp.ai.model.AiUser;
+import com.autoparts.erp.ai.model.ConversationState;
+import com.autoparts.erp.ai.model.ExecutionOutcome;
+import com.autoparts.erp.ai.model.OrchestratedResponse;
+import com.autoparts.erp.ai.model.RagAnswer;
+import com.autoparts.erp.ai.model.ToolInvocation;
+import com.autoparts.erp.ai.model.ToolResult;
+import com.autoparts.erp.ai.model.UnderstandingResult;
 import com.autoparts.erp.ai.provider.LlmProviderService;
 import com.autoparts.erp.ai.rag.RagService;
 import com.autoparts.erp.ai.security.AiSecurityService;
-import com.autoparts.erp.ai.service.ToolExecutionService.ExecutionOutcome;
-import com.autoparts.erp.ai.tools.BusinessTools;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -59,10 +65,10 @@ public class AiOrchestrator {
         this.objectMapper = objectMapper;
     }
 
-    public ResponseService.OrchestratedResponse handle(
+    public OrchestratedResponse handle(
             UUID conversationId,
             String question,
-            AiSecurityService.AiUser user,
+            AiUser user,
             BooleanSupplier cancelledCheck
     ) {
     	log.info("orchastrate");
@@ -74,8 +80,8 @@ public class AiOrchestrator {
             );
         }
 
-        ConversationService.ConversationState state = conversationService.getState(conversationId);
-        QuestionUnderstandingService.UnderstandingResult understanding = understandingService.understand(question, state);
+        ConversationState state = conversationService.getState(conversationId);
+        UnderstandingResult understanding = understandingService.understand(question, state);
 
         if (understanding.intent() == IntentType.UNSUPPORTED_WRITE) {
             return responseService.formatText(
@@ -86,20 +92,20 @@ public class AiOrchestrator {
         String promptContext = conversationId != null ? conversationService.buildPromptContext(conversationId) : "";
         log.info("intent"+understanding.intent());
         if (understanding.intent() == IntentType.DOCUMENT) {
-            RagService.RagAnswer ragAnswer = ragService.answer(question, promptContext, user.authorities(), cancelledCheck);
+            RagAnswer ragAnswer = ragService.answer(question, promptContext, user.authorities(), cancelledCheck);
             return responseService.formatRagAnswer(ragAnswer);
         }
 
         if (understanding.intent() == IntentType.BUSINESS) {
-            List<BusinessTools.ToolInvocation> invocations = toolSelectionService.selectTools(question, understanding, state);
-            List<ToolExecutionService.ExecutionOutcome> outcomes = toolExecutionService.executeAll(invocations, user, cancelledCheck);
+            List<ToolInvocation> invocations = toolSelectionService.selectTools(question, understanding, state);
+            List<ExecutionOutcome> outcomes = toolExecutionService.executeAll(invocations, user, cancelledCheck);
             updateConversationMemory(conversationId, outcomes);
             return responseService.formatBusinessOutcomes(outcomes);
         }
         
         if(understanding.intent() == IntentType.GENERAL) {
-        	List<BusinessTools.ToolInvocation> invocations = toolSelectionService.selectTools(question, understanding, state);
-        	List<ToolExecutionService.ExecutionOutcome> outcomes = toolExecutionService.executeAll(invocations, user, cancelledCheck);
+        	List<ToolInvocation> invocations = toolSelectionService.selectTools(question, understanding, state);
+        	List<ExecutionOutcome> outcomes = toolExecutionService.executeAll(invocations, user, cancelledCheck);
             updateConversationMemory(conversationId, outcomes);
             
 			try {
@@ -155,19 +161,19 @@ public class AiOrchestrator {
         return responseService.formatText(generalAnswer);
     }
 
-    private void updateConversationMemory(UUID conversationId, List<ToolExecutionService.ExecutionOutcome> outcomes) {
+    private void updateConversationMemory(UUID conversationId, List<ExecutionOutcome> outcomes) {
         if (conversationId == null || outcomes.isEmpty()) {
             return;
         }
-        ToolExecutionService.ExecutionOutcome lastSuccess = outcomes.stream()
-                .filter(ToolExecutionService.ExecutionOutcome::success)
+        ExecutionOutcome lastSuccess = outcomes.stream()
+                .filter(ExecutionOutcome::success)
                 .reduce((first, second) -> second)
                 .orElse(null);
         if (lastSuccess == null) {
             return;
         }
-        BusinessTools.ToolInvocation inv = lastSuccess.invocation();
-        BusinessTools.ToolResult res = lastSuccess.result();
+        ToolInvocation inv = lastSuccess.invocation();
+        ToolResult res = lastSuccess.result();
         String entityToken = extractPrimaryEntityToken(res.rows(), inv.searchTerm());
         conversationService.updateState(
                 conversationId,

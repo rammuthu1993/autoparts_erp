@@ -1,8 +1,11 @@
 package com.autoparts.erp.ai.service;
 
-import com.autoparts.erp.ai.rag.RagService;
+import com.autoparts.erp.ai.model.ExecutionOutcome;
+import com.autoparts.erp.ai.model.OrchestratedResponse;
+import com.autoparts.erp.ai.model.RagAnswer;
+import com.autoparts.erp.ai.model.ToolInvocation;
+import com.autoparts.erp.ai.model.ToolResult;
 import com.autoparts.erp.ai.security.AiSecurityService;
-import com.autoparts.erp.ai.tools.BusinessTools;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -26,14 +29,14 @@ public class ResponseService {
         this.security = security;
     }
 
-    public OrchestratedResponse formatBusinessOutcomes(List<ToolExecutionService.ExecutionOutcome> outcomes) {
+    public OrchestratedResponse formatBusinessOutcomes(List<ExecutionOutcome> outcomes) {
         if (outcomes == null || outcomes.isEmpty()) {
             return new OrchestratedResponse("I couldn't find matching records for that request in the ERP database.", List.of());
         }
 
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < outcomes.size(); i++) {
-            ToolExecutionService.ExecutionOutcome o = outcomes.get(i);
+            ExecutionOutcome o = outcomes.get(i);
             if (i > 0) {
                 sb.append("\n\n---\n\n");
             }
@@ -41,7 +44,7 @@ public class ResponseService {
                 sb.append(o.errorMessage());
                 continue;
             }
-            BusinessTools.ToolResult r = o.result();
+            ToolResult r = o.result();
             if (r.rows().isEmpty()) {
                 sb.append(formatEmptyResult(r.description(), o.invocation()));
             } else if (r.rows().size() == 1) {
@@ -53,7 +56,7 @@ public class ResponseService {
         return new OrchestratedResponse(security.filterOutput(sb.toString().trim()), List.of());
     }
 
-    public OrchestratedResponse formatRagAnswer(RagService.RagAnswer ragAnswer) {
+    public OrchestratedResponse formatRagAnswer(RagAnswer ragAnswer) {
         return new OrchestratedResponse(security.filterOutput(ragAnswer.text()), ragAnswer.citations());
     }
 
@@ -64,7 +67,7 @@ public class ResponseService {
         return new OrchestratedResponse(security.filterOutput(safe), List.of());
     }
 
-    private static String formatEmptyResult(String description, BusinessTools.ToolInvocation inv) {
+    private static String formatEmptyResult(String description, ToolInvocation inv) {
         StringBuilder msg = new StringBuilder("No records found for **").append(description).append("**");
         if (inv != null) {
             if (inv.searchTerm() != null && !inv.searchTerm().isBlank()) {
@@ -140,8 +143,5 @@ public class ResponseService {
             return bd.stripTrailingZeros().toPlainString();
         }
         return String.valueOf(value).trim();
-    }
-
-    public record OrchestratedResponse(String text, List<RagService.Citation> citations) {
     }
 }

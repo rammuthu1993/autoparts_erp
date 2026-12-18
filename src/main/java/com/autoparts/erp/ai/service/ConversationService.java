@@ -1,5 +1,8 @@
 package com.autoparts.erp.ai.service;
 
+import com.autoparts.erp.ai.model.ConversationRecord;
+import com.autoparts.erp.ai.model.ConversationState;
+import com.autoparts.erp.ai.model.MessageRecord;
 import com.autoparts.erp.ai.repository.ConversationRepository;
 import com.autoparts.erp.ai.repository.MessageRepository;
 import org.springframework.stereotype.Service;
@@ -55,12 +58,12 @@ public class ConversationService {
     }
 
     public String buildPromptContext(UUID conversationId) {
-        List<MessageRepository.MessageRecord> recent = messageRepository.findMessages(conversationId, 12);
+        List<MessageRecord> recent = messageRepository.findMessages(conversationId, 12);
         if (recent.isEmpty()) {
             return "";
         }
         StringBuilder sb = new StringBuilder();
-        for (MessageRepository.MessageRecord m : recent) {
+        for (MessageRecord m : recent) {
             sb.append(m.role()).append(": ").append(m.content()).append('\n');
         }
         return sb.toString().trim();
@@ -96,7 +99,7 @@ public class ConversationService {
         ));
     }
 
-    public List<ConversationRepository.ConversationRecord> list(String owner, int page, int size, String sortBy, String sortDir) {
+    public List<ConversationRecord> list(String owner, int page, int size, String sortBy, String sortDir) {
         return conversationRepository.list(owner, page, size, sortBy, sortDir);
     }
 
@@ -104,7 +107,7 @@ public class ConversationService {
         return conversationRepository.count(owner);
     }
 
-    public List<MessageRepository.MessageRecord> messages(UUID conversationId, String owner) {
+    public List<MessageRecord> messages(UUID conversationId, String owner) {
         requireOwned(conversationId, owner);
         return messageRepository.findMessages(conversationId, 100);
     }
@@ -121,20 +124,6 @@ public class ConversationService {
         states.remove(conversationId);
         if (conversationRepository.archive(conversationId, owner) != 1) {
             throw new IllegalArgumentException("Conversation not found.");
-        }
-    }
-
-    public record ConversationState(
-            String lastToolName,
-            String lastDomain,
-            String lastSearchTerm,
-            LocalDate lastDateFrom,
-            LocalDate lastDateTo,
-            int lastLimit,
-            String lastEntityToken
-    ) {
-        public static ConversationState empty() {
-            return new ConversationState(null, null, "", null, null, 20, "");
         }
     }
 }

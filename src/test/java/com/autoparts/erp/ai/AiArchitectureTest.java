@@ -1,5 +1,13 @@
 package com.autoparts.erp.ai;
 
+import com.autoparts.erp.ai.enums.IntentType;
+import com.autoparts.erp.ai.model.AiUser;
+import com.autoparts.erp.ai.model.ConversationState;
+import com.autoparts.erp.ai.model.DynamicQuerySpec;
+import com.autoparts.erp.ai.model.ExecutionOutcome;
+import com.autoparts.erp.ai.model.RagAnswer;
+import com.autoparts.erp.ai.model.ToolInvocation;
+import com.autoparts.erp.ai.model.ToolResult;
 import com.autoparts.erp.ai.provider.LlmProviderService;
 import com.autoparts.erp.ai.rag.RagService;
 import com.autoparts.erp.ai.repository.ConversationRepository;
@@ -32,23 +40,23 @@ class AiArchitectureTest {
 
     @Test
     void distinguishesRelatedFollowUpsFromUnrelatedNewQuestions() {
-        var purchaseState = new ConversationService.ConversationState(
+        var purchaseState = new ConversationState(
                 "PURCHASE_SEARCH", "PURCHASE", "", null, null, 20, "PUR-000005"
         );
 
         // Unrelated new business questions must NOT be treated as follow-ups
         var cust = understandingService.understand("total customers found?", purchaseState);
-        assertEquals(QuestionUnderstandingService.IntentType.BUSINESS, cust.intent());
+        assertEquals(IntentType.BUSINESS, cust.intent());
         assertEquals("CUSTOMER", cust.domain());
         assertFalse(cust.followUp());
 
         var topProd = understandingService.understand("top 5 selling products", purchaseState);
-        assertEquals(QuestionUnderstandingService.IntentType.BUSINESS, topProd.intent());
+        assertEquals(IntentType.BUSINESS, topProd.intent());
         assertEquals("PRODUCT", topProd.domain());
         assertFalse(topProd.followUp());
 
         var lastProd = understandingService.understand("the last product product code?", purchaseState);
-        assertEquals(QuestionUnderstandingService.IntentType.BUSINESS, lastProd.intent());
+        assertEquals(IntentType.BUSINESS, lastProd.intent());
         assertEquals("PRODUCT", lastProd.domain());
         assertFalse(lastProd.followUp());
 
@@ -65,7 +73,7 @@ class AiArchitectureTest {
 
     @Test
     void toolSelectionCoversAllBusinessDomainsAndMultiToolQueries() {
-        var empty = ConversationService.ConversationState.empty();
+        var empty = ConversationState.empty();
 
         assertEquals("CUSTOMER_COUNT", selectFirst("total customers found?", empty).toolName());
         assertEquals("SUPPLIER_COUNT", selectFirst("how many suppliers", empty).toolName());
@@ -145,24 +153,24 @@ class AiArchitectureTest {
         LlmProviderService llm = mock(LlmProviderService.class);
 
         UUID convId = UUID.randomUUID();
-        var user = new AiSecurityService.AiUser("admin", Set.of("ROLE_ADMIN"));
+        var user = new AiUser("admin", Set.of("ROLE_ADMIN"));
 
         when(execService.executeAll(any(), any(), any())).thenReturn(List.of(
-                new ToolExecutionService.ExecutionOutcome(
-                        new BusinessTools.ToolInvocation("CUSTOMER_COUNT", "", null, null, "", 20),
-                        new BusinessTools.ToolResult("CUSTOMER_COUNT", "CUSTOMER", "Active customer count",
+                new ExecutionOutcome(
+                        new ToolInvocation("CUSTOMER_COUNT", "", null, null, "", 20),
+                        new ToolResult("CUSTOMER_COUNT", "CUSTOMER", "Active customer count",
                                 List.of(Map.of("active_customer_count", 42))),
                         null
                 )
         ));
         when(ragService.answer(anyString(), anyString(), any(), any()))
-                .thenReturn(new RagService.RagAnswer("Returns are allowed within 14 days [D1].", List.of()));
+                .thenReturn(new RagAnswer("Returns are allowed within 14 days [D1].", List.of()));
         when(llm.complete(anyString(), anyString(), anyString(), any()))
                 .thenReturn("Hello! How can I help with your Autoparts ERP today?");
 
         AiOrchestrator orchestrator = new AiOrchestrator(
                 securityService, convService, understandingService, toolSelectionService,
-                execService, ragService, llm, responseService
+                execService, ragService, llm, responseService, new com.fasterxml.jackson.databind.ObjectMapper()
         );
 
         var biz = orchestrator.handle(convId, "total customers found?", user, () -> false);
@@ -182,9 +190,9 @@ class AiArchitectureTest {
     @Test
     void responseServiceFormatsMultiRowAndCurrencyCleanly() {
         var out = responseService.formatBusinessOutcomes(List.of(
-                new ToolExecutionService.ExecutionOutcome(
-                        new BusinessTools.ToolInvocation("PURCHASE_SEARCH", "", LocalDate.now(), LocalDate.now(), "", 20),
-                        new BusinessTools.ToolResult("PURCHASE_SEARCH", "PURCHASE", "Purchase order search results", List.of(
+                new ExecutionOutcome(
+                        new ToolInvocation("PURCHASE_SEARCH", "", LocalDate.now(), LocalDate.now(), "", 20),
+                        new ToolResult("PURCHASE_SEARCH", "PURCHASE", "Purchase order search results", List.of(
                                 Map.of("purchase_number", "PUR-0001", "grand_total", new BigDecimal("1500.00")),
                                 Map.of("purchase_number", "PUR-0002", "grand_total", new BigDecimal("2500.00"))
                         )),
@@ -198,7 +206,7 @@ class AiArchitectureTest {
 
     @Test
     void section10CustomerSupplierProductSalesAndPurchaseRouting() {
-        var empty = ConversationService.ConversationState.empty();
+        var empty = ConversationState.empty();
 
         // Customer routing (9 cases)
         assertEquals("CUSTOMER_BALANCES", selectFirst("Which customers have outstanding balances?", empty).toolName());
@@ -251,7 +259,7 @@ class AiArchitectureTest {
 
     @Test
     void section10FollowUpConversationsResolveContextAndFiltersAccurately() {
-        var topCustomersState = new ConversationService.ConversationState(
+        var topCustomersState = new ConversationState(
                 "CUSTOMER_TOP", "CUSTOMER", "", null, null, 20, ""
         );
         var lastMonthFollowUp = selectFirst("What about last month?", topCustomersState);
@@ -267,24 +275,24 @@ class AiArchitectureTest {
         assertEquals("CUSTOMER_BALANCES", balancesFollowUp.toolName());
         assertEquals("", balancesFollowUp.searchTerm());
 
-        var topProductsState = new ConversationService.ConversationState(
+        var topProductsState = new ConversationState(
                 "SALES_TOP_PRODUCTS", "SALES", "", null, null, 10, ""
         );
         assertEquals("LOW_STOCK", selectFirst("What is their current stock?", topProductsState).toolName());
 
-        var lowStockState = new ConversationService.ConversationState(
+        var lowStockState = new ConversationState(
                 "LOW_STOCK", "PRODUCT", "", null, null, 20, ""
         );
         assertEquals("SALES_TOP_PRODUCTS", selectFirst("Which ones sell the most?", lowStockState).toolName());
 
-        var abcCustomerState = new ConversationService.ConversationState(
+        var abcCustomerState = new ConversationState(
                 "CUSTOMER_SEARCH", "CUSTOMER", "ABC Motors", null, null, 20, "CUS-001"
         );
         var abcBalance = selectFirst("What is their balance?", abcCustomerState);
         assertEquals("CUSTOMER_BALANCES", abcBalance.toolName());
         assertEquals("CUS-001", abcBalance.searchTerm());
 
-        var todaySalesState = new ConversationService.ConversationState(
+        var todaySalesState = new ConversationState(
                 "SALES_SUMMARY", "SALES", "", LocalDate.now(), LocalDate.now(), 20, ""
         );
         var compareYesterday = toolSelectionService.selectTools(
@@ -305,32 +313,32 @@ class AiArchitectureTest {
                 .thenReturn(List.of(1));
         AiSecurityService sec = new AiSecurityService(jdbc);
         BusinessTools tools = new BusinessTools(jdbc, new ToolRegistry(), sec);
-        var admin = new AiSecurityService.AiUser("admin", Set.of("ROLE_ADMIN"));
+        var admin = new AiUser("admin", Set.of("ROLE_ADMIN"));
 
         // Unknown table rejected
         assertThrows(IllegalArgumentException.class, () -> tools.compileSafeDynamicQuery(
-                new BusinessTools.DynamicQuerySpec("users", List.of("username"), null, null, null, 10), admin));
+                new DynamicQuerySpec("users", List.of("username"), null, null, null, 10), admin));
 
         // Unknown column rejected
         assertThrows(IllegalArgumentException.class, () -> tools.compileSafeDynamicQuery(
-                new BusinessTools.DynamicQuerySpec("customers", List.of("password_hash"), null, null, null, 10), admin));
+                new DynamicQuerySpec("customers", List.of("password_hash"), null, null, null, 10), admin));
 
         // Invalid join rejected
         assertThrows(IllegalArgumentException.class, () -> tools.compileSafeDynamicQuery(
-                new BusinessTools.DynamicQuerySpec("sales", List.of("invoice_number"), "suppliers", "customer_id", "id", 10), admin));
+                new DynamicQuerySpec("sales", List.of("invoice_number"), "suppliers", "customer_id", "id", 10), admin));
 
         // Non-SELECT SQL rejected
         assertThrows(IllegalArgumentException.class, () -> tools.compileSafeDynamicQuery(
-                new BusinessTools.DynamicQuerySpec("customers", List.of("DELETE FROM customers"), null, null, null, 10), admin));
+                new DynamicQuerySpec("customers", List.of("DELETE FROM customers"), null, null, null, 10), admin));
 
         // Approved query with excessive limit is clamped to 100
         String sql = tools.compileSafeDynamicQuery(
-                new BusinessTools.DynamicQuerySpec("sales", List.of("invoice_number", "customer_name"), "customers", "customer_id", "id", 9999), admin);
+                new DynamicQuerySpec("sales", List.of("invoice_number", "customer_name"), "customers", "customer_id", "id", 9999), admin);
         assertTrue(sql.startsWith("SELECT invoice_number, customer_name FROM sales JOIN customers ON sales.customer_id = customers.id"));
         assertTrue(sql.endsWith("LIMIT 100"));
     }
 
-    private BusinessTools.ToolInvocation selectFirst(String question, ConversationService.ConversationState state) {
+    private ToolInvocation selectFirst(String question, ConversationState state) {
         var u = understandingService.understand(question, state);
         return toolSelectionService.selectTools(question, u, state).get(0);
     }

@@ -1,5 +1,6 @@
 package com.autoparts.erp.ai.repository;
 
+import com.autoparts.erp.ai.model.MessageRecord;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -74,8 +75,5 @@ public class MessageRepository {
         );
         Collections.reverse(desc);
         return desc;
-    }
-
-    public record MessageRecord(long id, String role, String content, Instant createdAt) {
     }
 }

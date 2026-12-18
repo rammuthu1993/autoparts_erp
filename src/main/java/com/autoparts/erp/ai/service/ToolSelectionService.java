@@ -1,6 +1,10 @@
 package com.autoparts.erp.ai.service;
 
-import com.autoparts.erp.ai.tools.BusinessTools;
+import com.autoparts.erp.ai.enums.BusinessIntent;
+import com.autoparts.erp.ai.model.ConversationState;
+import com.autoparts.erp.ai.model.DateRange;
+import com.autoparts.erp.ai.model.ToolInvocation;
+import com.autoparts.erp.ai.model.UnderstandingResult;
 import com.autoparts.erp.common.exception.AIRequestValidationException;
 
 import org.springframework.stereotype.Service;
@@ -14,12 +18,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import com.autoparts.erp.ai.enums.BusinessIntent;
-import com.autoparts.erp.ai.model.DateRange;
 
 /**
  * Dynamically selects one or more validated ERP tools using structured
- * {@link QuestionUnderstandingService.UnderstandingResult} (intent, domain,
+ * {@link UnderstandingResult} (intent, domain,
  * metric, ranking, comparison, and follow-up state).
  */
 @Service
@@ -41,9 +43,9 @@ public class ToolSelectionService {
 	private static final Map<String, Integer> NUMBER_WORDS_FOR_MOVEMENT = Map.of("one", 1, "two", 2, "three", 3, "four", 4, "five",
 			5, "six", 6, "seven", 7, "eight", 8, "nine", 9, "ten", 10);
 
-	public List<BusinessTools.ToolInvocation> selectTools(String question,
-			QuestionUnderstandingService.UnderstandingResult understanding,
-			ConversationService.ConversationState state) {
+	public List<ToolInvocation> selectTools(String question,
+			UnderstandingResult understanding,
+			ConversationState state) {
 		String lower = question == null ? "" : question.toLowerCase(Locale.ROOT).trim();
 		LocalDate[] range = extractDateRange(lower);
 		Integer explicitLimit = extractLimit(lower);
@@ -57,9 +59,9 @@ public class ToolSelectionService {
 						: new LocalDate[] { LocalDate.now(BUSINESS_ZONE), LocalDate.now(BUSINESS_ZONE) };
 				LocalDate[] compareRange = range[0] != null ? range : previousPeriodOf(currentRange);
 				return List.of(
-						new BusinessTools.ToolInvocation(state.lastToolName(), state.lastSearchTerm(), currentRange[0],
+						new ToolInvocation(state.lastToolName(), state.lastSearchTerm(), currentRange[0],
 								currentRange[1], "", state.lastLimit()),
-						new BusinessTools.ToolInvocation(state.lastToolName(), state.lastSearchTerm(), compareRange[0],
+						new ToolInvocation(state.lastToolName(), state.lastSearchTerm(), compareRange[0],
 								compareRange[1], "", state.lastLimit()));
 			}
 
@@ -76,11 +78,11 @@ public class ToolSelectionService {
 			}
 			int limit = explicitLimit != null ? explicitLimit : state.lastLimit();
 			String term = resolveFollowUpTerm(toolName, state);
-			return List.of(new BusinessTools.ToolInvocation(toolName, term, from, to, "", limit));
+			return List.of(new ToolInvocation(toolName, term, from, to, "", limit));
 		}
 
 		// 2. Multi-tool detection for combined cross-domain questions
-		List<BusinessTools.ToolInvocation> multi = detectMultiTool(lower, range,
+		List<ToolInvocation> multi = detectMultiTool(lower, range,
 				explicitLimit != null ? explicitLimit : 20);
 		if (!multi.isEmpty()) {
 			return multi;
@@ -91,10 +93,10 @@ public class ToolSelectionService {
 		String term = resolveSearchTerm(question, toolName, understanding.explicitIdentifier());
 		int limit = resolveLimit(lower, toolName, explicitLimit);
 
-		return List.of(new BusinessTools.ToolInvocation(toolName, term, range[0], range[1], "", limit));
+		return List.of(new ToolInvocation(toolName, term, range[0], range[1], "", limit));
 	}
 
-	private static String resolveFollowUpTerm(String targetTool, ConversationService.ConversationState state) {
+	private static String resolveFollowUpTerm(String targetTool, ConversationState state) {
 		if ("LOW_STOCK".equals(targetTool) || "SALES_TOP_PRODUCTS".equals(targetTool)) {
 			return "";
 		}
@@ -104,7 +106,7 @@ public class ToolSelectionService {
 		return !state.lastEntityToken().isBlank() ? state.lastEntityToken() : state.lastSearchTerm();
 	}
 
-	private static String refineFollowUpTool(String lower, ConversationService.ConversationState state) {
+	private static String refineFollowUpTool(String lower, ConversationState state) {
 		if (containsAny(lower, "sell the most", "sells the most", "selling more")) {
 			return "SALES_TOP_PRODUCTS";
 		}
@@ -161,55 +163,55 @@ public class ToolSelectionService {
 		return state.lastToolName();
 	}
 
-	private static List<BusinessTools.ToolInvocation> detectMultiTool(String lower, LocalDate[] range, int limit) {
+	private static List<ToolInvocation> detectMultiTool(String lower, LocalDate[] range, int limit) {
 		if (containsAny(lower, "overall business health", "business health summary")) {
-			return List.of(new BusinessTools.ToolInvocation("REPORTS_OVERVIEW", "", range[0], range[1], "", limit),
-					new BusinessTools.ToolInvocation("SALES_SUMMARY", "", range[0], range[1], "", limit),
-					new BusinessTools.ToolInvocation("PURCHASE_SUMMARY", "", range[0], range[1], "", limit),
-					new BusinessTools.ToolInvocation("EXPENSE_SUMMARY", "", range[0], range[1], "", limit));
+			return List.of(new ToolInvocation("REPORTS_OVERVIEW", "", range[0], range[1], "", limit),
+					new ToolInvocation("SALES_SUMMARY", "", range[0], range[1], "", limit),
+					new ToolInvocation("PURCHASE_SUMMARY", "", range[0], range[1], "", limit),
+					new ToolInvocation("EXPENSE_SUMMARY", "", range[0], range[1], "", limit));
 		}
 		if (!lower.contains(" and ") && !lower.contains(" vs ") && !lower.contains(",") && !lower.contains(" with ")
 				&& !lower.contains(" but ")) {
 			return List.of();
 		}
-		List<BusinessTools.ToolInvocation> list = new ArrayList<>();
+		List<ToolInvocation> list = new ArrayList<>();
 		if (containsAny(lower, "top-selling", "top selling", "selling well", "high sales")
 				&& containsAny(lower, "stock", "low stock")) {
-			list.add(new BusinessTools.ToolInvocation("SALES_TOP_PRODUCTS", "", range[0], range[1], "", limit));
-			list.add(new BusinessTools.ToolInvocation("LOW_STOCK", "", null, null, "", limit));
+			list.add(new ToolInvocation("SALES_TOP_PRODUCTS", "", range[0], range[1], "", limit));
+			list.add(new ToolInvocation("LOW_STOCK", "", null, null, "", limit));
 		} else if (containsAny(lower, "sales", "revenue") && containsAny(lower, "purchase", "purchases")
 				&& containsAny(lower, "expense", "expenses")) {
-			list.add(new BusinessTools.ToolInvocation("SALES_SUMMARY", "", range[0], range[1], "", limit));
-			list.add(new BusinessTools.ToolInvocation("PURCHASE_SUMMARY", "", range[0], range[1], "", limit));
-			list.add(new BusinessTools.ToolInvocation("EXPENSE_SUMMARY", "", range[0], range[1], "", limit));
+			list.add(new ToolInvocation("SALES_SUMMARY", "", range[0], range[1], "", limit));
+			list.add(new ToolInvocation("PURCHASE_SUMMARY", "", range[0], range[1], "", limit));
+			list.add(new ToolInvocation("EXPENSE_SUMMARY", "", range[0], range[1], "", limit));
 		} else if (containsAny(lower, "sales", "revenue") && containsAny(lower, "return", "returns", "refund")) {
-			list.add(new BusinessTools.ToolInvocation("SALES_SUMMARY", "", range[0], range[1], "", limit));
-			list.add(new BusinessTools.ToolInvocation("SALES_RETURN_SUMMARY", "", range[0], range[1], "", limit));
-			list.add(new BusinessTools.ToolInvocation("SALES_REFUND_SUMMARY", "", range[0], range[1], "", limit));
+			list.add(new ToolInvocation("SALES_SUMMARY", "", range[0], range[1], "", limit));
+			list.add(new ToolInvocation("SALES_RETURN_SUMMARY", "", range[0], range[1], "", limit));
+			list.add(new ToolInvocation("SALES_REFUND_SUMMARY", "", range[0], range[1], "", limit));
 		} else if (containsAny(lower, "sales", "revenue") && containsAny(lower, "expense", "expenses")) {
-			list.add(new BusinessTools.ToolInvocation("SALES_SUMMARY", "", range[0], range[1], "", limit));
-			list.add(new BusinessTools.ToolInvocation("EXPENSE_SUMMARY", "", range[0], range[1], "", limit));
+			list.add(new ToolInvocation("SALES_SUMMARY", "", range[0], range[1], "", limit));
+			list.add(new ToolInvocation("EXPENSE_SUMMARY", "", range[0], range[1], "", limit));
 		} else if (containsAny(lower, "sales", "revenue") && containsAny(lower, "purchase", "purchases")) {
-			list.add(new BusinessTools.ToolInvocation("SALES_SUMMARY", "", range[0], range[1], "", limit));
-			list.add(new BusinessTools.ToolInvocation("PURCHASE_SUMMARY", "", range[0], range[1], "", limit));
+			list.add(new ToolInvocation("SALES_SUMMARY", "", range[0], range[1], "", limit));
+			list.add(new ToolInvocation("PURCHASE_SUMMARY", "", range[0], range[1], "", limit));
 		} else if (containsAny(lower, "sales", "revenue") && containsAny(lower, "daily closing", "cash closing")) {
-			list.add(new BusinessTools.ToolInvocation("SALES_SUMMARY", "", range[0], range[1], "", limit));
-			list.add(new BusinessTools.ToolInvocation("DAILY_CLOSING_SUMMARY", "", range[0], range[1], "", limit));
+			list.add(new ToolInvocation("SALES_SUMMARY", "", range[0], range[1], "", limit));
+			list.add(new ToolInvocation("DAILY_CLOSING_SUMMARY", "", range[0], range[1], "", limit));
 		} else if (containsAny(lower, "inventory valuation", "stock value")
 				&& containsAny(lower, "purchase", "purchases")) {
-			list.add(new BusinessTools.ToolInvocation("STOCK_VALUATION", "", null, null, "", limit));
-			list.add(new BusinessTools.ToolInvocation("PURCHASE_SUMMARY", "", range[0], range[1], "", limit));
+			list.add(new ToolInvocation("STOCK_VALUATION", "", null, null, "", limit));
+			list.add(new ToolInvocation("PURCHASE_SUMMARY", "", range[0], range[1], "", limit));
 		} else if (containsAny(lower, "customer", "customers") && containsAny(lower, "outstanding", "balance")) {
-			list.add(new BusinessTools.ToolInvocation("CUSTOMER_TOP", "", range[0], range[1], "", limit));
-			list.add(new BusinessTools.ToolInvocation("CUSTOMER_BALANCES", "", range[0], range[1], "", limit));
+			list.add(new ToolInvocation("CUSTOMER_TOP", "", range[0], range[1], "", limit));
+			list.add(new ToolInvocation("CUSTOMER_BALANCES", "", range[0], range[1], "", limit));
 		} else if (containsAny(lower, "brand", "brands") && containsAny(lower, "categor")) {
-			list.add(new BusinessTools.ToolInvocation("BRAND_LIST", "", null, null, "", limit));
-			list.add(new BusinessTools.ToolInvocation("CATEGORY_LIST", "", null, null, "", limit));
+			list.add(new ToolInvocation("BRAND_LIST", "", null, null, "", limit));
+			list.add(new ToolInvocation("CATEGORY_LIST", "", null, null, "", limit));
 		}
 		return list;
 	}
 
-	private static String selectSingleTool(String q, QuestionUnderstandingService.UnderstandingResult understanding) {
+	private static String selectSingleTool(String q, UnderstandingResult understanding) {
 		String explicitIdentifier = understanding.explicitIdentifier();
 		var intent = understanding.businessIntent();
 
