@@ -218,6 +218,13 @@ class ContextAwareFollowUpTest {
         assertEquals("PURCHASE_SUMMARY", purchaseMonthInv.toolName());
         assertNotNull(purchaseMonthInv.dateFrom());
         assertNotNull(purchaseMonthInv.dateTo());
+
+        var fastMovingUnderstanding = understandingService.understand("show fast-moving last 7 days", ConversationState.empty());
+        assertEquals(IntentType.BUSINESS, fastMovingUnderstanding.intent());
+        var fastMovingInv = toolSelectionService.selectTools("show fast-moving last 7 days", fastMovingUnderstanding, ConversationState.empty()).get(0);
+        assertEquals("PRODUCTS_MOVEMENTS", fastMovingInv.toolName());
+        assertNotNull(fastMovingInv.dateFrom());
+        assertNotNull(fastMovingInv.dateTo());
     }
 
     @Test

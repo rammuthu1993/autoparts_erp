@@ -183,7 +183,8 @@ public class QuestionUnderstandingService {
         if (containsAny(lower, "analytics", "report", "dashboard", "kpi", "overview", "business health")) return "REPORTS";
         if (containsAny(lower, "audit", "activity log")) return "AUDIT";
         if (containsAny(lower, "user", "users", "role", "roles", "permission", "permissions", "settings")) return "ADMIN";
-        if (containsAny(lower, "product", "products", "part number", "partnumber", "part no", "sku", "stock", "inventory", "brand", "brands", "category", "categories", "unit", "units", "item", "items", "price history")) {
+        if (containsAny(lower, "product", "products", "part number", "partnumber", "part no", "sku", "stock", "inventory", "brand", "brands", "category", "categories", "unit", "units", "item", "items", "price history",
+                "fast moving", "fast-moving", "fast-move", "fast mover", "fast movers", "fast movement", "fast movements", "fast turnover", "stock velocity", "product movement", "product movements", "slow moving", "slow-moving", "non-moving")) {
             return "PRODUCT";
         }
         return null;

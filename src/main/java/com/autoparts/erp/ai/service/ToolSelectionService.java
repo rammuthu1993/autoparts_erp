@@ -107,8 +107,15 @@ public class ToolSelectionService {
 		String toolName = selectSingleTool(lower, understanding);
 		String term = resolveSearchTerm(question, toolName, understanding.explicitIdentifier());
 		int limit = resolveLimit(lower, toolName, explicitLimit);
+		LocalDate from = range[0];
+		LocalDate to = range[1];
+		if ("PRODUCTS_MOVEMENTS".equals(toolName) && (from == null || to == null)) {
+			DateRange periods = resolveDateRange(question, LocalDate.now(BUSINESS_ZONE));
+			from = periods.fromDate();
+			to = periods.toDate();
+		}
 
-		return List.of(new ToolInvocation(toolName, term, range[0], range[1], "", limit));
+		return List.of(new ToolInvocation(toolName, term, from, to, "", limit));
 	}
 
 	private static String resolveFollowUpTerm(String targetTool, ConversationState state) {
@@ -321,6 +328,12 @@ public class ToolSelectionService {
 			return "CATEGORY_INVENTORY_VALUE";
 		if (containsAny(q, "stock value", "inventory valuation", "inventory value"))
 			return "STOCK_VALUATION";
+		if (containsAny(q, "fast movement", "fast movements", "fast-moving", "fast moving", "fast-move",
+				"fast-moves", "fast movers", "fast mover", "fast selling", "fast sellers", "quick moving",
+				"quick selling", "high demand products", "high selling products", "fast turnover",
+				"stock velocity", "product movement", "product movements", "slow moving", "slow-moving",
+				"non-moving"))
+			return "PRODUCTS_MOVEMENTS";
 		if (containsAny(q, "inventory movement", "stock movement", "stock history", "movement history"))
 			return "INVENTORY_MOVEMENTS";
 		if (containsAny(q, "no sales", "slow-moving", "slow moving"))

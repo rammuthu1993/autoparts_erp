@@ -142,26 +142,7 @@ public class AiOrchestrator {
             return response;
         }
         
-        if(understanding.intent() == IntentType.GENERAL) {
-        	List<ToolInvocation> invocations = toolSelectionService.selectTools(question, understanding, state);
-        	List<ExecutionOutcome> outcomes = toolExecutionService.executeAll(invocations, user, cancelledCheck);
-            updateConversationMemory(conversationId, user.subject(), question, "", understanding, outcomes);
-            
-			try {
-				toolResults = serializeOutcomesJson(outcomes);
-			} catch (JsonProcessingException e) {
-				throw new IllegalStateException("Failed to serialize ERP tool execution results", e);
-			}
-        }
-
-//        String generalAnswer = llmProvider.complete(
-//                "general_chat",
-//                "You are a helpful, concise automotive parts ERP assistant. Never invent company records.",
-//                (promptContext.isBlank() ? "" : "Conversation history:\n" + promptContext + "\n\n") + "User question:\n" + question,
-//                cancelledCheck
-//        );
-
-		String generalAnswer = llmProvider.complete("general_chat", """
+        String generalAnswer = llmProvider.complete("general_chat", """
 				You are a helpful, concise automotive parts ERP assistant.
 
 				Instructions:
@@ -211,7 +192,9 @@ public class AiOrchestrator {
         OrchestratedResponse deterministic = responseService.formatFocusedBusinessOutcomes(question, understanding, outcomes);
         boolean allFailedOrEmpty = outcomes == null || outcomes.isEmpty() || outcomes.stream()
                 .noneMatch(o -> o.success() && o.result() != null && !o.result().rows().isEmpty());
-        if (allFailedOrEmpty || understanding.answerFocus() != AnswerFocus.COMPARISON) {
+        boolean isMovementTool = outcomes != null && outcomes.stream()
+                .anyMatch(o -> o.invocation() != null && "PRODUCTS_MOVEMENTS".equals(o.invocation().toolName()));
+        if (allFailedOrEmpty || (understanding.answerFocus() != AnswerFocus.COMPARISON && !isMovementTool)) {
             return deterministic;
         }
 

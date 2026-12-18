@@ -59,6 +59,7 @@ public class BusinessTools {
                 .addValue("limit", limit)
                 .addValue("fromDate", invocation.dateFrom(), Types.DATE)
                 .addValue("toDate", invocation.dateTo(), Types.DATE)
+                .addValue("minimumSoldQty", 0)
                 .addValue("paymentMethod",
                         invocation.paymentMethod() == null || invocation.paymentMethod().isBlank()
                                 ? null : invocation.paymentMethod().trim(),
