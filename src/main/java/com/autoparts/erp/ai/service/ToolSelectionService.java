@@ -1,5 +1,6 @@
 package com.autoparts.erp.ai.service;
 
+import com.autoparts.erp.ai.enums.AnswerFocus;
 import com.autoparts.erp.ai.enums.BusinessIntent;
 import com.autoparts.erp.ai.model.ConversationState;
 import com.autoparts.erp.ai.model.DateRange;
@@ -53,7 +54,8 @@ public class ToolSelectionService {
 		// 1. Contextual follow-up (including period comparisons like "Compare with
 		// yesterday")
 		if (understanding.followUp() && state != null && state.lastToolName() != null) {
-			if (understanding.comparisonRequested()) {
+			if (understanding.comparisonRequested()
+					&& understanding.answerFocus() != AnswerFocus.STOCK_COMPARISON) {
 				LocalDate[] currentRange = state.lastDateFrom() != null
 						? new LocalDate[] { state.lastDateFrom(), state.lastDateTo() }
 						: new LocalDate[] { LocalDate.now(BUSINESS_ZONE), LocalDate.now(BUSINESS_ZONE) };
@@ -65,7 +67,7 @@ public class ToolSelectionService {
 								compareRange[1], "", state.lastLimit()));
 			}
 
-			String toolName = refineFollowUpTool(lower, state);
+			String toolName = refineFollowUpTool(lower, understanding, state);
 			LocalDate from = null;
 			LocalDate to = null;
 			if(toolName.equals("PRODUCTS_MOVEMENTS")) {
@@ -77,6 +79,19 @@ public class ToolSelectionService {
 				to = range[1] != null ? range[1] : state.lastDateTo();
 			}
 			int limit = explicitLimit != null ? explicitLimit : state.lastLimit();
+			List<String> entityTokens = state.lastEntityTokens();
+			if (entityTokens != null && entityTokens.size() > 1
+					&& ("STOCK_LOOKUP".equals(toolName) || "PRODUCT_SEARCH".equals(toolName)
+							|| "CUSTOMER_BALANCES".equals(toolName) || "CUSTOMER_LEDGER".equals(toolName)
+							|| "SUPPLIER_BALANCES".equals(toolName) || "SUPPLIER_LEDGER".equals(toolName))
+					&& !("CUSTOMER_BALANCES".equals(toolName) && "CUSTOMER_TOP".equals(state.lastToolName()))) {
+				int maxEntities = Math.min(entityTokens.size(), 10);
+				List<ToolInvocation> batch = new ArrayList<>(maxEntities);
+				for (int i = 0; i < maxEntities; i++) {
+					batch.add(new ToolInvocation(toolName, entityTokens.get(i), from, to, "", limit));
+				}
+				return batch;
+			}
 			String term = resolveFollowUpTerm(toolName, state);
 			return List.of(new ToolInvocation(toolName, term, from, to, "", limit));
 		}
@@ -106,7 +121,18 @@ public class ToolSelectionService {
 		return !state.lastEntityToken().isBlank() ? state.lastEntityToken() : state.lastSearchTerm();
 	}
 
-	private static String refineFollowUpTool(String lower, ConversationState state) {
+	private static String refineFollowUpTool(String lower, UnderstandingResult understanding, ConversationState state) {
+		AnswerFocus focus = understanding != null ? understanding.answerFocus() : null;
+		boolean hasEntity = state.lastEntityToken() != null && !state.lastEntityToken().isBlank();
+		if (hasEntity && (focus == AnswerFocus.PURCHASE_PRICE || focus == AnswerFocus.SELLING_PRICE
+				|| focus == AnswerFocus.MINIMUM_STOCK || focus == AnswerFocus.QUARANTINE_QUANTITY
+				|| focus == AnswerFocus.SCRAP_QUANTITY || focus == AnswerFocus.TOTAL_QUANTITY
+				|| focus == AnswerFocus.STOCK_COMPARISON)) {
+			return "STOCK_LOOKUP";
+		}
+		if (hasEntity && (focus == AnswerFocus.BRAND || focus == AnswerFocus.CATEGORY)) {
+			return "PRODUCT_SEARCH";
+		}
 		if (containsAny(lower, "sell the most", "sells the most", "selling more")) {
 			return "SALES_TOP_PRODUCTS";
 		}
@@ -124,10 +150,14 @@ public class ToolSelectionService {
 			return "SALES_TOP_PRODUCTS".equals(state.lastToolName()) || state.lastEntityToken().isBlank() ? "LOW_STOCK"
 					: "STOCK_LOOKUP";
 		}
-		if (containsAny(lower, "products were sold", "products in that invoice")) {
+		if (containsAny(lower, "products were sold", "products in that invoice")
+				|| (("SALES".equals(state.lastDomain()) || "SALES_INVOICE_SEARCH".equals(state.lastToolName()))
+						&& containsAny(lower, "product", "products", "item", "items"))) {
 			return "SALES_INVOICE_ITEMS";
 		}
-		if (containsAny(lower, "products were purchased")) {
+		if (containsAny(lower, "products were purchased")
+				|| (("PURCHASE".equals(state.lastDomain()) || "PURCHASE_SEARCH".equals(state.lastToolName()))
+						&& containsAny(lower, "product", "products", "item", "items"))) {
 			return "PURCHASE_ITEMS";
 		}
 		if (containsAny(lower, "use this rate", "tax mapping")) {
@@ -159,6 +189,9 @@ public class ToolSelectionService {
 		}
 		if (containsAny(lower, "credit") && "SUPPLIER".equals(state.lastDomain())) {
 			return "SUPPLIER_CREDIT_SUMMARY";
+		}
+		if ("PURCHASE".equals(state.lastDomain()) && containsAny(lower, "total purchase", "purchase summary", "purchases")) {
+			return "PURCHASE_SUMMARY";
 		}
 		return state.lastToolName();
 	}

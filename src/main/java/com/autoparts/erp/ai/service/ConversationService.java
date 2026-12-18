@@ -1,14 +1,18 @@
 package com.autoparts.erp.ai.service;
 
+import com.autoparts.erp.ai.enums.AnswerFocus;
+import com.autoparts.erp.ai.enums.IntentType;
 import com.autoparts.erp.ai.model.ConversationRecord;
 import com.autoparts.erp.ai.model.ConversationState;
 import com.autoparts.erp.ai.model.MessageRecord;
 import com.autoparts.erp.ai.repository.ConversationRepository;
 import com.autoparts.erp.ai.repository.MessageRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -21,14 +25,25 @@ public class ConversationService {
 
     private final ConversationRepository conversationRepository;
     private final MessageRepository messageRepository;
-    private final ConcurrentHashMap<UUID, ConversationState> states = new ConcurrentHashMap<>();
+    private final ConversationMemoryService memoryService;
+    private final ConcurrentHashMap<String, ConversationState> states = new ConcurrentHashMap<>();
 
     public ConversationService(
             ConversationRepository conversationRepository,
             MessageRepository messageRepository
     ) {
+        this(conversationRepository, messageRepository, null);
+    }
+
+    @Autowired
+    public ConversationService(
+            ConversationRepository conversationRepository,
+            MessageRepository messageRepository,
+            ConversationMemoryService memoryService
+    ) {
         this.conversationRepository = conversationRepository;
         this.messageRepository = messageRepository;
+        this.memoryService = memoryService;
     }
 
     public UUID ensureConversation(UUID requestedId, String owner, String firstMessage) {
@@ -70,9 +85,39 @@ public class ConversationService {
     }
 
     public ConversationState getState(UUID conversationId) {
-        return conversationId == null
-                ? ConversationState.empty()
-                : states.getOrDefault(conversationId, ConversationState.empty());
+        if (conversationId == null) {
+            return ConversationState.empty();
+        }
+        ConversationState direct = states.get(stateKey(null, conversationId));
+        if (direct != null) {
+            return direct;
+        }
+        String suffix = ":" + conversationId;
+        for (Map.Entry<String, ConversationState> entry : states.entrySet()) {
+            if (entry.getKey().endsWith(suffix)) {
+                return entry.getValue();
+            }
+        }
+        return ConversationState.empty();
+    }
+
+    public ConversationState getState(UUID conversationId, String owner) {
+        if (conversationId == null) {
+            return ConversationState.empty();
+        }
+        String key = stateKey(owner, conversationId);
+        ConversationState inMemory = states.get(key);
+        if (inMemory != null) {
+            return inMemory;
+        }
+        if (memoryService != null && owner != null && !owner.isBlank()) {
+            ConversationState restored = memoryService.load(conversationId, owner);
+            if (restored != null && restored.lastToolName() != null) {
+                states.put(key, restored);
+                return restored;
+            }
+        }
+        return ConversationState.empty();
     }
 
     public void updateState(
@@ -85,18 +130,60 @@ public class ConversationService {
             int limit,
             String lastEntityToken
     ) {
+        updateState(
+                conversationId, null, toolName, domain, searchTerm, dateFrom, dateTo, limit,
+                lastEntityToken, AnswerFocus.ENTITY_DETAILS, "", "", null,
+                lastEntityToken != null && !lastEntityToken.isBlank() ? List.of(lastEntityToken) : List.of(),
+                List.of()
+        );
+    }
+
+    public void updateState(
+            UUID conversationId,
+            String owner,
+            String toolName,
+            String domain,
+            String searchTerm,
+            LocalDate dateFrom,
+            LocalDate dateTo,
+            int limit,
+            String lastEntityToken,
+            AnswerFocus answerFocus,
+            String userQuestion,
+            String assistantAnswer,
+            IntentType intent,
+            List<String> entityTokens,
+            List<Map<String, Object>> resultRows
+    ) {
         if (conversationId == null) {
             return;
         }
-        states.put(conversationId, new ConversationState(
+        List<Map<String, Object>> cappedRows = resultRows != null && resultRows.size() > 25
+                ? resultRows.subList(0, 25)
+                : (resultRows != null ? resultRows : List.of());
+        ConversationState next = new ConversationState(
                 toolName,
                 domain,
                 searchTerm == null ? "" : searchTerm,
                 dateFrom,
                 dateTo,
                 limit > 0 ? limit : 20,
-                lastEntityToken == null ? "" : lastEntityToken
-        ));
+                lastEntityToken == null ? "" : lastEntityToken,
+                answerFocus != null ? answerFocus : AnswerFocus.ENTITY_DETAILS,
+                userQuestion == null ? "" : userQuestion,
+                assistantAnswer == null ? "" : assistantAnswer,
+                intent,
+                entityTokens != null ? List.copyOf(entityTokens) : List.of(),
+                List.copyOf(cappedRows)
+        );
+        states.put(stateKey(owner, conversationId), next);
+        if (memoryService != null && owner != null && !owner.isBlank()) {
+            memoryService.save(conversationId, owner, next);
+        }
+    }
+
+    private static String stateKey(String owner, UUID conversationId) {
+        return (owner != null ? owner : "") + ":" + conversationId;
     }
 
     public List<ConversationRecord> list(String owner, int page, int size, String sortBy, String sortDir) {
@@ -121,7 +208,10 @@ public class ConversationService {
 
     public void archive(UUID conversationId, String owner) {
         requireOwned(conversationId, owner);
-        states.remove(conversationId);
+        states.remove(stateKey(owner, conversationId));
+        if (memoryService != null) {
+            memoryService.evict(conversationId, owner);
+        }
         if (conversationRepository.archive(conversationId, owner) != 1) {
             throw new IllegalArgumentException("Conversation not found.");
         }

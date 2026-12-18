@@ -307,6 +307,20 @@ class AiArchitectureTest {
         assertEquals(2, compareYesterday.size());
         assertEquals("SALES_SUMMARY", compareYesterday.get(0).toolName());
         assertEquals("SALES_SUMMARY", compareYesterday.get(1).toolName());
+
+        var productSearchState = new ConversationState(
+                "PRODUCT_SEARCH", "PRODUCT", "cha324e", null, null, 20, "DFS87"
+        );
+        var stocksAvailable = selectFirst("how many stocks available?", productSearchState);
+        assertEquals("STOCK_LOOKUP", stocksAvailable.toolName());
+        assertEquals("DFS87", stocksAvailable.searchTerm());
+
+        var quantityAvailable = selectFirst("how many quantity available?", productSearchState);
+        assertEquals("STOCK_LOOKUP", quantityAvailable.toolName());
+        assertEquals("DFS87", quantityAvailable.searchTerm());
+
+        var standaloneLowStock = selectFirst("Which products have low stock?", productSearchState);
+        assertEquals("LOW_STOCK", standaloneLowStock.toolName());
         assertEquals(LocalDate.now().minusDays(1), compareYesterday.get(1).dateFrom());
     }
 

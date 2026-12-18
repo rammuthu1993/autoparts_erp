@@ -2,6 +2,7 @@ package com.autoparts.erp.ai.service;
 
 import org.springframework.stereotype.Service;
 
+import com.autoparts.erp.ai.enums.AnswerFocus;
 import com.autoparts.erp.ai.enums.BusinessIntent;
 import com.autoparts.erp.ai.enums.IntentType;
 import com.autoparts.erp.ai.model.ConversationState;
@@ -36,25 +37,28 @@ public class QuestionUnderstandingService {
         if (DESTRUCTIVE_VERB.matcher(lower).find()) {
             return new UnderstandingResult(
                     IntentType.UNSUPPORTED_WRITE, BusinessIntent.GENERAL_QUESTION,
-                    null, null, null, false, false, ""
+                    null, null, null, false, false, "", AnswerFocus.STATUS
             );
         }
 
         String explicitDomain = detectDomain(lower);
         String explicitIdentifier = extractIdentifier(q);
-        boolean hasAnaphora = ANAPHORA_PATTERN.matcher(lower).find();
+        String anaphoraCandidate = lower.replaceAll("\\b(this|that)\\s+(month|week|year|quarter|day)\\b", " ");
+        boolean hasAnaphora = ANAPHORA_PATTERN.matcher(anaphoraCandidate).find();
         boolean comparisonRequested = containsAny(lower, "compare", " vs ", "versus", "growth");
 
         boolean hasPrior = state != null && state.lastToolName() != null;
         boolean sameOrNoDomain = explicitDomain == null || explicitDomain.equals(state != null ? state.lastDomain() : null);
+        boolean isStandaloneStockQuery = containsAny(lower, "low stock", "out of stock");
         boolean isFollowUp = hasPrior
                 && explicitIdentifier.isEmpty()
+                && !isStandaloneStockQuery
                 && (hasAnaphora || (explicitDomain == null && isFollowUpPhrase(lower)) || (sameOrNoDomain && isFollowUpPhrase(lower)));
 
         if (isDocumentQuestion(lower)) {
             return new UnderstandingResult(
                     IntentType.DOCUMENT, BusinessIntent.DOCUMENT_KNOWLEDGE,
-                    "DOCUMENT", null, null, isFollowUp, false, explicitIdentifier
+                    "DOCUMENT", null, null, isFollowUp, false, explicitIdentifier, AnswerFocus.SUMMARY
             );
         }
 
@@ -64,17 +68,18 @@ public class QuestionUnderstandingService {
         String metric = detectMetric(lower, effectiveDomain);
         String rankingDirection = detectRankingDirection(lower);
         BusinessIntent businessIntent = classifyBusinessIntent(lower, effectiveDomain, metric, rankingDirection, comparisonRequested, isFollowUp, explicitIdentifier);
+        AnswerFocus answerFocus = detectAnswerFocus(lower, effectiveDomain, businessIntent, comparisonRequested);
 
         if (effectiveDomain != null || isFollowUp || !explicitIdentifier.isEmpty() || comparisonRequested) {
             return new UnderstandingResult(
                     IntentType.BUSINESS, businessIntent, effectiveDomain,
-                    metric, rankingDirection, isFollowUp, comparisonRequested, explicitIdentifier
+                    metric, rankingDirection, isFollowUp, comparisonRequested, explicitIdentifier, answerFocus
             );
         }
 
         return new UnderstandingResult(
                 IntentType.GENERAL, BusinessIntent.GENERAL_QUESTION,
-                null, null, null, false, false, ""
+                null, null, null, false, false, "", AnswerFocus.SUMMARY
         );
     }
 
@@ -159,8 +164,11 @@ public class QuestionUnderstandingService {
                 "include ", "also show", "phone", "contact", "discount", "tax", "details",
                 "price history", "received", "paid", "outstanding", "balance", "difference",
                 "movements", "applied", "products were sold", "products were purchased",
-                "which category", "highest spending", "current stock", "use this rate",
-                "sell the most", "sells the most", "both");
+                "which category", "highest spending", "current stock", "stocks available",
+                "stock available", "available stock", "how much stock", "how many stock",
+                "how many stocks", "in stock", "minimum stock", "min stock", "quarantine",
+                "scrap", "quantity", "available", "qty",
+                "use this rate", "sell the most", "sells the most", "both");
     }
 
     public static String detectDomain(String lower) {
@@ -187,6 +195,105 @@ public class QuestionUnderstandingService {
         }
         Matcher m = IDENTIFIER_PATTERN.matcher(question);
         return m.find() ? m.group() : "";
+    }
+
+    public static AnswerFocus detectAnswerFocus(
+            String lower,
+            String domain,
+            BusinessIntent businessIntent,
+            boolean comparisonRequested
+    ) {
+        if (containsAny(lower, "complete details", "complete product", "full details", "all details", "all fields", "everything about")) {
+            return AnswerFocus.COMPLETE_DETAILS;
+        }
+        if ((comparisonRequested || containsAny(lower, "compare", "difference", "vs"))
+                && containsAny(lower, "minimum", "min stock")
+                && containsAny(lower, "available", "quantity", "qty", "stock")) {
+            return AnswerFocus.STOCK_COMPARISON;
+        }
+        if (containsAny(lower, "quarantine")) {
+            return AnswerFocus.QUARANTINE_QUANTITY;
+        }
+        if (containsAny(lower, "scrap")) {
+            return AnswerFocus.SCRAP_QUANTITY;
+        }
+        if (containsAny(lower, "minimum stock", "min stock", "minimum level", "reorder level")) {
+            return AnswerFocus.MINIMUM_STOCK;
+        }
+        if (containsAny(lower, "total quantity", "total qty", "gross stock", "total stock")) {
+            return AnswerFocus.TOTAL_QUANTITY;
+        }
+        if (containsAny(lower, "available", "quantity", "quantities", "qty", "stocks available", "stock available", "in stock", "how much stock", "how many stock", "how many stocks")) {
+            return "SALES".equals(domain) ? AnswerFocus.SALES_QUANTITY
+                    : "PURCHASE".equals(domain) ? AnswerFocus.PURCHASE_QUANTITY
+                    : AnswerFocus.AVAILABLE_QUANTITY;
+        }
+        if (containsAny(lower, "purchase price", "buying price", "cost price", "purchase rate")) {
+            return AnswerFocus.PURCHASE_PRICE;
+        }
+        if (containsAny(lower, "selling price", "sale price", "retail price", "mrp", "selling rate")) {
+            return AnswerFocus.SELLING_PRICE;
+        }
+        if (containsAny(lower, "product code", "item code")) {
+            return AnswerFocus.PRODUCT_CODE;
+        }
+        if (containsAny(lower, "part number", "part no", "part_no")) {
+            return AnswerFocus.PART_NUMBER;
+        }
+        if (containsAny(lower, "brand")) {
+            return AnswerFocus.BRAND;
+        }
+        if (containsAny(lower, "category")) {
+            return AnswerFocus.CATEGORY;
+        }
+        if (containsAny(lower, "contact", "phone", "mobile", "email", "address")) {
+            return AnswerFocus.CONTACT_DETAILS;
+        }
+        if (containsAny(lower, "outstanding", "balance", "owe", "owed", "receivable", "payable", "unpaid")) {
+            return AnswerFocus.OUTSTANDING_BALANCE;
+        }
+        if (containsAny(lower, "payment history", "payments", "payment")) {
+            return AnswerFocus.PAYMENT_HISTORY;
+        }
+        if (containsAny(lower, "tax", "gst", "cgst", "sgst", "igst")) {
+            return AnswerFocus.TAX_AMOUNT;
+        }
+        if (containsAny(lower, "profit", "margin")) {
+            return AnswerFocus.PROFIT;
+        }
+        if (containsAny(lower, "low stock", "stock status", "out of stock")) {
+            return AnswerFocus.STOCK_STATUS;
+        }
+        if (containsAny(lower, "status")) {
+            return "SALES".equals(domain) ? AnswerFocus.SALES_STATUS
+                    : "PURCHASE".equals(domain) ? AnswerFocus.PURCHASE_STATUS
+                    : AnswerFocus.STATUS;
+        }
+        if (comparisonRequested) {
+            return AnswerFocus.COMPARISON;
+        }
+        if (businessIntent == BusinessIntent.COUNT) {
+            return AnswerFocus.COUNT;
+        }
+        if (businessIntent == BusinessIntent.SUMMARY) {
+            return "SALES".equals(domain) ? AnswerFocus.TOTAL_SALES : AnswerFocus.SUMMARY;
+        }
+        if ("PRODUCT".equals(domain)) {
+            return AnswerFocus.PRODUCT_DETAILS;
+        }
+        if ("CUSTOMER".equals(domain)) {
+            return AnswerFocus.CUSTOMER_DETAILS;
+        }
+        if ("SUPPLIER".equals(domain)) {
+            return AnswerFocus.SUPPLIER_DETAILS;
+        }
+        if ("SALES".equals(domain)) {
+            return AnswerFocus.SALES_DETAILS;
+        }
+        if ("PURCHASE".equals(domain)) {
+            return AnswerFocus.PURCHASE_DETAILS;
+        }
+        return AnswerFocus.ENTITY_DETAILS;
     }
 
     private static boolean containsAny(String value, String... terms) {
