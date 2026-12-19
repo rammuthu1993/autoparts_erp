@@ -172,7 +172,7 @@ class RagWorkflowTest {
         );
 
         assertThrows(AccessDeniedException.class, () ->
-                controller.upload(file, null, null, null, null, false, null, null, cashierAuth)
+                controller.upload(file, null, null, null, null, false, null, null, false, cashierAuth)
         );
 
         Authentication adminAuth = new UsernamePasswordAuthenticationToken(
@@ -187,7 +187,7 @@ class RagWorkflowTest {
         when(vectorRepository.findDocumentById(any(UUID.class)))
                 .thenReturn(Optional.of(sampleDoc(docId, "FAQ", "faq", "FAQ", "TEXT", 1, "APPROVED", "COMPLETED", 1)));
 
-        var uploadRes = controller.upload(file, "FAQ", "Store FAQ", "FAQ", "PUBLIC", true, null, null, adminAuth);
+        var uploadRes = controller.upload(file, "FAQ", "Store FAQ", "FAQ", "PUBLIC", true, null, null, false, adminAuth);
         assertEquals(HttpStatus.CREATED, uploadRes.getStatusCode());
         assertNotNull(uploadRes.getBody());
         assertEquals("APPROVED", uploadRes.getBody().approvalStatus());

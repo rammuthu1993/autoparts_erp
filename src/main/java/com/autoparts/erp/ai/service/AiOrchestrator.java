@@ -14,6 +14,7 @@ import com.autoparts.erp.ai.provider.LlmProviderService;
 import com.autoparts.erp.ai.rag.RagService;
 import com.autoparts.erp.ai.security.AiSecurityService;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import org.slf4j.Logger;
@@ -26,6 +27,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -142,6 +144,15 @@ public class AiOrchestrator {
             return response;
         }
         
+        if (understanding.intent() == IntentType.GENERAL && !isSimpleGreeting(question)) {
+            OrchestratedResponse hybrid = tryHybridSemanticFallback(
+                    conversationId, question, promptContext, state, understanding, user, cancelledCheck
+            );
+            if (hybrid != null) {
+                return hybrid;
+            }
+        }
+
         String generalAnswer = llmProvider.complete("general_chat", """
 				You are a helpful, concise automotive parts ERP assistant.
 
@@ -179,6 +190,67 @@ public class AiOrchestrator {
 				""".formatted(promptContext, question,
 				toolResults.isEmpty() ? "No ERP tools were executed." : toolResults), cancelledCheck);
         return responseService.formatText(generalAnswer);
+    }
+
+    private OrchestratedResponse tryHybridSemanticFallback(
+            UUID conversationId,
+            String question,
+            String promptContext,
+            ConversationState state,
+            UnderstandingResult understanding,
+            AiUser user,
+            BooleanSupplier cancelledCheck
+    ) {
+        try {
+            String raw = llmProvider.complete(
+                    "intent_classifier",
+                    """
+                    Classify the user question into JSON only (no markdown):
+                    {"intent":"BUSINESS|DOCUMENT|GENERAL","toolName":"<TOOL_OR_EMPTY>","searchTerm":"<TERM_OR_EMPTY>"}
+                    Available BUSINESS tools: STOCK_LOOKUP, PRODUCT_SEARCH, SALES_SUMMARY, SALES_INVOICE_SEARCH,
+                    PURCHASE_SUMMARY, PURCHASE_SEARCH, CUSTOMER_BALANCES, SUPPLIER_BALANCES, EXPENSE_SUMMARY,
+                    LOW_STOCK, REPORTS_OVERVIEW, PRODUCTS_MOVEMENTS.
+                    Use DOCUMENT for company policies/SOPs/manuals/rules. Use GENERAL for greetings or general automotive knowledge.
+                    """,
+                    question,
+                    cancelledCheck
+            );
+            if (!StringUtils.hasText(raw)) {
+                return null;
+            }
+            String trimmed = raw.trim();
+            int start = trimmed.indexOf('{');
+            int end = trimmed.lastIndexOf('}');
+            if (start < 0 || end <= start) {
+                return null;
+            }
+            JsonNode node = objectMapper.readTree(trimmed.substring(start, end + 1));
+            String intent = node.path("intent").asText("").toUpperCase(Locale.ROOT);
+            if ("DOCUMENT".equals(intent)) {
+                RagAnswer ragAnswer = ragService.answer(question, promptContext, user.authorities(), cancelledCheck);
+                return responseService.formatRagAnswer(ragAnswer);
+            }
+            if ("BUSINESS".equals(intent)) {
+                String toolName = node.path("toolName").asText("").trim().toUpperCase(Locale.ROOT);
+                String searchTerm = node.path("searchTerm").asText("").trim();
+                if (!toolName.isEmpty()) {
+                    List<ToolInvocation> invocations = List.of(new ToolInvocation(toolName, searchTerm, null, null, "", 20));
+                    List<ExecutionOutcome> outcomes = toolExecutionService.executeAll(invocations, user, cancelledCheck);
+                    OrchestratedResponse resp = responseService.formatBusinessOutcomes(outcomes);
+                    updateConversationMemory(conversationId, user.subject(), question, resp.text(), understanding, outcomes);
+                    return resp;
+                }
+            }
+        } catch (Exception ex) {
+            log.debug("Hybrid classifier fallback skipped: {}", ex.getMessage());
+        }
+        return null;
+    }
+
+    private static boolean isSimpleGreeting(String question) {
+        if (question == null) return true;
+        String lower = question.toLowerCase(Locale.ROOT).replaceAll("[^a-z\\s]", "").trim();
+        return lower.isEmpty() || Set.of("hi", "hello", "hey", "thanks", "thank you", "bye", "good morning", "good afternoon", "good evening").contains(lower);
     }
 
     private OrchestratedResponse generateFocusedBusinessResponse(

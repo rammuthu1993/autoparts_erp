@@ -6,6 +6,7 @@ import com.autoparts.erp.ai.dto.CitationDto;
 import com.autoparts.erp.ai.dto.ConversationDto;
 import com.autoparts.erp.ai.dto.ConversationMessagesDto;
 import com.autoparts.erp.ai.dto.MessageDto;
+import com.autoparts.erp.ai.dto.MessageFeedbackRequest;
 import com.autoparts.erp.ai.dto.TitleRequest;
 import com.autoparts.erp.ai.model.AiUser;
 import com.autoparts.erp.ai.model.ChatResult;
@@ -19,10 +20,12 @@ import jakarta.validation.constraints.Min;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.List;
 import java.util.UUID;
@@ -63,6 +66,17 @@ public class AiChatController {
 				.ok(new ChatResponse(result.conversationId(), result.response(), result.timestamp(), citations));
 	}
 
+	@PostMapping(value = "/chat/stream", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+	public SseEmitter chatStream(@Valid @RequestBody ChatRequest request,
+			@RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKeyHeader,
+			Authentication authentication) {
+		AiUser user = security.authenticate(authentication);
+		String idempotencyKey = (request.idempotencyKey() != null && !request.idempotencyKey().isBlank())
+				? request.idempotencyKey()
+				: idempotencyKeyHeader;
+		return chatService.streamChat(request.conversationId(), request.message(), idempotencyKey, user);
+	}
+
 	@GetMapping("/conversations")
 	public ResponseEntity<List<ConversationDto>> listConversations(@RequestParam(defaultValue = "0") @Min(0) int page,
 			@RequestParam(defaultValue = "20") @Min(1) @Max(100) int size,
@@ -93,8 +107,30 @@ public class AiChatController {
 	public ResponseEntity<ConversationMessagesDto> messages(@PathVariable UUID id, Authentication authentication) {
 		AiUser user = security.authenticate(authentication);
 		List<MessageDto> msgs = chatService.getMessages(id, user.subject()).stream()
-				.map(m -> new MessageDto(m.id(), m.role(), m.content(), m.createdAt(), List.of())).toList();
-		return ResponseEntity.ok(new ConversationMessagesDto(id, msgs, null));
+				.map(m -> new MessageDto(
+						m.id(),
+						m.role(),
+						m.content(),
+						m.createdAt(),
+						m.citations() == null ? List.of() : m.citations().stream()
+								.map(c -> new CitationDto(c.documentId(), c.documentCode(), c.title(), c.version(),
+										c.sectionTitle(), c.pageNumber(), c.excerpt()))
+								.toList(),
+						m.feedback()))
+				.toList();
+		String summary = chatService.getConversationSummary(id, user.subject());
+		return ResponseEntity.ok(new ConversationMessagesDto(id, msgs, summary));
+	}
+
+	@PostMapping(value = "/conversations/{id}/messages/{messageId}/feedback", consumes = MediaType.APPLICATION_JSON_VALUE)
+	public ResponseEntity<Void> submitFeedback(
+			@PathVariable UUID id,
+			@PathVariable long messageId,
+			@Valid @RequestBody MessageFeedbackRequest request,
+			Authentication authentication) {
+		AiUser user = security.authenticate(authentication);
+		chatService.submitFeedback(id, messageId, user.subject(), request.feedback());
+		return ResponseEntity.noContent().build();
 	}
 
 	@PatchMapping(value = "/conversations/{id}/title", consumes = "application/json")

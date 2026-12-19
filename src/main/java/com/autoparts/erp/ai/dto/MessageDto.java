@@ -8,6 +8,10 @@ public record MessageDto(
         String role,
         String content,
         Instant createdAt,
-        List<CitationDto> citations
+        List<CitationDto> citations,
+        String feedback
 ) {
+    public MessageDto(long id, String role, String content, Instant createdAt, List<CitationDto> citations) {
+        this(id, role, content, createdAt, citations, null);
+    }
 }

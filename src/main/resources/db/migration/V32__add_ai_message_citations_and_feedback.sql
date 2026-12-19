@@ -1,0 +1,3 @@
+ALTER TABLE ai_messages
+    ADD COLUMN IF NOT EXISTS citations JSONB NOT NULL DEFAULT '[]'::jsonb,
+    ADD COLUMN IF NOT EXISTS feedback VARCHAR(16) NULL;

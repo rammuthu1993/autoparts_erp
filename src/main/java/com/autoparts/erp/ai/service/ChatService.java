@@ -1,5 +1,7 @@
 package com.autoparts.erp.ai.service;
 
+import com.autoparts.erp.ai.dto.ChatResponse;
+import com.autoparts.erp.ai.dto.CitationDto;
 import com.autoparts.erp.ai.model.ActiveRun;
 import com.autoparts.erp.ai.model.AiUser;
 import com.autoparts.erp.ai.model.ChatResult;
@@ -9,6 +11,7 @@ import com.autoparts.erp.ai.model.OrchestratedResponse;
 import com.autoparts.erp.ai.resilience.AiProviderResponseException;
 import com.autoparts.erp.ai.resilience.AiProviderTimeoutException;
 import com.autoparts.erp.ai.resilience.RateLimitService;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -87,7 +90,7 @@ public class ChatService {
 				if (cancelled.get()) {
 					throw new CancellationException("AI request was cancelled.");
 				}
-				conversationService.saveAssistantMessage(conversationId, response.text());
+				conversationService.saveAssistantMessage(conversationId, response.text(), response.citations());
 				ChatResult result = new ChatResult(conversationId, response.text(), Instant.now(),
 						response.citations());
 				log.info(result.response()+" result reach service");
@@ -136,12 +139,54 @@ public class ChatService {
 		return conversationService.messages(conversationId, owner);
 	}
 
+	public String getConversationSummary(UUID conversationId, String owner) {
+		return conversationService.getConversationSummary(conversationId, owner);
+	}
+
 	public void renameConversation(UUID conversationId, String owner, String title) {
 		conversationService.rename(conversationId, owner, title);
 	}
 
 	public void archiveConversation(UUID conversationId, String owner) {
 		conversationService.archive(conversationId, owner);
+	}
+
+	public void submitFeedback(UUID conversationId, long messageId, String owner, String feedback) {
+		conversationService.submitFeedback(conversationId, messageId, owner, feedback);
+	}
+
+	public SseEmitter streamChat(UUID requestedConversationId, String message, String idempotencyKey, AiUser user) {
+		SseEmitter emitter = new SseEmitter(requestDeadline.toMillis() + 5000L);
+		executor.submit(() -> {
+			try {
+				ChatResult result = chat(requestedConversationId, message, idempotencyKey, user);
+				String text = result.response() != null ? result.response() : "";
+				// Stream in clean word/line chunks so clients receive progressive updates immediately
+				int chunkSize = 48;
+				for (int i = 0; i < text.length(); i += chunkSize) {
+					String chunk = text.substring(i, Math.min(text.length(), i + chunkSize));
+					emitter.send(SseEmitter.event().name("delta").data(chunk));
+				}
+				List<CitationDto> citations = result.citations() == null ? List.of() : result.citations().stream()
+						.map(c -> new CitationDto(c.documentId(), c.documentCode(), c.title(), c.version(),
+								c.sectionTitle(), c.pageNumber(), c.excerpt()))
+						.toList();
+				emitter.send(SseEmitter.event().name("done").data(
+						new ChatResponse(result.conversationId(), text, result.timestamp(), citations)
+				));
+				emitter.complete();
+			} catch (Exception ex) {
+				try {
+					emitter.send(SseEmitter.event().name("error").data(
+							ex.getMessage() != null ? ex.getMessage() : "AI streaming failed."
+					));
+				} catch (Exception ignored) {
+					// client disconnected
+				}
+				emitter.completeWithError(ex);
+			}
+		});
+		return emitter;
 	}
 
 	public boolean cancel(UUID conversationId, String owner) {

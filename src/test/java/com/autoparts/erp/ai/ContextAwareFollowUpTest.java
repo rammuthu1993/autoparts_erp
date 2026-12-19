@@ -301,4 +301,41 @@ class ContextAwareFollowUpTest {
         var empty = orchestrator.handle(convId, "Find product NONEXISTENT", adminUser, () -> false);
         assertTrue(empty.text().contains("No records found"));
     }
+
+    @Test
+    void hybridSemanticFallbackRoutesNovelPhrasingAndIgnoresNonJson() {
+        UUID convId = UUID.randomUUID();
+        when(llmProvider.complete(eq("intent_classifier"), anyString(), anyString(), any()))
+                .thenReturn("{\"intent\":\"BUSINESS\",\"toolName\":\"LOW_STOCK\",\"searchTerm\":\"\"}");
+        when(executionService.executeAll(anyList(), eq(adminUser), any()))
+                .thenReturn(List.of(new ExecutionOutcome(
+                        new ToolInvocation("LOW_STOCK", "", null, null, "", 20),
+                        new ToolResult("LOW_STOCK", "PRODUCT", "Products at or below minimum stock", List.of(
+                                Map.of("product_code", "DFS87", "name", "CHAIN LUPE", "available_qty", 1, "minimum_stock", 2)
+                        )),
+                        null
+                )));
+
+        var result = orchestrator.handle(convId, "Which items need reordering soon?", adminUser, () -> false);
+        assertTrue(result.text().contains("DFS87"));
+        assertNotNull(conversationService.getConversationSummary(convId, "admin"));
+    }
+
+    @Test
+    void persistsMessageCitationsAndHandlesFeedback() {
+        UUID convId = UUID.randomUUID();
+        var citation = new com.autoparts.erp.ai.model.Citation(
+                UUID.randomUUID(), "WARRANTY_POLICY", "Warranty Policy", 1, "Returns", 2, "14 days return"
+        );
+        conversationService.saveAssistantMessage(convId, "14 days return [D1].", List.of(citation));
+        verify(messageRepository).saveMessage(eq(convId), eq("ASSISTANT"), eq("14 days return [D1]."), eq(List.of(citation)));
+
+        when(conversationRepository.exists(convId, "admin")).thenReturn(true);
+        when(messageRepository.updateFeedback(convId, 10L, "admin", "UP")).thenReturn(1);
+        conversationService.submitFeedback(convId, 10L, "admin", "UP");
+        verify(messageRepository).updateFeedback(convId, 10L, "admin", "UP");
+
+        when(messageRepository.updateFeedback(convId, 999L, "admin", "DOWN")).thenReturn(0);
+        assertThrows(IllegalArgumentException.class, () -> conversationService.submitFeedback(convId, 999L, "admin", "DOWN"));
+    }
 }

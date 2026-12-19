@@ -885,7 +885,7 @@ public class SalesRepositoryImpl implements SalesRepository {
                 COUNT(*) FILTER (WHERE status = 'CANCELLED') AS cancelled_count,
                 COUNT(*) FILTER (WHERE status = 'COMPLETED' AND payment_status = 'UNPAID') AS unpaid_count,
                 COUNT(*) FILTER (WHERE status = 'COMPLETED' AND payment_status = 'PARTIALLY_PAID') AS partially_paid_count,
-                COUNT(*) FILTER (WHERE status = 'COMPLETED' AND payment_status = 'PAID') AS paid_count,
+                COUNT(*) FILTER (WHERE status = 'COMPLETED' AND payment_status IN ('PAID', 'SETTLED')) AS paid_count,
                 COALESCE(SUM(grand_total) FILTER (WHERE status = 'COMPLETED'), 0) AS total_sales_amount,
                 COALESCE(SUM(paid_amount) FILTER (WHERE status = 'COMPLETED'), 0) AS total_collected_amount,
                 COALESCE(SUM(balance_amount) FILTER (WHERE status = 'COMPLETED'), 0) AS outstanding_receivables,

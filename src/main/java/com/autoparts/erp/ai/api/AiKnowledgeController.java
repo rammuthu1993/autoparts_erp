@@ -58,12 +58,18 @@ public class AiKnowledgeController {
 			@RequestParam(value = "autoApprove", required = false, defaultValue = "false") boolean autoApprove,
 			@RequestParam(value = "effectiveFrom", required = false) Instant effectiveFrom,
 			@RequestParam(value = "effectiveUntil", required = false) Instant effectiveUntil,
+			@RequestParam(value = "async", required = false, defaultValue = "false") boolean async,
 			Authentication authentication) throws IOException {
 		AiUser user = requireDocumentManager(authentication);
 		boolean isAdmin = user.authorities().contains("ROLE_ADMIN");
 
 		DocumentUploadRequest request = new DocumentUploadRequest(
 				documentCode, title, documentType, requiredRole, autoApprove, effectiveFrom, effectiveUntil);
+
+		if (async) {
+			KnowledgeDocumentRecord accepted = ingestionService.ingestDocumentAsync(file, request, user.subject(), isAdmin);
+			return ResponseEntity.status(HttpStatus.ACCEPTED).body(toDto(accepted));
+		}
 
 		KnowledgeDocumentRecord created = ingestionService.ingestDocument(file, request,
 				user.subject(), isAdmin);

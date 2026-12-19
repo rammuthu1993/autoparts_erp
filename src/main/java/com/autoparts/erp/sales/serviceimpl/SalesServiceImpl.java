@@ -580,9 +580,11 @@ public class SalesServiceImpl implements SalesService {
             throw new IllegalArgumentException("Packing & Forwarding amount cannot be negative");
         }
         grandTotal = grandTotal.add(packingForwardingAmount);
-        // Packing & Forwarding is the explicit invoice adjustment.
-        // Preserve the exact paise total; do not add an implicit round-off.
-        grandTotal = money(grandTotal);
+        if (Boolean.TRUE.equals(request.roundOffEnabled())) {
+            grandTotal = grandTotal.setScale(0, RoundingMode.HALF_UP).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        } else {
+            grandTotal = money(grandTotal);
+        }
 
         BigDecimal paidAmount = calculatePaymentTotal(
             request.payments()
@@ -600,10 +602,15 @@ public class SalesServiceImpl implements SalesService {
             );
         }
 
-        // Keep draft amounts visible. The draft balance is the invoice total
-        // less any advance amount recorded with the draft.
-        BigDecimal balanceAmount = money(grandTotal.subtract(paidAmount));
-        SalesPaymentStatus paymentStatus = calculatePaymentStatus(paidAmount, grandTotal);
+        boolean isSettled = Boolean.TRUE.equals(request.settleBill())
+            && paidAmount.compareTo(BigDecimal.ZERO) > 0
+            && paidAmount.compareTo(grandTotal) < 0;
+        BigDecimal balanceAmount = isSettled
+            ? BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP)
+            : money(grandTotal.subtract(paidAmount));
+        SalesPaymentStatus paymentStatus = isSettled
+            ? SalesPaymentStatus.SETTLED
+            : calculatePaymentStatus(paidAmount, grandTotal);
         requireConfiguredPaymentStatus(paymentStatus);
 
         Long customerId = null;
@@ -758,9 +765,15 @@ public class SalesServiceImpl implements SalesService {
             }
         }
 
-        BigDecimal issuedBalanceAmount = money(sale.grandTotal().subtract(sale.paidAmount()));
-        SalesPaymentStatus issuedPaymentStatus =
-            calculatePaymentStatus(sale.paidAmount(), sale.grandTotal());
+        boolean isSettled = sale.paymentStatus() == SalesPaymentStatus.SETTLED
+            && sale.paidAmount().compareTo(BigDecimal.ZERO) > 0
+            && sale.balanceAmount().compareTo(BigDecimal.ZERO) == 0;
+        BigDecimal issuedBalanceAmount = isSettled
+            ? BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP)
+            : money(sale.grandTotal().subtract(sale.paidAmount()));
+        SalesPaymentStatus issuedPaymentStatus = isSettled
+            ? SalesPaymentStatus.SETTLED
+            : calculatePaymentStatus(sale.paidAmount(), sale.grandTotal());
         requireConfiguredPaymentStatus(issuedPaymentStatus);
 
         String finalInvoiceNumber = salesRepository.generateInvoiceNumber(sale.saleDate());
@@ -1628,9 +1641,11 @@ public class SalesServiceImpl implements SalesService {
         if (sumPayments.subtract(money(sale.paidAmount())).abs().compareTo(new BigDecimal("0.01")) > 0) {
             throw new ApiException(SalesErrorCode.SALES_CANCELLATION_CONFLICT);
         }
-        BigDecimal expectedBalance = money(sale.grandTotal().subtract(sale.paidAmount()));
-        if (expectedBalance.subtract(money(sale.balanceAmount())).abs().compareTo(new BigDecimal("0.01")) > 0) {
-            throw new ApiException(SalesErrorCode.SALES_CANCELLATION_CONFLICT);
+        if (sale.paymentStatus() != SalesPaymentStatus.SETTLED) {
+            BigDecimal expectedBalance = money(sale.grandTotal().subtract(sale.paidAmount()));
+            if (expectedBalance.subtract(money(sale.balanceAmount())).abs().compareTo(new BigDecimal("0.01")) > 0) {
+                throw new ApiException(SalesErrorCode.SALES_CANCELLATION_CONFLICT);
+            }
         }
     }
 

@@ -2,6 +2,7 @@ package com.autoparts.erp.ai.service;
 
 import com.autoparts.erp.ai.enums.AnswerFocus;
 import com.autoparts.erp.ai.enums.IntentType;
+import com.autoparts.erp.ai.model.Citation;
 import com.autoparts.erp.ai.model.ConversationRecord;
 import com.autoparts.erp.ai.model.ConversationState;
 import com.autoparts.erp.ai.model.MessageRecord;
@@ -69,7 +70,18 @@ public class ConversationService {
     }
 
     public void saveAssistantMessage(UUID conversationId, String content) {
-        messageRepository.saveMessage(conversationId, "ASSISTANT", content);
+        saveAssistantMessage(conversationId, content, List.of());
+    }
+
+    public void saveAssistantMessage(UUID conversationId, String content, List<Citation> citations) {
+        messageRepository.saveMessage(conversationId, "ASSISTANT", content, citations);
+    }
+
+    public void submitFeedback(UUID conversationId, long messageId, String owner, String feedback) {
+        requireOwned(conversationId, owner);
+        if (messageRepository.updateFeedback(conversationId, messageId, owner, feedback) != 1) {
+            throw new IllegalArgumentException("Message not found.");
+        }
     }
 
     public String buildPromptContext(UUID conversationId) {
@@ -197,6 +209,23 @@ public class ConversationService {
     public List<MessageRecord> messages(UUID conversationId, String owner) {
         requireOwned(conversationId, owner);
         return messageRepository.findMessages(conversationId, 100);
+    }
+
+    public String getConversationSummary(UUID conversationId, String owner) {
+        ConversationState state = getState(conversationId, owner);
+        if (state == null || state.lastToolName() == null) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder();
+        if (state.lastDomain() != null) {
+            sb.append("Domain: ").append(state.lastDomain());
+        }
+        if (!sb.isEmpty()) sb.append(" · ");
+        sb.append("Last query: ").append(state.lastToolName());
+        if (state.lastEntityTokens() != null && !state.lastEntityTokens().isEmpty()) {
+            sb.append(" · Entities: ").append(String.join(", ", state.lastEntityTokens()));
+        }
+        return sb.toString();
     }
 
     public void rename(UUID conversationId, String owner, String title) {

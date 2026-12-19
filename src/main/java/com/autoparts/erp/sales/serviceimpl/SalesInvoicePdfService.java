@@ -276,8 +276,18 @@ public class SalesInvoicePdfService {
             : BigDecimal.ZERO;
         c.y = drawTotalRow(c, boxX, boxWidth, "Subtotal", formatMoney(sale.subtotal()), false);
         c.y = drawTotalRow(c, boxX, boxWidth, "Packing & Forwarding", formatMoney(packingForwarding), false);
+        if (sale.roundOffAmount() != null && sale.roundOffAmount().compareTo(BigDecimal.ZERO) != 0) {
+            c.y = drawTotalRow(c, boxX, boxWidth, "Round Off", formatMoney(sale.roundOffAmount()), false);
+        }
         drawHorizontalLine(c, c.y + 6f);
         c.y = drawTotalRow(c, boxX, boxWidth, "Grand Total (INR)", formatMoney(sale.grandTotal()), true);
+        if (sale.paidAmount() != null && sale.paidAmount().compareTo(BigDecimal.ZERO) > 0) {
+            c.y = drawTotalRow(c, boxX, boxWidth, "Received Amount", formatMoney(sale.paidAmount()), false);
+        }
+        if ("SETTLED".equalsIgnoreCase(sale.paymentStatus() != null ? sale.paymentStatus().name() : "")) {
+            c.y = drawTotalRow(c, boxX, boxWidth, "Payment Status", "SETTLED", true);
+            c.y = drawTotalRow(c, boxX, boxWidth, "Note", "No further payment required", false);
+        }
 
         c.y -= 8f;
         for (String line : noteLines) {
@@ -368,6 +378,13 @@ public class SalesInvoicePdfService {
                     y = drawThermalLine(stream, margin, y, "Round Off: " + formatMoney(sale.roundOffAmount()), false);
                 }
                 y = drawThermalLine(stream, margin, y, "GRAND TOTAL: " + formatMoney(sale.grandTotal()), true);
+                if (sale.paidAmount() != null && sale.paidAmount().compareTo(BigDecimal.ZERO) > 0) {
+                    y = drawThermalLine(stream, margin, y, "Received: " + formatMoney(sale.paidAmount()), false);
+                }
+                if ("SETTLED".equalsIgnoreCase(sale.paymentStatus() != null ? sale.paymentStatus().name() : "")) {
+                    y = drawThermalLine(stream, margin, y, "Status: SETTLED", true);
+                    y = drawThermalLine(stream, margin, y, "No further payment required", false);
+                }
                 y -= 4f;
                 for (String line : wrapText("In Words: " + amountInWordsInr(sale.grandTotal()), FONT_REGULAR, 7f, contentW)) {
                     y = drawThermalLine(stream, margin, y, line, false);

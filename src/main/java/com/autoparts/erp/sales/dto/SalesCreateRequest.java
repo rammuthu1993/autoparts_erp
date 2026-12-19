@@ -54,9 +54,38 @@ public record SalesCreateRequest(
     String notes,
 
     @DecimalMin(value = "0.00", message = "Packing & Forwarding amount cannot be negative")
-    java.math.BigDecimal packingForwardingAmount
+    java.math.BigDecimal packingForwardingAmount,
+
+    Boolean roundOffEnabled,
+
+    Boolean settleBill
 
 ) {
+    public SalesCreateRequest(
+        String customerName,
+        String customerPhone,
+        UUID customerUuid,
+        String customerGstin,
+        LocalDate saleDate,
+        SupplyType supplyType,
+        String placeOfSupply,
+        String billingAddress,
+        String shippingAddress,
+        String customerReference,
+        String paymentTerms,
+        LocalDate dueDate,
+        List<SalesProductRequest> products,
+        List<SalesPaymentRequest> payments,
+        String notes,
+        java.math.BigDecimal packingForwardingAmount
+    ) {
+        this(
+            customerName, customerPhone, customerUuid, customerGstin, saleDate, supplyType,
+            placeOfSupply, billingAddress, shippingAddress, customerReference, paymentTerms,
+            dueDate, products, payments, notes, packingForwardingAmount, false, false
+        );
+    }
+
     public SalesCreateRequest(
         String customerName,
         String customerPhone,
@@ -77,7 +106,7 @@ public record SalesCreateRequest(
         this(
             customerName, customerPhone, customerUuid, customerGstin, saleDate, supplyType,
             placeOfSupply, billingAddress, shippingAddress, customerReference, paymentTerms,
-            dueDate, products, payments, notes, null
+            dueDate, products, payments, notes, null, false, false
         );
     }
     public SalesCreateRequest(

@@ -493,7 +493,8 @@ public class InventoryRepositoryImpl implements InventoryRepository {
                 COUNT(*) AS total_active,
                 COUNT(*) FILTER (WHERE qty > minimum_stock) AS in_stock,
                 COUNT(*) FILTER (WHERE qty > 0 AND qty <= minimum_stock) AS low_stock,
-                COUNT(*) FILTER (WHERE qty <= 0) AS out_of_stock
+                COUNT(*) FILTER (WHERE qty <= 0) AS out_of_stock,
+                COALESCE(SUM(GREATEST(qty, 0) * COALESCE(purchase_price, 0)), 0) AS total_purchase_value
             FROM products
             WHERE active = TRUE
             """;
@@ -502,7 +503,8 @@ public class InventoryRepositoryImpl implements InventoryRepository {
                 rs.getLong("total_active"),
                 rs.getLong("in_stock"),
                 rs.getLong("low_stock"),
-                rs.getLong("out_of_stock")
+                rs.getLong("out_of_stock"),
+                rs.getBigDecimal("total_purchase_value")
             )
         );
     }

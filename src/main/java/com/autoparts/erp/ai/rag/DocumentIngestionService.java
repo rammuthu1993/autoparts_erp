@@ -11,6 +11,7 @@ import org.apache.pdfbox.text.PDFTextStripper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,6 +29,8 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Extracts text from uploaded PDF/plain/Markdown/CSV/HTML/JSON documents,
@@ -49,6 +52,7 @@ public class DocumentIngestionService {
 
     private final VectorRepository vectorRepository;
     private final EmbeddingService embeddingService;
+    private final ExecutorService ingestionExecutor;
 
     @Value("${app.ai.rag.max-file-bytes:10485760}")
     private long maxFileBytes = 10_485_760L;
@@ -71,12 +75,22 @@ public class DocumentIngestionService {
     public DocumentIngestionService() {
         this.vectorRepository = null;
         this.embeddingService = null;
+        this.ingestionExecutor = null;
+    }
+
+    public DocumentIngestionService(VectorRepository vectorRepository, EmbeddingService embeddingService) {
+        this(vectorRepository, embeddingService, Executors.newVirtualThreadPerTaskExecutor());
     }
 
     @Autowired
-    public DocumentIngestionService(VectorRepository vectorRepository, EmbeddingService embeddingService) {
+    public DocumentIngestionService(
+            VectorRepository vectorRepository,
+            EmbeddingService embeddingService,
+            @Qualifier("aiExecutionExecutor") ExecutorService ingestionExecutor
+    ) {
         this.vectorRepository = vectorRepository;
         this.embeddingService = embeddingService;
+        this.ingestionExecutor = ingestionExecutor != null ? ingestionExecutor : Executors.newVirtualThreadPerTaskExecutor();
     }
 
     @Transactional
@@ -180,6 +194,88 @@ public class DocumentIngestionService {
             vectorRepository.updateIngestionStatus(documentId, "INDEXING_FAILED", ex.getMessage(), null, null);
             throw new IllegalStateException("Failed to ingest document: " + ex.getMessage(), ex);
         }
+    }
+
+    public KnowledgeDocumentRecord ingestDocumentAsync(
+            MultipartFile file,
+            DocumentUploadRequest request,
+            String uploadedBy,
+            boolean canAutoApprove
+    ) throws IOException {
+        if (vectorRepository == null) {
+            throw new IllegalStateException("VectorRepository is required for document ingestion");
+        }
+        validateFile(file);
+
+        byte[] bytes = file.getBytes();
+        String originalFilename = sanitizeFilename(file.getOriginalFilename());
+        String contentFormat = detectContentFormat(originalFilename);
+        String documentType = normalizeDocumentType(request != null ? request.documentType() : null);
+        String requiredRole = normalizeRequiredRole(request != null ? request.requiredRole() : null);
+        String title = (request != null && request.title() != null && !request.title().isBlank())
+                ? request.title().strip()
+                : stripExtension(originalFilename);
+        String documentCode = (request != null && request.documentCode() != null && !request.documentCode().isBlank())
+                ? normalizeDocumentCode(request.documentCode())
+                : normalizeDocumentCode(stripExtension(originalFilename));
+
+        boolean autoApprove = canAutoApprove && request != null && Boolean.TRUE.equals(request.autoApprove());
+        String approvalStatus = autoApprove ? "APPROVED" : "PENDING_APPROVAL";
+        String approvedBy = autoApprove ? uploadedBy : null;
+        Instant approvedAt = autoApprove ? Instant.now() : null;
+
+        vectorRepository.deactivateActiveVersions(documentCode);
+        int version = vectorRepository.nextVersionForCode(documentCode);
+        UUID documentId = UUID.randomUUID();
+        String fileHash = sha256Hex(bytes);
+
+        KnowledgeDocumentRecord initial = vectorRepository.insertDocument(
+                documentId, documentCode, title, documentType, contentFormat, version,
+                requiredRole, approvalStatus, approvedBy, approvedAt,
+                request != null ? request.effectiveFrom() : null,
+                request != null ? request.effectiveUntil() : null,
+                "EXTRACTING", originalFilename, fileHash, bytes.length, uploadedBy
+        );
+
+        ExecutorService executor = this.ingestionExecutor != null ? this.ingestionExecutor : Executors.newVirtualThreadPerTaskExecutor();
+        executor.submit(() -> {
+            try {
+                List<ExtractedSegment> segments = extractSegments(bytes, contentFormat, title);
+                if (segments.isEmpty()) {
+                    vectorRepository.updateIngestionStatus(documentId, "EXTRACTION_FAILED", "No extractable text found in document", null, null);
+                    return;
+                }
+                vectorRepository.updateIngestionStatus(documentId, "CHUNKING", null, null, null);
+                List<ChunkDraft> chunkDrafts = chunkSegments(segments);
+                if (chunkDrafts.isEmpty()) {
+                    vectorRepository.updateIngestionStatus(documentId, "EXTRACTION_FAILED", "Document produced zero text chunks", null, null);
+                    return;
+                }
+                vectorRepository.updateIngestionStatus(documentId, "EMBEDDING", null, null, null);
+                List<float[]> embeddings = generateEmbeddings(chunkDrafts);
+                Integer dimensions = embeddings.stream().filter(e -> e != null && e.length > 0).findFirst().map(e -> e.length).orElse(null);
+                String usedModel = dimensions != null ? embeddingModelName : null;
+
+                vectorRepository.updateIngestionStatus(documentId, "INDEXING", null, usedModel, dimensions);
+                List<ChunkInsert> inserts = new ArrayList<>(chunkDrafts.size());
+                for (int i = 0; i < chunkDrafts.size(); i++) {
+                    ChunkDraft draft = chunkDrafts.get(i);
+                    float[] vector = i < embeddings.size() ? embeddings.get(i) : null;
+                    inserts.add(new ChunkInsert(
+                            i, draft.sectionTitle(), draft.text(), estimateTokens(draft.text()),
+                            sha256Hex(draft.text().getBytes(StandardCharsets.UTF_8)), draft.pageNumber(),
+                            vector, vector != null ? usedModel : null, vector != null ? vector.length : null
+                    ));
+                }
+                vectorRepository.insertChunks(documentId, inserts);
+                vectorRepository.updateIngestionStatus(documentId, "COMPLETED", null, usedModel, dimensions);
+            } catch (Exception ex) {
+                log.error("Async ingestion failed for document {}: {}", documentId, ex.getMessage(), ex);
+                vectorRepository.updateIngestionStatus(documentId, "INDEXING_FAILED", ex.getMessage(), null, null);
+            }
+        });
+
+        return initial;
     }
 
     public List<KnowledgeDocumentRecord> listDocuments(
