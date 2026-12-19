@@ -696,6 +696,37 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
     }
 
     @Override
+    public void updateProductPricingOnReceive(
+        Long productId,
+        BigDecimal purchasePrice,
+        BigDecimal mrp,
+        BigDecimal purchasePercentage,
+        BigDecimal salesPercentage
+    ) {
+        if (productId == null) {
+            return;
+        }
+        BigDecimal validMrp = (mrp != null && mrp.compareTo(BigDecimal.ZERO) > 0) ? mrp : null;
+        jdbcTemplate.update(
+            """
+            UPDATE products
+            SET selling_price = COALESCE(CAST(:mrp AS NUMERIC(12, 2)), selling_price),
+                purchase_price = COALESCE(CAST(:purchasePrice AS NUMERIC(12, 2)), purchase_price),
+                purchase_percentage = COALESCE(CAST(:purchasePercentage AS NUMERIC(7, 2)), purchase_percentage),
+                sales_percentage = COALESCE(CAST(:salesPercentage AS NUMERIC(7, 2)), sales_percentage),
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = :productId
+            """,
+            new MapSqlParameterSource()
+                .addValue("productId", productId)
+                .addValue("mrp", validMrp)
+                .addValue("purchasePrice", purchasePrice)
+                .addValue("purchasePercentage", purchasePercentage)
+                .addValue("salesPercentage", salesPercentage)
+        );
+    }
+
+    @Override
     public boolean markReceived(UUID purchaseUuid) {
         return jdbcTemplate.update(
             """

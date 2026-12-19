@@ -651,6 +651,14 @@ public class PurchaseServiceImpl implements PurchaseService {
                     );
                 }
 
+                repository.updateProductPricingOnReceive(
+                        product.productId(),
+                        product.purchasePrice(),
+                        product.mrp(),
+                        product.purchasePercentage(),
+                        product.salesPercentage()
+                );
+
             } catch (ApiException exception) {
 
                 if (exception.getError()

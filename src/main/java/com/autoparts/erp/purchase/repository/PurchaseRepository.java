@@ -108,6 +108,14 @@ public interface PurchaseRepository {
 
     boolean markReceived(UUID purchaseUuid);
 
+    default void updateProductPricingOnReceive(
+        Long productId,
+        BigDecimal purchasePrice,
+        BigDecimal mrp,
+        BigDecimal purchasePercentage,
+        BigDecimal salesPercentage
+    ) {}
+
     boolean existsBySupplierInvoiceNoExcludingPurchase(
         Long supplierId,
         String invoiceNo,
