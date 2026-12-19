@@ -151,7 +151,7 @@ public class BusinessTools {
             case "SALES_SUMMARY" -> """
                     SELECT COUNT(*) AS invoice_count,COALESCE(SUM(grand_total),0) AS sales_total,
                       COALESCE(SUM(discount_amount),0) AS discount_total,COALESCE(SUM(total_tax_amount),0) AS tax_total,
-                      COALESCE(SUM(paid_amount),0) AS paid_total,COALESCE(SUM(balance_amount),0) AS receivable_balance
+                      COALESCE(SUM(paid_amount),0) AS paid_total,COALESCE(SUM(CASE WHEN payment_status='SETTLED' THEN 0 ELSE balance_amount END),0) AS receivable_balance
                     FROM sales WHERE status='COMPLETED' AND (CAST(:fromDate AS date) IS NULL OR sale_date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR sale_date<=:toDate)
                     """;
             case "SALES_MONTHLY_TREND" -> """
@@ -284,7 +284,7 @@ public class BusinessTools {
                     """;
             case "CUSTOMER_LEDGER" -> """
                     SELECT s.sale_date AS transaction_date,s.invoice_number AS reference,'SALE' AS transaction_type,
-                      s.grand_total AS debit,s.paid_amount AS credit,s.balance_amount AS balance
+                      s.grand_total AS debit,s.paid_amount AS credit,CASE WHEN s.payment_status='SETTLED' THEN 0 ELSE s.balance_amount END AS balance
                     FROM sales s JOIN customers c ON c.id=s.customer_id
                     WHERE (:term='%%' OR LOWER(c.customer_code) LIKE :term OR LOWER(c.customer_name) LIKE :term)
                       AND s.status='COMPLETED' AND (CAST(:fromDate AS date) IS NULL OR s.sale_date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR s.sale_date<=:toDate)
@@ -295,7 +295,7 @@ public class BusinessTools {
                     SELECT COALESCE(c.customer_code,'WALK-IN') AS customer_code,
                       COALESCE(c.customer_name,s.customer_name,'Walk-in customer') AS customer_name,
                       COUNT(*) AS invoice_count,SUM(s.grand_total) AS total_spent,
-                      SUM(s.paid_amount) AS total_paid,SUM(s.balance_amount) AS outstanding_balance
+                      SUM(s.paid_amount) AS total_paid,SUM(CASE WHEN s.payment_status='SETTLED' THEN 0 ELSE s.balance_amount END) AS outstanding_balance
                     FROM sales s LEFT JOIN customers c ON c.id=s.customer_id
                     WHERE s.status='COMPLETED'
                       AND (CAST(:fromDate AS date) IS NULL OR s.sale_date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR s.sale_date<=:toDate)
@@ -322,9 +322,9 @@ public class BusinessTools {
                     SELECT COALESCE(c.customer_code,'WALK-IN') AS customer_code,
                       COALESCE(c.customer_name,s.customer_name,'Walk-in customer') AS customer_name,
                       COUNT(*) AS invoice_count,SUM(s.grand_total) AS invoiced_total,
-                      SUM(s.paid_amount) AS paid_total,SUM(s.balance_amount) AS outstanding_balance
+                      SUM(s.paid_amount) AS paid_total,SUM(CASE WHEN s.payment_status='SETTLED' THEN 0 ELSE s.balance_amount END) AS outstanding_balance
                     FROM sales s LEFT JOIN customers c ON c.id=s.customer_id
-                    WHERE s.status='COMPLETED' AND s.balance_amount>0
+                    WHERE s.status='COMPLETED' AND s.payment_status<>'SETTLED' AND s.balance_amount>0
                       AND (:term='%%' OR LOWER(COALESCE(c.customer_name,s.customer_name,'')) LIKE :term)
                       AND (CAST(:fromDate AS date) IS NULL OR s.sale_date>=:fromDate) AND (CAST(:toDate AS date) IS NULL OR s.sale_date<=:toDate)
                     GROUP BY c.id,c.customer_code,c.customer_name,

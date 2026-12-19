@@ -296,7 +296,7 @@ public class DailyClosingRepositoryImpl
                 COUNT(*) AS sales_count,
                 COALESCE(SUM(grand_total), 0) AS sales_total,
                 COALESCE(SUM(paid_amount), 0) AS sales_paid_total,
-                COALESCE(SUM(balance_amount), 0) AS sales_balance_total
+                COALESCE(SUM(balance_amount) FILTER (WHERE payment_status <> 'SETTLED'), 0) AS sales_balance_total
             FROM sales
             WHERE sale_date = :businessDate
               AND status = 'COMPLETED'

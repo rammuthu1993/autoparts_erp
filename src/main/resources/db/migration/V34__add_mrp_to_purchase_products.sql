@@ -1,0 +1,2 @@
+ALTER TABLE purchase_products
+    ADD COLUMN IF NOT EXISTS mrp NUMERIC(12, 2);

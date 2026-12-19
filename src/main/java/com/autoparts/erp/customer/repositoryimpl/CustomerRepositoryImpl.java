@@ -132,6 +132,13 @@ public class CustomerRepositoryImpl implements CustomerRepository {
                     WHERE s.customer_id = c.id
                       AND s.status = 'CANCELLED'
                       AND scr.status NOT IN ('FAILED', 'REVERSED')
+                ), 0)
+                - COALESCE((
+                    SELECT SUM(GREATEST(s.grand_total - s.paid_amount, 0))
+                    FROM sales s
+                    WHERE s.customer_id = c.id
+                      AND s.status = 'COMPLETED'
+                      AND s.payment_status = 'SETTLED'
                 ), 0) AS outstanding_balance
             ) bal ON TRUE
             """;

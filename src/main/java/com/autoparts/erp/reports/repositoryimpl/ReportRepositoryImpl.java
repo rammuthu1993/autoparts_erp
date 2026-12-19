@@ -48,10 +48,10 @@ public class ReportRepositoryImpl implements ReportRepository {
         String invoiceSql = """
                 SELECT
                     COUNT(*) AS invoice_count,
-                    COUNT(*) FILTER (WHERE COALESCE(balance_amount, 0) > 0) AS outstanding_invoice_count,
+                    COUNT(*) FILTER (WHERE COALESCE(balance_amount, 0) > 0 AND payment_status <> 'SETTLED') AS outstanding_invoice_count,
                     COALESCE(SUM(grand_total), 0) AS invoice_total,
                     COALESCE(SUM(paid_amount), 0) AS paid_total,
-                    COALESCE(SUM(balance_amount), 0) AS outstanding_total
+                    COALESCE(SUM(balance_amount) FILTER (WHERE payment_status <> 'SETTLED'), 0) AS outstanding_total
                 FROM sales
                 WHERE sale_date >= :fromDate
                   AND sale_date <= :toDate

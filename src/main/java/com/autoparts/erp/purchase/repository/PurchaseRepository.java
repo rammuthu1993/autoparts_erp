@@ -37,6 +37,7 @@ public interface PurchaseRepository {
         Long productId,
         BigDecimal quantity,
         BigDecimal purchasePrice,
+        BigDecimal mrp,
         BigDecimal purchasePercentage,
         BigDecimal salesPercentage,
         BigDecimal discountAmount,
@@ -44,6 +45,23 @@ public interface PurchaseRepository {
         BigDecimal taxAmount,
         BigDecimal lineTotal
     );
+
+    default PurchaseProduct createPurchaseProduct(
+        UUID uuid,
+        UUID purchaseUuid,
+        Long productId,
+        BigDecimal quantity,
+        BigDecimal purchasePrice,
+        BigDecimal purchasePercentage,
+        BigDecimal salesPercentage,
+        BigDecimal discountAmount,
+        BigDecimal taxPercent,
+        BigDecimal taxAmount,
+        BigDecimal lineTotal
+    ) {
+        return createPurchaseProduct(uuid, purchaseUuid, productId, quantity, purchasePrice,
+            null, purchasePercentage, salesPercentage, discountAmount, taxPercent, taxAmount, lineTotal);
+    }
 
     default PurchaseProduct createPurchaseProduct(
         UUID uuid,

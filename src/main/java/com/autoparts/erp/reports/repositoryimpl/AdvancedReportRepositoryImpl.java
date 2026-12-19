@@ -147,7 +147,8 @@ public class AdvancedReportRepositoryImpl implements AdvancedReportRepository {
                     ) payments ON TRUE
                     WHERE s.status = 'COMPLETED'
                       AND (ABS(s.paid_amount - payments.payment_total) > 0.01
-                        OR ABS(s.balance_amount - (s.grand_total - s.paid_amount)) > 0.01)
+                        OR (s.payment_status <> 'SETTLED' AND ABS(s.balance_amount - (s.grand_total - s.paid_amount)) > 0.01)
+                        OR (s.payment_status = 'SETTLED' AND ABS(COALESCE(s.balance_amount, 0)) > 0.01))
                       AND s.sale_date BETWEEN :fromDate AND :toDate
 
                     UNION ALL
@@ -373,7 +374,7 @@ public class AdvancedReportRepositoryImpl implements AdvancedReportRepository {
                            'Customer ledger balance differs from invoice outstanding after sales returns.'
                     FROM customers c
                     JOIN LATERAL (
-                        SELECT COALESCE(SUM(s.grand_total), 0)
+                        SELECT COALESCE(SUM(CASE WHEN s.payment_status = 'SETTLED' THEN s.paid_amount ELSE s.grand_total END), 0)
                              - COALESCE(SUM(payments.payment_total), 0)
                              - COALESCE(SUM(returns.return_total), 0) AS ledger_balance
                         FROM sales s
@@ -392,7 +393,7 @@ public class AdvancedReportRepositoryImpl implements AdvancedReportRepository {
                           AND s.sale_date BETWEEN :fromDate AND :toDate
                     ) ledger ON TRUE
                     JOIN LATERAL (
-                        SELECT COALESCE(SUM(s.balance_amount), 0)
+                        SELECT COALESCE(SUM(CASE WHEN s.payment_status = 'SETTLED' THEN 0 ELSE s.balance_amount END), 0)
                              - COALESCE(SUM(returns.return_total), 0)
                              AS posted_outstanding
                         FROM sales s

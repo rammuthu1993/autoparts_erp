@@ -888,7 +888,7 @@ public class SalesRepositoryImpl implements SalesRepository {
                 COUNT(*) FILTER (WHERE status = 'COMPLETED' AND payment_status IN ('PAID', 'SETTLED')) AS paid_count,
                 COALESCE(SUM(grand_total) FILTER (WHERE status = 'COMPLETED'), 0) AS total_sales_amount,
                 COALESCE(SUM(paid_amount) FILTER (WHERE status = 'COMPLETED'), 0) AS total_collected_amount,
-                COALESCE(SUM(balance_amount) FILTER (WHERE status = 'COMPLETED'), 0) AS outstanding_receivables,
+                COALESCE(SUM(balance_amount) FILTER (WHERE status = 'COMPLETED' AND payment_status <> 'SETTLED'), 0) AS outstanding_receivables,
                 COALESCE((
                     SELECT SUM(sr.total_return_amount)
                     FROM sales_returns sr

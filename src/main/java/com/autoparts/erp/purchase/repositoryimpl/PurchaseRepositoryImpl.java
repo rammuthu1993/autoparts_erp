@@ -154,6 +154,7 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
         Long productId,
         BigDecimal quantity,
         BigDecimal purchasePrice,
+        BigDecimal requestedMrp,
         BigDecimal purchasePercentage,
         BigDecimal salesPercentage,
         BigDecimal discountAmount,
@@ -167,11 +168,14 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
             Long.class
         );
 
-        BigDecimal mrp = jdbcTemplate.query(
+        BigDecimal productMrp = jdbcTemplate.query(
             "SELECT selling_price FROM products WHERE id = :productId",
             new MapSqlParameterSource("productId", productId),
             (rs, rowNum) -> rs.getBigDecimal("selling_price")
         ).stream().findFirst().orElse(BigDecimal.ZERO);
+        BigDecimal mrp = (requestedMrp != null && requestedMrp.compareTo(BigDecimal.ZERO) > 0)
+            ? requestedMrp
+            : productMrp;
         BigDecimal calculatedPurchasePct = com.autoparts.erp.product.service.ProductSupplierPricingService
             .calculatePurchasePercentage(mrp, purchasePrice);
         BigDecimal calculatedSalesPct = com.autoparts.erp.product.service.ProductSupplierPricingService
@@ -185,6 +189,7 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
                 .addValue("productId", productId)
                 .addValue("quantity", quantity)
                 .addValue("purchasePrice", purchasePrice)
+                .addValue("mrp", mrp)
                 .addValue("purchasePercentage", purchasePct)
                 .addValue("salesPercentage", salesPct)
                 .addValue("discountAmount", discountAmount)
@@ -196,18 +201,18 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
             """
             INSERT INTO purchase_products (
                 uuid, purchase_id, product_id, quantity,
-                purchase_price, purchase_percentage, sales_percentage,
+                purchase_price, mrp, purchase_percentage, sales_percentage,
                 discount_amount, tax_percent,
                 tax_amount, line_total
             )
             VALUES (
                 :uuid, :purchaseId, :productId, :quantity,
-                :purchasePrice, :purchasePercentage, :salesPercentage,
+                :purchasePrice, :mrp, :purchasePercentage, :salesPercentage,
                 :discountAmount, :taxPercent,
                 :taxAmount, :lineTotal
             )
             RETURNING id, uuid, product_id, quantity,
-                      purchase_price, purchase_percentage, sales_percentage,
+                      purchase_price, mrp, purchase_percentage, sales_percentage,
                       discount_amount, tax_percent,
                       tax_amount, line_total
             """,
@@ -238,6 +243,7 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
 
         ProductInfo product = products.getFirst();
 
+        BigDecimal rowMrp = rs.getBigDecimal("mrp");
         return new PurchaseProduct(
             rs.getLong("id"),
             rs.getObject("uuid", UUID.class),
@@ -247,7 +253,7 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
             product.name(),
             rs.getBigDecimal("quantity"),
             rs.getBigDecimal("purchase_price"),
-            product.mrp() != null ? product.mrp() : BigDecimal.ZERO,
+            rowMrp != null ? rowMrp : (product.mrp() != null ? product.mrp() : BigDecimal.ZERO),
             rs.getBigDecimal("purchase_percentage") != null ? rs.getBigDecimal("purchase_percentage") : BigDecimal.ZERO,
             rs.getBigDecimal("sales_percentage") != null ? rs.getBigDecimal("sales_percentage") : BigDecimal.ZERO,
             rs.getBigDecimal("discount_amount"),
@@ -607,7 +613,7 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
             SELECT pp.id, pp.uuid, pp.product_id, pp.quantity,
                    pp.purchase_price, pp.purchase_percentage, pp.sales_percentage, pp.discount_amount,
                    pp.tax_percent, pp.tax_amount, pp.line_total,
-                   pr.product_code, pr.part_no, pr.name, pr.selling_price AS mrp
+                   pr.product_code, pr.part_no, pr.name, COALESCE(pp.mrp, pr.selling_price) AS mrp
             FROM purchase_products pp
             JOIN products pr ON pr.id = pp.product_id
             WHERE pp.purchase_id = :purchaseId

@@ -159,6 +159,17 @@ public class CustomerLedgerRepositoryImpl
                       AND scr.status NOT IN ('FAILED', 'REVERSED')
                       AND CAST(scr.refund_date AS DATE) < :fromDate
 
+                    UNION ALL
+
+                    -- Settled bill waivers
+                    SELECT -GREATEST(s.grand_total - s.paid_amount, 0) AS transaction_amount
+                    FROM sales s
+                    WHERE s.customer_id = :customerId
+                      AND s.status = 'COMPLETED'
+                      AND s.payment_status = 'SETTLED'
+                      AND GREATEST(s.grand_total - s.paid_amount, 0) > 0
+                      AND s.sale_date < :fromDate
+
                 ) transactions
                 """;
 
@@ -297,6 +308,21 @@ public class CustomerLedgerRepositoryImpl
                       AND scr.status NOT IN ('FAILED', 'REVERSED')
                       AND (CAST(:fromDate AS DATE) IS NULL OR CAST(scr.refund_date AS DATE) >= CAST(:fromDate AS DATE))
                       AND (CAST(:toDate AS DATE) IS NULL OR CAST(scr.refund_date AS DATE) <= CAST(:toDate AS DATE))
+
+                    UNION ALL
+
+                    -- Settled bill waivers
+                    SELECT
+                        0::numeric AS sales_amount,
+                        0::numeric AS payment_amount,
+                        GREATEST(s.grand_total - s.paid_amount, 0) AS sales_return_amount
+                    FROM sales s
+                    WHERE s.customer_id = :customerId
+                      AND s.status = 'COMPLETED'
+                      AND s.payment_status = 'SETTLED'
+                      AND GREATEST(s.grand_total - s.paid_amount, 0) > 0
+                      AND (CAST(:fromDate AS DATE) IS NULL OR s.sale_date >= CAST(:fromDate AS DATE))
+                      AND (CAST(:toDate AS DATE) IS NULL OR s.sale_date <= CAST(:toDate AS DATE))
 
                 ) transactions
                 """;
@@ -506,6 +532,27 @@ public class CustomerLedgerRepositoryImpl
                     WHERE s.customer_id = :customerId
                       AND s.status = 'CANCELLED'
                       AND scr.status NOT IN ('FAILED', 'REVERSED')
+
+                    UNION ALL
+
+                    -- Settled bill waivers
+                    SELECT
+                        s.uuid AS transaction_uuid,
+                        'SETTLEMENT' AS transaction_type,
+                        NULL::varchar AS fund_type,
+                        s.invoice_number AS reference_number,
+                        s.sale_date AS transaction_date,
+                        0::numeric AS sales_amount,
+                        0::numeric AS payment_amount,
+                        GREATEST(s.grand_total - s.paid_amount, 0) AS sales_return_amount,
+                        -GREATEST(s.grand_total - s.paid_amount, 0) AS signed_amount,
+                        7 AS sort_order,
+                        s.id AS sort_id
+                    FROM sales s
+                    WHERE s.customer_id = :customerId
+                      AND s.status = 'COMPLETED'
+                      AND s.payment_status = 'SETTLED'
+                      AND GREATEST(s.grand_total - s.paid_amount, 0) > 0
                 ),
 
                 period_transactions AS (
