@@ -8,6 +8,7 @@ import com.autoparts.erp.common.util.PaginationUtils;
 import com.autoparts.erp.common.exception.ApiException;
 import com.autoparts.erp.inventory.exception.InventoryErrorCode;
 import com.autoparts.erp.inventory.service.InventoryService;
+import com.autoparts.erp.inventory.service.MrpBatchService;
 import com.autoparts.erp.purchase.dto.PurchaseCreateRequest;
 import com.autoparts.erp.purchase.dto.PurchaseProductRequest;
 import com.autoparts.erp.purchase.dto.PurchaseProductResponse;
@@ -42,13 +43,23 @@ public class PurchaseServiceImpl implements PurchaseService {
     private final InventoryService inventoryService;
     private final AuditLogService auditLogService;
     private final com.autoparts.erp.product.service.ProductSupplierPricingService productSupplierPricingService;
+    private final MrpBatchService mrpBatchService;
 
     public PurchaseServiceImpl(
             PurchaseRepository repository,
             InventoryService inventoryService,
             AuditLogService auditLogService
     ) {
-        this(repository, inventoryService, auditLogService, null);
+        this(repository, inventoryService, auditLogService, null, null);
+    }
+
+    public PurchaseServiceImpl(
+            PurchaseRepository repository,
+            InventoryService inventoryService,
+            AuditLogService auditLogService,
+            com.autoparts.erp.product.service.ProductSupplierPricingService productSupplierPricingService
+    ) {
+        this(repository, inventoryService, auditLogService, productSupplierPricingService, null);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -56,12 +67,14 @@ public class PurchaseServiceImpl implements PurchaseService {
             PurchaseRepository repository,
             InventoryService inventoryService,
             AuditLogService auditLogService,
-            com.autoparts.erp.product.service.ProductSupplierPricingService productSupplierPricingService
+            com.autoparts.erp.product.service.ProductSupplierPricingService productSupplierPricingService,
+            MrpBatchService mrpBatchService
     ) {
         this.repository = repository;
         this.inventoryService = inventoryService;
         this.auditLogService = auditLogService;
         this.productSupplierPricingService = productSupplierPricingService;
+        this.mrpBatchService = mrpBatchService;
     }
 
     // ---------------------------------------------------------
@@ -658,6 +671,20 @@ public class PurchaseServiceImpl implements PurchaseService {
                         product.purchasePercentage(),
                         product.salesPercentage()
                 );
+
+                if (mrpBatchService != null) {
+                    mrpBatchService.recordPurchaseReceipt(
+                            product.productId(),
+                            product.mrp(),
+                            product.purchasePrice(),
+                            product.purchasePercentage(),
+                            product.salesPercentage(),
+                            product.quantity(),
+                            null,
+                            purchase.purchaseDate(),
+                            purchase.id()
+                    );
+                }
 
             } catch (ApiException exception) {
 

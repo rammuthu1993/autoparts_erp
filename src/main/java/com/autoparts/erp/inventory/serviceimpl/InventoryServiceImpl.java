@@ -21,6 +21,7 @@ import com.autoparts.erp.inventory.model.InventoryMovement;
 import com.autoparts.erp.inventory.model.InventoryStock;
 import com.autoparts.erp.inventory.repository.InventoryRepository;
 import com.autoparts.erp.inventory.service.InventoryService;
+import com.autoparts.erp.inventory.service.MrpBatchService;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -54,23 +55,34 @@ public class InventoryServiceImpl implements InventoryService {
     private final InventoryRepository repository;
     private final AuditLogService auditLogService;
     private final ZoneId businessZone;
+    private final MrpBatchService mrpBatchService;
 
     public InventoryServiceImpl(
             InventoryRepository repository,
             AuditLogService auditLogService
     ) {
-        this(repository, auditLogService, "Asia/Kolkata");
+        this(repository, auditLogService, "Asia/Kolkata", null);
+    }
+
+    public InventoryServiceImpl(
+            InventoryRepository repository,
+            AuditLogService auditLogService,
+            String businessTimeZone
+    ) {
+        this(repository, auditLogService, businessTimeZone, null);
     }
 
     @Autowired
     public InventoryServiceImpl(
             InventoryRepository repository,
             AuditLogService auditLogService,
-            @Value("${app.business.time-zone:Asia/Kolkata}") String businessTimeZone
+            @Value("${app.business.time-zone:Asia/Kolkata}") String businessTimeZone,
+            MrpBatchService mrpBatchService
     ) {
         this.repository = repository;
         this.auditLogService = auditLogService;
         this.businessZone = ZoneId.of(businessTimeZone);
+        this.mrpBatchService = mrpBatchService;
     }
 
     @Override
@@ -172,7 +184,7 @@ public class InventoryServiceImpl implements InventoryService {
             );
         }
 
-        return applyStockChange(
+        InventoryStock updated = applyStockChange(
                 stock,
                 quantity,
                 InventoryMovementType.OPENING_STOCK,
@@ -180,6 +192,10 @@ public class InventoryServiceImpl implements InventoryService {
                 productId,
                 "Initial product stock"
         );
+        if (mrpBatchService != null) {
+            mrpBatchService.restoreStock(productId, quantity, null, "Opening Stock");
+        }
+        return updated;
     }
 
     // ---------------------------------------------------------
@@ -461,6 +477,9 @@ public class InventoryServiceImpl implements InventoryService {
                 adjustmentId,
                 reason
         );
+        if (mrpBatchService != null) {
+            mrpBatchService.adjustStock(stock.productId(), quantityChange, "Stock Adjustment");
+        }
 
         // Audit manual inventory adjustment.
         auditLogService.log(
@@ -761,6 +780,9 @@ public class InventoryServiceImpl implements InventoryService {
                 adjustmentId,
                 "Physical reconciliation (" + reason + "): system=" + systemQty + ", counted=" + physicalQty
         );
+        if (mrpBatchService != null) {
+            mrpBatchService.adjustStock(stock.productId(), delta, "Stock Reconciliation");
+        }
 
         auditLogService.log(
                 "RECONCILE",

@@ -1,0 +1,53 @@
+package com.autoparts.erp.inventory.repository;
+
+import com.autoparts.erp.common.dto.PageResponse;
+import com.autoparts.erp.inventory.service.MrpBatchService.ActiveMrpView;
+import com.autoparts.erp.inventory.service.MrpBatchService.MrpBatchResponse;
+import com.autoparts.erp.inventory.service.MrpBatchService.MrpBatchSummary;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+public interface MrpBatchRepository {
+
+    record ActiveBatchRow(long id, BigDecimal qtyRemaining) {}
+
+    Optional<String> findPurchaseSupplierName(Long purchaseId);
+
+    Optional<BigDecimal> findPurchaseProductResolvedMrp(Long purchaseProductId);
+
+    Optional<BigDecimal> findLatestKnownMrp(Long productId);
+
+    Optional<BigDecimal> findProductSellingPrice(Long productId);
+
+    void upsertReceiptBatch(
+            Long productId,
+            BigDecimal mrp,
+            BigDecimal salesPercentage,
+            String supplierName,
+            LocalDate purchaseDate,
+            Long purchaseId,
+            BigDecimal qty
+    );
+
+    List<ActiveBatchRow> lockActiveBatchesForMrp(Long productId, BigDecimal mrp);
+
+    List<ActiveBatchRow> lockActiveBatchesFifo(Long productId);
+
+    void updateBatchRemainingQty(long batchId, BigDecimal nextQty);
+
+    void upsertRestoreBatch(Long productId, BigDecimal mrp, String sourceLabel, BigDecimal qty);
+
+    List<ActiveMrpView> findActiveMrps(Long productId);
+
+    PageResponse<MrpBatchResponse> listPaged(String status, String search, int page, int size);
+
+    MrpBatchSummary getSummary();
+
+    Optional<MrpBatchResponse> findByUuid(UUID uuid);
+
+    int updateStatus(UUID uuid, String status);
+}

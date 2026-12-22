@@ -9,6 +9,7 @@ import com.autoparts.erp.cashregister.enums.CashMovementSourceType;
 import com.autoparts.erp.cashregister.enums.CashMovementType;
 import com.autoparts.erp.cashregister.enums.FundType;
 import com.autoparts.erp.cashregister.service.CashRegisterService;
+import com.autoparts.erp.inventory.service.MrpBatchService;
 import com.autoparts.erp.purchase.returns.dto.*;
 import com.autoparts.erp.purchase.returns.enums.SupplierRefundPaymentMethod;
 import com.autoparts.erp.purchase.returns.model.*;
@@ -40,13 +41,23 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
     private final CurrentUserService currentUserService;
     private final CashRegisterService cashRegisterService;
     private final AuditLogService auditLogService;
+    private final MrpBatchService mrpBatchService;
 
     public PurchaseReturnServiceImpl(
             PurchaseReturnRepository repository,
             CurrentUserService currentUserService,
             CashRegisterService cashRegisterService
     ) {
-        this(repository, currentUserService, cashRegisterService, null);
+        this(repository, currentUserService, cashRegisterService, null, null);
+    }
+
+    public PurchaseReturnServiceImpl(
+            PurchaseReturnRepository repository,
+            CurrentUserService currentUserService,
+            CashRegisterService cashRegisterService,
+            AuditLogService auditLogService
+    ) {
+        this(repository, currentUserService, cashRegisterService, auditLogService, null);
     }
 
     @Autowired
@@ -54,12 +65,14 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
             PurchaseReturnRepository repository,
             CurrentUserService currentUserService,
             CashRegisterService cashRegisterService,
-            AuditLogService auditLogService
+            AuditLogService auditLogService,
+            MrpBatchService mrpBatchService
     ) {
         this.repository = repository;
         this.currentUserService = currentUserService;
         this.cashRegisterService = cashRegisterService;
         this.auditLogService = auditLogService;
+        this.mrpBatchService = mrpBatchService;
     }
 
     @Override
@@ -303,6 +316,14 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
                 quantityBefore,
                 quantityAfter
             );
+
+            if (mrpBatchService != null) {
+                mrpBatchService.consumePurchaseReturn(
+                    product.productId(),
+                    product.quantity(),
+                    product.purchaseProductId()
+                );
+            }
         }
 
         UUID creditUuid = null;

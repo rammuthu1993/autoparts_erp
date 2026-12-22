@@ -26,6 +26,7 @@ import com.autoparts.erp.cashregister.enums.CashMovementSourceType;
 import com.autoparts.erp.cashregister.enums.CashMovementType;
 import com.autoparts.erp.cashregister.enums.FundType;
 import com.autoparts.erp.cashregister.service.CashRegisterService;
+import com.autoparts.erp.inventory.service.MrpBatchService;
 import com.autoparts.erp.common.dto.PageResponse;
 import com.autoparts.erp.common.util.PaginationUtils;
 import com.autoparts.erp.common.exception.ApiException;
@@ -105,6 +106,7 @@ public class SalesServiceImpl implements SalesService {
     private final AuditLogService auditLogService;
     private final SalesReturnRepository salesReturnRepository;
     private final SalesCancellationRepository salesCancellationRepository;
+    private final MrpBatchService mrpBatchService;
     private final DailyClosingRepository dailyClosingRepository;
     private final CurrentUserService currentUserService;
     private final PermissionService permissionService;
@@ -143,7 +145,6 @@ public class SalesServiceImpl implements SalesService {
         );
     }
 
-    @Autowired
     public SalesServiceImpl(
             SalesRepository salesRepository,
             InventoryService inventoryService,
@@ -158,6 +159,39 @@ public class SalesServiceImpl implements SalesService {
             CurrentUserService currentUserService,
             PermissionService permissionService
     ) {
+        this(
+            salesRepository,
+            inventoryService,
+            productTaxMappingRepository,
+            taxRateRepository,
+            customerRepository,
+            cashRegisterService,
+            auditLogService,
+            salesReturnRepository,
+            salesCancellationRepository,
+            dailyClosingRepository,
+            currentUserService,
+            permissionService,
+            null
+        );
+    }
+
+    @Autowired
+    public SalesServiceImpl(
+            SalesRepository salesRepository,
+            InventoryService inventoryService,
+            ProductTaxMappingRepository productTaxMappingRepository,
+            TaxRateRepository taxRateRepository,
+            CustomerRepository customerRepository,
+            CashRegisterService cashRegisterService,
+            AuditLogService auditLogService,
+            SalesReturnRepository salesReturnRepository,
+            SalesCancellationRepository salesCancellationRepository,
+            DailyClosingRepository dailyClosingRepository,
+            CurrentUserService currentUserService,
+            PermissionService permissionService,
+            MrpBatchService mrpBatchService
+    ) {
         this.salesRepository = salesRepository;
         this.inventoryService = inventoryService;
         this.productTaxMappingRepository = productTaxMappingRepository;
@@ -170,6 +204,7 @@ public class SalesServiceImpl implements SalesService {
         this.dailyClosingRepository = dailyClosingRepository;
         this.currentUserService = currentUserService;
         this.permissionService = permissionService;
+        this.mrpBatchService = mrpBatchService;
     }
 
     // ---------------------------------------------------------
@@ -738,6 +773,14 @@ public class SalesServiceImpl implements SalesService {
                     sale.id()
                 );
 
+                if (mrpBatchService != null) {
+                    mrpBatchService.consumeStock(
+                        product.productId(),
+                        product.quantity(),
+                        product.unitPrice()
+                    );
+                }
+
             } catch (ApiException exception) {
 
                 if (exception.getError()
@@ -1270,6 +1313,15 @@ public class SalesServiceImpl implements SalesService {
                     cancellation.id(),
                     sale.invoiceNumber()
                 );
+
+                if (mrpBatchService != null) {
+                    mrpBatchService.restoreStock(
+                        plan.salesProduct().productId(),
+                        plan.remainingQuantityToRestore(),
+                        plan.salesProduct().unitPrice(),
+                        "Invoice Cancellation"
+                    );
+                }
             }
         }
 

@@ -28,6 +28,7 @@ import com.autoparts.erp.auth.security.annotation.AdminOrManager;
 import com.autoparts.erp.auth.security.annotation.RequiresPermission;
 import com.autoparts.erp.auth.security.annotation.SalesAccess;
 import com.autoparts.erp.audit.service.AuditLogService;
+import com.autoparts.erp.inventory.service.MrpBatchService;
 import com.autoparts.erp.cashregister.enums.FundType;
 import com.autoparts.erp.inventory.service.InventoryService;
 import com.autoparts.erp.sales.dto.SalesRefundRequest;
@@ -69,6 +70,7 @@ public class SalesReturnServiceImpl implements SalesReturnService {
     private final CashRegisterService cashRegisterService;
     private final AuditLogService auditLogService;
     private final CurrentUserService currentUserService;
+    private final MrpBatchService mrpBatchService;
 
     public SalesReturnServiceImpl(
             SalesRepository salesRepository,
@@ -77,7 +79,18 @@ public class SalesReturnServiceImpl implements SalesReturnService {
             CashRegisterService cashRegisterService,
             AuditLogService auditLogService
     ) {
-        this(salesRepository, returnRepository, inventoryService, cashRegisterService, auditLogService, null);
+        this(salesRepository, returnRepository, inventoryService, cashRegisterService, auditLogService, null, null);
+    }
+
+    public SalesReturnServiceImpl(
+            SalesRepository salesRepository,
+            SalesReturnRepository returnRepository,
+            InventoryService inventoryService,
+            CashRegisterService cashRegisterService,
+            AuditLogService auditLogService,
+            CurrentUserService currentUserService
+    ) {
+        this(salesRepository, returnRepository, inventoryService, cashRegisterService, auditLogService, currentUserService, null);
     }
 
     @Autowired
@@ -87,7 +100,8 @@ public class SalesReturnServiceImpl implements SalesReturnService {
             InventoryService inventoryService,
             CashRegisterService cashRegisterService,
             AuditLogService auditLogService,
-            CurrentUserService currentUserService
+            CurrentUserService currentUserService,
+            MrpBatchService mrpBatchService
     ) {
         this.salesRepository = salesRepository;
         this.returnRepository = returnRepository;
@@ -95,6 +109,7 @@ public class SalesReturnServiceImpl implements SalesReturnService {
         this.cashRegisterService = cashRegisterService;
         this.auditLogService = auditLogService;
         this.currentUserService = currentUserService;
+        this.mrpBatchService = mrpBatchService;
     }
 
     // ---------------------------------------------------------
@@ -256,6 +271,15 @@ public class SalesReturnServiceImpl implements SalesReturnService {
                         requestedQuantity,
                         salesReturn.id()
                 );
+
+                if (mrpBatchService != null) {
+                    mrpBatchService.restoreStock(
+                            originalProduct.productId(),
+                            requestedQuantity,
+                            originalProduct.unitPrice(),
+                            "Sales Return"
+                    );
+                }
             } else {
                 // Record quarantine or scrap without increasing sellable inventory.
                 inventoryService.recordQuarantineOrScrapReturn(

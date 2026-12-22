@@ -1,0 +1,234 @@
+package com.autoparts.erp.inventory.service;
+
+import com.autoparts.erp.common.dto.PageResponse;
+import com.autoparts.erp.inventory.repository.MrpBatchRepository;
+import com.autoparts.erp.inventory.repository.MrpBatchRepository.ActiveBatchRow;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+
+/**
+ * Maintains stock-backed MRP batches per product so only MRPs with remaining
+ * on-hand inventory are marked ACTIVE and offered in sales billing.
+ */
+@Service
+public class MrpBatchService {
+
+    public record ActiveMrpView(
+            BigDecimal mrp,
+            BigDecimal salesPercentage,
+            LocalDate lastPurchaseDate,
+            BigDecimal qtyRemaining,
+            String lastSupplierName,
+            String status
+    ) {}
+
+    public record MrpBatchResponse(
+            UUID uuid,
+            UUID productUuid,
+            String productCode,
+            String partNo,
+            String productName,
+            String brandName,
+            String unit,
+            BigDecimal mrp,
+            BigDecimal salesPercentage,
+            String lastSupplierName,
+            LocalDate lastPurchaseDate,
+            BigDecimal qtyReceived,
+            BigDecimal qtyRemaining,
+            String status,
+            Instant updatedAt
+    ) {}
+
+    public record MrpBatchSummary(
+            long activeCount,
+            long exhaustedCount,
+            long inactiveCount,
+            BigDecimal totalActiveQty,
+            BigDecimal totalActiveValue
+    ) {}
+
+    private final MrpBatchRepository repository;
+
+    public MrpBatchService(MrpBatchRepository repository) {
+        this.repository = repository;
+    }
+
+    @Transactional
+    public void recordPurchaseReceipt(
+            Long productId,
+            BigDecimal rawMrp,
+            BigDecimal purchasePrice,
+            BigDecimal purchasePercentage,
+            BigDecimal salesPercentage,
+            BigDecimal qty,
+            String supplierName,
+            LocalDate purchaseDate,
+            Long purchaseId
+    ) {
+        if (productId == null || qty == null || qty.compareTo(BigDecimal.ZERO) <= 0) {
+            return;
+        }
+        BigDecimal mrp = resolveEffectiveMrp(productId, rawMrp, purchasePrice, purchasePercentage);
+        if (mrp == null || mrp.compareTo(BigDecimal.ZERO) <= 0) {
+            return;
+        }
+
+        String resolvedSupplier = supplierName;
+        if ((resolvedSupplier == null || resolvedSupplier.isBlank()) && purchaseId != null) {
+            resolvedSupplier = repository.findPurchaseSupplierName(purchaseId).orElse("Supplier");
+        }
+        String finalSupplier = resolvedSupplier != null && !resolvedSupplier.isBlank()
+                ? resolvedSupplier.trim()
+                : "Supplier";
+
+        repository.upsertReceiptBatch(
+                productId,
+                mrp,
+                salesPercentage,
+                finalSupplier,
+                purchaseDate != null ? purchaseDate : LocalDate.now(),
+                purchaseId,
+                qty
+        );
+    }
+
+    @Transactional
+    public void consumePurchaseReturn(Long productId, BigDecimal quantity, Long purchaseProductId) {
+        BigDecimal preferredMrp = purchaseProductId != null
+                ? repository.findPurchaseProductResolvedMrp(purchaseProductId).orElse(null)
+                : null;
+        consumeStock(productId, quantity, preferredMrp);
+    }
+
+    @Transactional
+    public void consumeStock(Long productId, BigDecimal quantity, BigDecimal preferredMrp) {
+        if (productId == null || quantity == null || quantity.compareTo(BigDecimal.ZERO) <= 0) {
+            return;
+        }
+        BigDecimal remainingToDeduct = quantity;
+        BigDecimal normalizedPreferred = normalizeMrp(preferredMrp);
+
+        if (normalizedPreferred != null && normalizedPreferred.compareTo(BigDecimal.ZERO) > 0) {
+            remainingToDeduct = deductBatches(
+                    repository.lockActiveBatchesForMrp(productId, normalizedPreferred),
+                    remainingToDeduct
+            );
+        }
+
+        if (remainingToDeduct.compareTo(BigDecimal.ZERO) > 0) {
+            deductBatches(repository.lockActiveBatchesFifo(productId), remainingToDeduct);
+        }
+    }
+
+    @Transactional
+    public void restoreStock(Long productId, BigDecimal quantity, BigDecimal rawMrp, String sourceLabel) {
+        if (productId == null || quantity == null || quantity.compareTo(BigDecimal.ZERO) <= 0) {
+            return;
+        }
+        BigDecimal mrp = normalizeMrp(rawMrp);
+        if (mrp == null || mrp.compareTo(BigDecimal.ZERO) <= 0) {
+            mrp = findLatestKnownMrp(productId);
+        }
+        if (mrp == null || mrp.compareTo(BigDecimal.ZERO) <= 0) {
+            return;
+        }
+
+        String label = sourceLabel != null && !sourceLabel.isBlank() ? sourceLabel : "Stock Adjustment";
+        repository.upsertRestoreBatch(productId, mrp, label, quantity);
+    }
+
+    @Transactional
+    public void adjustStock(Long productId, BigDecimal delta, String sourceLabel) {
+        if (productId == null || delta == null || delta.compareTo(BigDecimal.ZERO) == 0) {
+            return;
+        }
+        if (delta.compareTo(BigDecimal.ZERO) > 0) {
+            restoreStock(productId, delta, null, sourceLabel);
+        } else {
+            consumeStock(productId, delta.abs(), null);
+        }
+    }
+
+    public List<ActiveMrpView> findActiveMrps(Long productId) {
+        return repository.findActiveMrps(productId);
+    }
+
+    public PageResponse<MrpBatchResponse> listPaged(String status, String search, int page, int size) {
+        return repository.listPaged(status, search, page, size);
+    }
+
+    public MrpBatchSummary getSummary() {
+        return repository.getSummary();
+    }
+
+    @Transactional
+    public MrpBatchResponse updateStatus(UUID uuid, String rawStatus) {
+        MrpBatchResponse existing = repository.findByUuid(uuid)
+                .orElseThrow(() -> new IllegalArgumentException("MRP batch not found."));
+        String normalized = rawStatus == null ? "" : rawStatus.trim().toUpperCase(Locale.ROOT);
+        if (!"ACTIVE".equals(normalized) && !"INACTIVE".equals(normalized)) {
+            throw new IllegalArgumentException("Status must be ACTIVE or INACTIVE.");
+        }
+        if ("ACTIVE".equals(normalized)
+                && (existing.qtyRemaining() == null || existing.qtyRemaining().compareTo(BigDecimal.ZERO) <= 0)) {
+            throw new IllegalArgumentException("Cannot activate an exhausted MRP batch with 0 remaining quantity.");
+        }
+        repository.updateStatus(uuid, normalized);
+        return repository.findByUuid(uuid).orElseThrow();
+    }
+
+    private BigDecimal deductBatches(List<ActiveBatchRow> batches, BigDecimal remainingToDeduct) {
+        BigDecimal remaining = remainingToDeduct;
+        for (ActiveBatchRow batch : batches) {
+            if (remaining.compareTo(BigDecimal.ZERO) <= 0) {
+                break;
+            }
+            BigDecimal take = batch.qtyRemaining().min(remaining);
+            BigDecimal nextQty = batch.qtyRemaining().subtract(take);
+            repository.updateBatchRemainingQty(batch.id(), nextQty);
+            remaining = remaining.subtract(take);
+        }
+        return remaining;
+    }
+
+    private BigDecimal resolveEffectiveMrp(
+            Long productId,
+            BigDecimal rawMrp,
+            BigDecimal purchasePrice,
+            BigDecimal purchasePercentage
+    ) {
+        if (rawMrp != null && rawMrp.compareTo(BigDecimal.ZERO) > 0) {
+            return normalizeMrp(rawMrp);
+        }
+        if (purchasePrice != null && purchasePrice.compareTo(BigDecimal.ZERO) > 0
+                && purchasePercentage != null && purchasePercentage.compareTo(BigDecimal.ZERO) > 0
+                && purchasePercentage.compareTo(new BigDecimal("100")) < 0) {
+            BigDecimal divisor = BigDecimal.ONE.subtract(
+                    purchasePercentage.divide(new BigDecimal("100"), 6, RoundingMode.HALF_UP)
+            );
+            return purchasePrice.divide(divisor, 2, RoundingMode.HALF_UP);
+        }
+        return repository.findProductSellingPrice(productId).map(MrpBatchService::normalizeMrp).orElse(null);
+    }
+
+    private BigDecimal findLatestKnownMrp(Long productId) {
+        return repository.findLatestKnownMrp(productId)
+                .map(MrpBatchService::normalizeMrp)
+                .orElseGet(() -> repository.findProductSellingPrice(productId)
+                        .map(MrpBatchService::normalizeMrp)
+                        .orElse(null));
+    }
+
+    private static BigDecimal normalizeMrp(BigDecimal value) {
+        return value == null ? null : value.setScale(2, RoundingMode.HALF_UP);
+    }
+}
