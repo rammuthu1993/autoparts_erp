@@ -18,7 +18,9 @@ public final class RequirementListDtos {
     public record ItemRequest(
             UUID productUuid,
             @NotBlank @Size(max = 200) String displayName,
+            @Size(max = 120) String brandName,
             @Size(max = 100) String partNo,
+            @Size(max = 500) String description,
             @NotNull @DecimalMin("0.001") BigDecimal requiredQty,
             @Size(max = 500) String remarks
     ) {}
@@ -42,6 +44,7 @@ public final class RequirementListDtos {
             String productCode,
             String partNo,
             String brandName,
+            String description,
             BigDecimal currentStock,
             BigDecimal requiredQty,
             String unitName,

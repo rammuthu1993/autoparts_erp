@@ -50,7 +50,7 @@ public class RequirementListController {
     @GetMapping("/{uuid}")
     public ListResponse getByUuid(@PathVariable UUID uuid) {
         return repository.findByUuid(uuid)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Requirement list not found."));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Purchase order not found."));
     }
 
     @RequiresPermission("INVENTORY.VIEW")
@@ -64,7 +64,7 @@ public class RequirementListController {
     @PutMapping("/{uuid}")
     public ListResponse update(@PathVariable UUID uuid, @Valid @RequestBody SaveListRequest req) {
         repository.findByUuid(uuid)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Requirement list not found."));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Purchase order not found."));
         return repository.update(uuid, req);
     }
 
@@ -72,7 +72,7 @@ public class RequirementListController {
     @PatchMapping("/{uuid}/status")
     public ListResponse updateStatus(@PathVariable UUID uuid, @Valid @RequestBody UpdateStatusRequest req) {
         repository.findByUuid(uuid)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Requirement list not found."));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Purchase order not found."));
         return repository.updateStatus(uuid, req.status());
     }
 
@@ -81,7 +81,7 @@ public class RequirementListController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable UUID uuid) {
         if (repository.delete(uuid) == 0) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Requirement list not found.");
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Purchase order not found.");
         }
     }
 
@@ -92,7 +92,7 @@ public class RequirementListController {
             @RequestParam(defaultValue = "false") boolean inline
     ) {
         ListResponse list = repository.findByUuid(uuid)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Requirement list not found."));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Purchase order not found."));
         byte[] pdf = pdfService.generatePdf(list, repository.getBusinessProfile());
         String filename = list.referenceNumber() + ".pdf";
         HttpHeaders headers = new HttpHeaders();
@@ -119,7 +119,8 @@ public class RequirementListController {
                         i.displayName().trim(),
                         "",
                         i.partNo() != null ? i.partNo().trim() : "",
-                        "",
+                        i.brandName() != null ? i.brandName().trim() : "",
+                        i.description() != null ? i.description().trim() : "",
                         java.math.BigDecimal.ZERO,
                         i.requiredQty(),
                         "PCS",
@@ -142,7 +143,7 @@ public class RequirementListController {
         headers.setContentType(MediaType.APPLICATION_PDF);
         headers.setContentDisposition(
                 (inline ? ContentDisposition.inline() : ContentDisposition.attachment())
-                        .filename("purchase-requirement-preview.pdf")
+                        .filename("purchase-order-preview.pdf")
                         .build()
         );
         return new ResponseEntity<>(pdf, headers, HttpStatus.OK);

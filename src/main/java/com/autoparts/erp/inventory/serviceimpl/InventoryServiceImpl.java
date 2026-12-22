@@ -42,6 +42,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import com.autoparts.erp.inventory.dto.VelocityThresholdSettings;
 import com.autoparts.erp.inventory.dto.VelocityThresholdUpdateRequest;
+import com.autoparts.erp.inventory.dto.InventorySummaryResponse;
 
 @Service
 @Transactional(readOnly = true)
@@ -239,7 +240,7 @@ public class InventoryServiceImpl implements InventoryService {
     @Override
     @AuthenticatedUser
     @RequiresPermission("INVENTORY.VIEW")
-    public com.autoparts.erp.inventory.dto.InventorySummaryResponse getInventorySummary() {
+    public InventorySummaryResponse getInventorySummary() {
         return repository.getInventorySummary();
     }
 

@@ -49,7 +49,7 @@ public class RequirementListPdfService {
                         y = drawHeader(cs, fontBold, fontRegular, list, profile, y);
                     } else {
                         cs.setNonStrokingColor(new Color(30, 41, 59));
-                        writeText(cs, fontBold, 11f, MARGIN, y, "Product Purchase Requirement List (Continued) — " + str(list.referenceNumber(), ""));
+                        writeText(cs, fontBold, 11f, MARGIN, y, "Product Purchase Order (Continued) — " + str(list.referenceNumber(), ""));
                         y -= 18f;
                     }
                     y = drawTableHeader(cs, fontBold, y);
@@ -74,7 +74,7 @@ public class RequirementListPdfService {
                 try (PDPageContentStream cs = new PDPageContentStream(
                         doc, doc.getPage(p), PDPageContentStream.AppendMode.APPEND, true, true)) {
                     cs.setNonStrokingColor(new Color(100, 116, 139));
-                    writeText(cs, fontRegular, 8.5f, MARGIN, 22f, "Autoparts ERP — Product Purchase Requirement List");
+                    writeText(cs, fontRegular, 8.5f, MARGIN, 22f, "Autoparts ERP — Product Purchase Order");
                     String pageLabel = "Page " + (p + 1) + " of " + totalPages;
                     float w = fontRegular.getStringWidth(pageLabel) / 1000f * 8.5f;
                     writeText(cs, fontRegular, 8.5f, PAGE_WIDTH - MARGIN - w, 22f, pageLabel);
@@ -83,7 +83,7 @@ public class RequirementListPdfService {
             doc.save(out);
             return out.toByteArray();
         } catch (IOException ex) {
-            throw new IllegalStateException("Failed to generate requirement list PDF.", ex);
+            throw new IllegalStateException("Failed to generate purchase order PDF.", ex);
         }
     }
 
@@ -115,7 +115,7 @@ public class RequirementListPdfService {
 
         cs.setNonStrokingColor(new Color(30, 41, 59));
         writeText(cs, fontBold, 15f, MARGIN, y, companyName);
-        writeRightText(cs, fontBold, 11.5f, PAGE_WIDTH - MARGIN, y, "Product Purchase Requirement List");
+        writeRightText(cs, fontBold, 11.5f, PAGE_WIDTH - MARGIN, y, "Product Purchase Order");
         y -= 14f;
 
         cs.setNonStrokingColor(new Color(100, 116, 139));
@@ -135,7 +135,7 @@ public class RequirementListPdfService {
         cs.stroke();
 
         cs.setNonStrokingColor(new Color(30, 41, 59));
-        writeText(cs, fontBold, 9f, MARGIN + 10f, y - 16f, "List Title: " + truncate(str(list.title(), "Requirement List"), 68));
+        writeText(cs, fontBold, 9f, MARGIN + 10f, y - 16f, "List Title: " + truncate(str(list.title(), "Purchase Order"), 68));
         cs.setNonStrokingColor(new Color(71, 85, 105));
         writeText(cs, fontRegular, 8.5f, MARGIN + 10f, y - 31f, "Prepared By: " + str(list.createdBy(), "Inventory User"));
 
@@ -150,11 +150,13 @@ public class RequirementListPdfService {
 
         cs.setNonStrokingColor(Color.WHITE);
         float ty = y - 15f;
-        writeText(cs, fontBold, 8.5f, MARGIN + 6f, ty, "#");
-        writeText(cs, fontBold, 8.5f, MARGIN + 26f, ty, "Product Name");
-        writeText(cs, fontBold, 8.5f, MARGIN + 220f, ty, "Part Number");
-        writeRightText(cs, fontBold, 8.5f, MARGIN + 375f, ty, "Required Qty");
-        writeText(cs, fontBold, 8.5f, MARGIN + 390f, ty, "Remarks");
+        writeText(cs, fontBold, 8.5f, MARGIN + 4f, ty, "#");
+        writeText(cs, fontBold, 8.5f, MARGIN + 20f, ty, "Product Name");
+        writeText(cs, fontBold, 8.5f, MARGIN + 132f, ty, "Brand");
+        writeText(cs, fontBold, 8.5f, MARGIN + 205f, ty, "Part No.");
+        writeText(cs, fontBold, 8.5f, MARGIN + 278f, ty, "Description");
+        writeRightText(cs, fontBold, 8.5f, MARGIN + 412f, ty, "Qty");
+        writeText(cs, fontBold, 8.5f, MARGIN + 422f, ty, "Remarks");
         return y - h;
     }
 
@@ -179,11 +181,13 @@ public class RequirementListPdfService {
 
         cs.setNonStrokingColor(new Color(30, 41, 59));
         float ty = y - 14f;
-        writeText(cs, fontRegular, 8.5f, MARGIN + 6f, ty, String.valueOf(index));
-        writeText(cs, fontRegular, 8.5f, MARGIN + 26f, ty, truncate(str(item.displayName(), ""), 34));
-        writeText(cs, fontRegular, 8.5f, MARGIN + 220f, ty, truncate(str(item.partNo(), "-"), 20));
-        writeRightText(cs, fontRegular, 8.5f, MARGIN + 375f, ty, item.requiredQty() != null ? item.requiredQty().stripTrailingZeros().toPlainString() : "1");
-        writeText(cs, fontRegular, 8.5f, MARGIN + 390f, ty, truncate(str(item.remarks(), "-"), 24));
+        writeText(cs, fontRegular, 8.5f, MARGIN + 4f, ty, String.valueOf(index));
+        writeText(cs, fontRegular, 8.5f, MARGIN + 20f, ty, truncate(str(item.displayName(), ""), 22));
+        writeText(cs, fontRegular, 8.5f, MARGIN + 132f, ty, truncate(str(item.brandName(), "-"), 13));
+        writeText(cs, fontRegular, 8.5f, MARGIN + 205f, ty, truncate(str(item.partNo(), "-"), 13));
+        writeText(cs, fontRegular, 8.5f, MARGIN + 278f, ty, truncate(str(item.description(), "-"), 18));
+        writeRightText(cs, fontRegular, 8.5f, MARGIN + 412f, ty, item.requiredQty() != null ? item.requiredQty().stripTrailingZeros().toPlainString() : "1");
+        writeText(cs, fontRegular, 8.5f, MARGIN + 422f, ty, truncate(str(item.remarks(), "-"), 18));
         return y - h;
     }
 

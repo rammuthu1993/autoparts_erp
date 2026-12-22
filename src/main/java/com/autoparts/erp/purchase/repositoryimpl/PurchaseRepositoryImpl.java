@@ -713,7 +713,12 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
             SET selling_price = COALESCE(CAST(:mrp AS NUMERIC(12, 2)), selling_price),
                 purchase_price = COALESCE(CAST(:purchasePrice AS NUMERIC(12, 2)), purchase_price),
                 purchase_percentage = COALESCE(CAST(:purchasePercentage AS NUMERIC(7, 2)), purchase_percentage),
-                sales_percentage = COALESCE(CAST(:salesPercentage AS NUMERIC(7, 2)), sales_percentage),
+                sales_percentage = CASE
+                    WHEN CAST(:salesPercentage AS NUMERIC(7, 2)) IS NULL THEN sales_percentage
+                    WHEN sales_percentage IS NULL THEN CAST(:salesPercentage AS NUMERIC(7, 2))
+                    WHEN CAST(:salesPercentage AS NUMERIC(7, 2)) < sales_percentage THEN CAST(:salesPercentage AS NUMERIC(7, 2))
+                    ELSE sales_percentage
+                END,
                 updated_at = CURRENT_TIMESTAMP
             WHERE id = :productId
             """,

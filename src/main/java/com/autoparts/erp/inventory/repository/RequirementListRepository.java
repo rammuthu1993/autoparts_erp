@@ -177,13 +177,20 @@ public class RequirementListRepository {
             Object currentStock = java.math.BigDecimal.ZERO;
             String unitName = "PCS";
             String resolvedPartNo = trimOrNull(item.partNo());
+            String resolvedBrandName = trimOrNull(item.brandName());
+            String resolvedDescription = trimOrNull(item.description());
 
             if (item.productUuid() != null) {
                 if (!seen.add(item.productUuid())) {
-                    throw new IllegalArgumentException("Duplicate product in requirement list: " + item.displayName());
+                    throw new IllegalArgumentException("Duplicate product in purchase order: " + item.displayName());
                 }
                 Map<String, Object> product = jdbc.queryForMap(
-                        "SELECT id, qty, unit, part_no FROM products WHERE uuid = :uuid",
+                        """
+                        SELECT p.id, p.qty, p.unit, p.part_no, p.description, pb.name AS brand_name
+                        FROM products p
+                        LEFT JOIN product_brands pb ON pb.id = p.brand_id
+                        WHERE p.uuid = :uuid
+                        """,
                         Map.of("uuid", item.productUuid())
                 );
                 productId = ((Number) product.get("id")).longValue();
@@ -192,14 +199,20 @@ public class RequirementListRepository {
                 if (resolvedPartNo == null) {
                     resolvedPartNo = (String) product.get("part_no");
                 }
+                if (resolvedBrandName == null) {
+                    resolvedBrandName = (String) product.get("brand_name");
+                }
+                if (resolvedDescription == null) {
+                    resolvedDescription = (String) product.get("description");
+                }
             }
 
             jdbc.update("""
                     INSERT INTO inventory_requirement_list_items (
-                        uuid, list_id, product_id, display_name, part_no, current_stock,
+                        uuid, list_id, product_id, display_name, brand_name, part_no, description, current_stock,
                         required_qty, unit_name, remarks, sort_order
                     ) VALUES (
-                        :uuid, :listId, :productId, :displayName, :partNo, :currentStock,
+                        :uuid, :listId, :productId, :displayName, :brandName, :partNo, :description, :currentStock,
                         :requiredQty, :unitName, :remarks, :sortOrder
                     )
                     """, new MapSqlParameterSource()
@@ -207,7 +220,9 @@ public class RequirementListRepository {
                     .addValue("listId", listId)
                     .addValue("productId", productId)
                     .addValue("displayName", item.displayName().trim())
+                    .addValue("brandName", resolvedBrandName)
                     .addValue("partNo", resolvedPartNo)
+                    .addValue("description", resolvedDescription)
                     .addValue("currentStock", currentStock)
                     .addValue("requiredQty", item.requiredQty())
                     .addValue("unitName", unitName)
@@ -229,7 +244,9 @@ public class RequirementListRepository {
     ) {
         List<ItemResponse> items = jdbc.query("""
                 SELECT i.uuid, p.uuid AS product_uuid, i.display_name, p.name AS original_product_name,
-                       p.product_code, COALESCE(i.part_no, p.part_no) AS part_no, pb.name AS brand_name,
+                       p.product_code, COALESCE(i.part_no, p.part_no) AS part_no,
+                       COALESCE(i.brand_name, pb.name) AS brand_name,
+                       COALESCE(i.description, p.description) AS description,
                        i.current_stock, i.required_qty, i.unit_name, i.remarks
                 FROM inventory_requirement_list_items i
                 LEFT JOIN products p ON p.id = i.product_id
@@ -244,6 +261,7 @@ public class RequirementListRepository {
                 rs.getString("product_code"),
                 rs.getString("part_no"),
                 rs.getString("brand_name"),
+                rs.getString("description"),
                 rs.getBigDecimal("current_stock"),
                 rs.getBigDecimal("required_qty"),
                 rs.getString("unit_name"),
@@ -261,7 +279,7 @@ public class RequirementListRepository {
     private static String normalizeStatus(String raw) {
         String s = raw == null ? "DRAFT" : raw.trim().toUpperCase(Locale.ROOT);
         if (!VALID_STATUSES.contains(s)) {
-            throw new IllegalArgumentException("Invalid requirement list status: " + raw);
+            throw new IllegalArgumentException("Invalid purchase order status: " + raw);
         }
         return s;
     }

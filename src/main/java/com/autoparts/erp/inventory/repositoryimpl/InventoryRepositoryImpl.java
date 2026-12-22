@@ -32,6 +32,7 @@ import java.util.Optional;
 import java.util.UUID;
 import com.autoparts.erp.inventory.dto.VelocityThresholdSettings;
 import com.autoparts.erp.inventory.dto.VelocityThresholdUpdateRequest;
+import com.autoparts.erp.inventory.dto.InventorySummaryResponse;
 
 @Repository
 public class InventoryRepositoryImpl implements InventoryRepository {
@@ -487,7 +488,7 @@ public class InventoryRepositoryImpl implements InventoryRepository {
     }
 
     @Override
-    public com.autoparts.erp.inventory.dto.InventorySummaryResponse getInventorySummary() {
+    public InventorySummaryResponse getInventorySummary() {
         String sql = """
             SELECT
                 COUNT(*) AS total_active,
@@ -499,7 +500,7 @@ public class InventoryRepositoryImpl implements InventoryRepository {
             WHERE active = TRUE
             """;
         return jdbcTemplate.queryForObject(sql, new MapSqlParameterSource(), (rs, rowNum) ->
-            new com.autoparts.erp.inventory.dto.InventorySummaryResponse(
+            new InventorySummaryResponse(
                 rs.getLong("total_active"),
                 rs.getLong("in_stock"),
                 rs.getLong("low_stock"),
