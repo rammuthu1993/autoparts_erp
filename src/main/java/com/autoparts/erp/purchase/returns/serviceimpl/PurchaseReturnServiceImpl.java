@@ -46,14 +46,6 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
     public PurchaseReturnServiceImpl(
             PurchaseReturnRepository repository,
             CurrentUserService currentUserService,
-            CashRegisterService cashRegisterService
-    ) {
-        this(repository, currentUserService, cashRegisterService, null, null);
-    }
-
-    public PurchaseReturnServiceImpl(
-            PurchaseReturnRepository repository,
-            CurrentUserService currentUserService,
             CashRegisterService cashRegisterService,
             AuditLogService auditLogService
     ) {

@@ -146,7 +146,8 @@ class AiArchitectureTest {
     void orchestratorHandlesBusinessGeneralDocumentAndWriteRejection() {
         ConversationService convService = new ConversationService(
                 mock(ConversationRepository.class),
-                mock(MessageRepository.class)
+                mock(MessageRepository.class),
+                null
         );
         ToolExecutionService execService = mock(ToolExecutionService.class);
         RagService ragService = mock(RagService.class);
@@ -169,8 +170,9 @@ class AiArchitectureTest {
                 .thenReturn("Hello! How can I help with your Autoparts ERP today?");
 
         AiOrchestrator orchestrator = new AiOrchestrator(
-                securityService, convService, understandingService, toolSelectionService,
-                execService, ragService, llm, responseService, new com.fasterxml.jackson.databind.ObjectMapper()
+                securityService, convService, new ConversationContextResolver(), understandingService,
+                toolSelectionService, execService, ragService, llm, responseService,
+                new com.fasterxml.jackson.databind.ObjectMapper()
         );
 
         var biz = orchestrator.handle(convId, "total customers found?", user, () -> false);

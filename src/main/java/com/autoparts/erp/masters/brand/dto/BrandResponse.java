@@ -16,20 +16,4 @@ public record BrandResponse(
         boolean active,
         OffsetDateTime createdAt,
         OffsetDateTime updatedAt
-) {
-    public BrandResponse(UUID uuid, String name, String description, boolean active) {
-        this(null, uuid, null, name, description, null, null, 0L, 0L, active, null, null);
-    }
-
-    public BrandResponse(
-            Long id,
-            UUID uuid,
-            String name,
-            String description,
-            boolean active,
-            OffsetDateTime createdAt,
-            OffsetDateTime updatedAt
-    ) {
-        this(id, uuid, null, name, description, null, null, 0L, 0L, active, createdAt, updatedAt);
-    }
-}
+) {}

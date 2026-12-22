@@ -72,16 +72,6 @@ public class DocumentIngestionService {
     @Value("${app.ai.rag.embedding-model:text-embedding-3-small}")
     private String embeddingModelName = "text-embedding-3-small";
 
-    public DocumentIngestionService() {
-        this.vectorRepository = null;
-        this.embeddingService = null;
-        this.ingestionExecutor = null;
-    }
-
-    public DocumentIngestionService(VectorRepository vectorRepository, EmbeddingService embeddingService) {
-        this(vectorRepository, embeddingService, Executors.newVirtualThreadPerTaskExecutor());
-    }
-
     @Autowired
     public DocumentIngestionService(
             VectorRepository vectorRepository,

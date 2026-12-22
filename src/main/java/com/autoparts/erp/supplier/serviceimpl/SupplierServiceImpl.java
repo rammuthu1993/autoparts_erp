@@ -53,13 +53,6 @@ public class SupplierServiceImpl implements SupplierService {
         this.auditLogService = auditLogService;
     }
 
-    public SupplierServiceImpl(
-            SupplierRepository repository,
-            AuditLogService auditLogService
-    ) {
-        this(repository, null, auditLogService);
-    }
-
     @Override
     @Transactional
     @AdminOrManager

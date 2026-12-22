@@ -51,14 +51,6 @@ public class ProductServiceImpl implements ProductService {
         this.adminSettingsRepository = adminSettingsRepository;
     }
 
-    public ProductServiceImpl(
-            ProductRepository repository,
-            AuditLogService auditLogService,
-            ProductTaxMappingService productTaxMappingService
-    ) {
-        this(repository, auditLogService, productTaxMappingService, null);
-    }
-
     @Autowired
     public ProductServiceImpl(
             ProductRepository repository,

@@ -270,12 +270,14 @@ class TransactionalPaginationTest {
                 mock(AuditLogService.class),
                 mock(CurrentUserService.class),
                 mock(RefreshTokenService.class),
-                mock(UserRepository.class)
+                mock(UserRepository.class),
+                null,
+                null
         );
 
         ManagedUser user = new ManagedUser(
-                1L, UUID.randomUUID(), "admin", true,
-                Set.of("ADMIN"), Instant.now(), Instant.now()
+                1L, UUID.randomUUID(), "admin", null, false, true,
+                0, null, Set.of("ADMIN"), Instant.now(), Instant.now()
         );
 
         when(userManagementRepository.findPaged(eq(0), eq(20), eq("adm"), eq("id"), eq("asc")))

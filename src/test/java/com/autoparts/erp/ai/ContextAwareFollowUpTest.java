@@ -61,7 +61,7 @@ class ContextAwareFollowUpTest {
         conversationRepository = mock(ConversationRepository.class);
         messageRepository = mock(MessageRepository.class);
         objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
-        conversationService = new ConversationService(conversationRepository, messageRepository);
+        conversationService = new ConversationService(conversationRepository, messageRepository, null);
         contextResolver = new ConversationContextResolver();
         understandingService = new QuestionUnderstandingService();
         toolSelectionService = new ToolSelectionService();

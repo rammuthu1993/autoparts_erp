@@ -56,13 +56,6 @@ public class CustomerServiceImpl implements CustomerService {
         this.auditLogService = auditLogService;
     }
 
-    public CustomerServiceImpl(
-            CustomerRepository customerRepository,
-            AuditLogService auditLogService
-    ) {
-        this(customerRepository, null, auditLogService);
-    }
-
     @Override
     @Transactional
     @AdminOrManager

@@ -53,15 +53,6 @@ public class PurchaseServiceImpl implements PurchaseService {
         this(repository, inventoryService, auditLogService, null, null);
     }
 
-    public PurchaseServiceImpl(
-            PurchaseRepository repository,
-            InventoryService inventoryService,
-            AuditLogService auditLogService,
-            com.autoparts.erp.product.service.ProductSupplierPricingService productSupplierPricingService
-    ) {
-        this(repository, inventoryService, auditLogService, productSupplierPricingService, null);
-    }
-
     @org.springframework.beans.factory.annotation.Autowired
     public PurchaseServiceImpl(
             PurchaseRepository repository,

@@ -28,7 +28,7 @@ class AuthRateLimitFilterTest {
         rateLimiter = new InMemorySlidingWindowRateLimiter(
                 2, 60, 3, 60, 10, 60, 1000, System::nanoTime
         );
-        ipResolver = new ClientIpResolver(true);
+        ipResolver = new ClientIpResolver(true, "127.0.0.1,::1");
         objectMapper = new ObjectMapper();
         filter = new AuthRateLimitFilter(rateLimiter, ipResolver, objectMapper);
     }

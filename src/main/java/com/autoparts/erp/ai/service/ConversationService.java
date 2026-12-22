@@ -29,13 +29,6 @@ public class ConversationService {
     private final ConversationMemoryService memoryService;
     private final ConcurrentHashMap<String, ConversationState> states = new ConcurrentHashMap<>();
 
-    public ConversationService(
-            ConversationRepository conversationRepository,
-            MessageRepository messageRepository
-    ) {
-        this(conversationRepository, messageRepository, null);
-    }
-
     @Autowired
     public ConversationService(
             ConversationRepository conversationRepository,

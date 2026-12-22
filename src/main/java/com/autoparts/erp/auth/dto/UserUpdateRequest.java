@@ -29,12 +29,4 @@ public record UserUpdateRequest(
             email = email.trim();
         }
     }
-
-    public UserUpdateRequest(String username) {
-        this(username, null, null);
-    }
-
-    public UserUpdateRequest(String username, String email) {
-        this(username, email, null);
-    }
 }

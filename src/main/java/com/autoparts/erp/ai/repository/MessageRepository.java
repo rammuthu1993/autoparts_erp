@@ -31,10 +31,6 @@ public class MessageRepository {
     private final NamedParameterJdbcTemplate jdbc;
     private final ObjectMapper objectMapper;
 
-    public MessageRepository(NamedParameterJdbcTemplate jdbc) {
-        this(jdbc, new ObjectMapper());
-    }
-
     @Autowired
     public MessageRepository(
             @Qualifier("namedParameterJdbcTemplate") NamedParameterJdbcTemplate jdbc,

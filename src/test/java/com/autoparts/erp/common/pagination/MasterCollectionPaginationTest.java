@@ -62,7 +62,8 @@ class MasterCollectionPaginationTest {
         var service = new ProductServiceImpl(
                 productRepository,
                 mock(com.autoparts.erp.audit.service.AuditLogService.class),
-                mock(ProductTaxMappingService.class)
+                mock(ProductTaxMappingService.class),
+                null
         );
 
         when(productRepository.findPaged(eq(0), eq(100), any(), any(), any(), any(), any()))
@@ -80,6 +81,7 @@ class MasterCollectionPaginationTest {
     void customerFindPagedComputesOffsetAndMapsResponse() {
         var service = new CustomerServiceImpl(
                 customerRepository,
+                null,
                 mock(com.autoparts.erp.audit.service.AuditLogService.class)
         );
 
@@ -108,6 +110,7 @@ class MasterCollectionPaginationTest {
     void supplierFindPagedEnforcesSafeDefaults() {
         var service = new SupplierServiceImpl(
                 supplierRepository,
+                null,
                 mock(AuditLogService.class)
         );
 
@@ -128,7 +131,8 @@ class MasterCollectionPaginationTest {
         var service = new ProductServiceImpl(
                 productRepository,
                 mock(AuditLogService.class),
-                mock(ProductTaxMappingService.class)
+                mock(ProductTaxMappingService.class),
+                null
         );
 
         assertThrows(ClientValidationException.class, () ->
@@ -141,6 +145,7 @@ class MasterCollectionPaginationTest {
     void customerFindPagedIntegerOverflowThrowsClientValidationException() {
         var service = new CustomerServiceImpl(
                 customerRepository,
+                null,
                 mock(AuditLogService.class)
         );
 
@@ -154,6 +159,7 @@ class MasterCollectionPaginationTest {
     void supplierFindPagedIntegerOverflowThrowsClientValidationException() {
         var service = new SupplierServiceImpl(
                 supplierRepository,
+                null,
                 mock(AuditLogService.class)
         );
 

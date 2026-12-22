@@ -20,33 +20,4 @@ public record SalesRefund(
     String idempotencyKey,
     Long createdBy,
     OffsetDateTime createdAt
-) {
-    public SalesRefund(
-        Long id,
-        UUID uuid,
-        Long salesReturnId,
-        PaymentMethod paymentMethod,
-        BigDecimal amount,
-        String referenceNumber,
-        OffsetDateTime refundDate,
-        String notes,
-        OffsetDateTime createdAt
-    ) {
-        this(id, uuid, salesReturnId, paymentMethod, null, amount, referenceNumber, refundDate, notes, null, null, createdAt);
-    }
-
-    public SalesRefund(
-        Long id,
-        UUID uuid,
-        Long salesReturnId,
-        PaymentMethod paymentMethod,
-        FundType fundType,
-        BigDecimal amount,
-        String referenceNumber,
-        OffsetDateTime refundDate,
-        String notes,
-        OffsetDateTime createdAt
-    ) {
-        this(id, uuid, salesReturnId, paymentMethod, fundType, amount, referenceNumber, refundDate, notes, null, null, createdAt);
-    }
-}
+) {}

@@ -33,10 +33,6 @@ public class ConversationMemoryService {
     private final Duration retentionTtl;
     private final ConcurrentHashMap<String, ConversationState> cache = new ConcurrentHashMap<>();
 
-    public ConversationMemoryService(ObjectMapper objectMapper) {
-        this(null, objectMapper, Duration.ofDays(30));
-    }
-
     @Autowired
     public ConversationMemoryService(
             @Qualifier("namedParameterJdbcTemplate") NamedParameterJdbcTemplate jdbc,

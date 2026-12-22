@@ -55,7 +55,11 @@ class RagWorkflowTest {
         llmProvider = mock(LlmProviderService.class);
         securityService = mock(AiSecurityService.class);
 
-        ingestionService = new DocumentIngestionService(vectorRepository, embeddingService);
+        ingestionService = new DocumentIngestionService(
+                vectorRepository,
+                embeddingService,
+                java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()
+        );
         ragService = new RagService(vectorRepository, llmProvider, securityService, embeddingService);
         controller = new AiKnowledgeController(ingestionService, ragService, securityService);
     }

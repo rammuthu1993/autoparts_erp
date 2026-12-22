@@ -16,28 +16,4 @@ public record UserResponse(
         Set<String> roles,
         Instant createdAt,
         Instant updatedAt
-) {
-    public UserResponse(
-            UUID uuid,
-            String username,
-            String email,
-            boolean emailVerified,
-            boolean enabled,
-            Set<String> roles,
-            Instant createdAt,
-            Instant updatedAt
-    ) {
-        this(uuid, username, email, emailVerified, enabled, 0, null, false, roles, createdAt, updatedAt);
-    }
-
-    public UserResponse(
-            UUID uuid,
-            String username,
-            boolean enabled,
-            Set<String> roles,
-            Instant createdAt,
-            Instant updatedAt
-    ) {
-        this(uuid, username, null, false, enabled, 0, null, false, roles, createdAt, updatedAt);
-    }
-}
+) {}

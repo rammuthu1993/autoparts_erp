@@ -52,21 +52,6 @@ public class AiOrchestrator {
     private final ObjectMapper objectMapper;
     private static final Logger log = LoggerFactory.getLogger(AiOrchestrator.class);
 
-    public AiOrchestrator(
-            AiSecurityService security,
-            ConversationService conversationService,
-            QuestionUnderstandingService understandingService,
-            ToolSelectionService toolSelectionService,
-            ToolExecutionService toolExecutionService,
-            RagService ragService,
-            LlmProviderService llmProvider,
-            ResponseService responseService,
-            ObjectMapper objectMapper
-    ) {
-        this(security, conversationService, new ConversationContextResolver(), understandingService,
-                toolSelectionService, toolExecutionService, ragService, llmProvider, responseService, objectMapper);
-    }
-
     @Autowired
     public AiOrchestrator(
             AiSecurityService security,

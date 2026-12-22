@@ -71,17 +71,6 @@ public class UserServiceImpl implements UserService {
         this.permissionRepository = permissionRepository;
     }
 
-    public UserServiceImpl(
-            UserManagementRepository repository,
-            PasswordEncoder passwordEncoder,
-            AuditLogService auditLogService,
-            CurrentUserService currentUserService,
-            RefreshTokenService refreshTokenService,
-            UserRepository userRepository
-    ) {
-        this(repository, passwordEncoder, auditLogService, currentUserService, refreshTokenService, userRepository, null, null);
-    }
-
     // =========================================================
     // CREATE USER
     // =========================================================

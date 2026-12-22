@@ -52,14 +52,6 @@ public class RagService {
     @Value("${app.ai.rag.min-similarity-threshold:0.25}")
     private double minSimilarityThreshold = 0.25;
 
-    public RagService(
-            VectorRepository vectorRepository,
-            LlmProviderService llmProvider,
-            AiSecurityService security
-    ) {
-        this(vectorRepository, llmProvider, security, null);
-    }
-
     @Autowired
     public RagService(
             VectorRepository vectorRepository,

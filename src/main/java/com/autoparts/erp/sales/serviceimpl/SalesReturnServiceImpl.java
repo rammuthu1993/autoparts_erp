@@ -82,17 +82,6 @@ public class SalesReturnServiceImpl implements SalesReturnService {
         this(salesRepository, returnRepository, inventoryService, cashRegisterService, auditLogService, null, null);
     }
 
-    public SalesReturnServiceImpl(
-            SalesRepository salesRepository,
-            SalesReturnRepository returnRepository,
-            InventoryService inventoryService,
-            CashRegisterService cashRegisterService,
-            AuditLogService auditLogService,
-            CurrentUserService currentUserService
-    ) {
-        this(salesRepository, returnRepository, inventoryService, cashRegisterService, auditLogService, currentUserService, null);
-    }
-
     @Autowired
     public SalesReturnServiceImpl(
             SalesRepository salesRepository,
@@ -999,6 +988,10 @@ public class SalesReturnServiceImpl implements SalesReturnService {
                 refund.referenceNumber(),
                 refund.refundDate(),
                 refund.notes(),
+                refund.createdBy(),
+                null,
+                null,
+                null,
                 refund.createdAt()
         );
     }

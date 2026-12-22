@@ -65,7 +65,7 @@ class RefreshTokenLifecycleAndCookieTest {
     void validRefreshRotatesTokenAndPreservesFamily() {
         RefreshTokenRepository repo = mock(RefreshTokenRepository.class);
         CustomUserDetailsService userDetailsService = mock(CustomUserDetailsService.class);
-        RefreshTokenServiceImpl service = new RefreshTokenServiceImpl(repo, userDetailsService, jwtService(), 604800);
+        RefreshTokenServiceImpl service = new RefreshTokenServiceImpl(repo, userDetailsService, jwtService(), 604800, 172800, 518400);
 
         UUID family = UUID.randomUUID();
         RefreshToken existing = new RefreshToken(10L, 1L, "alice", "hash", family, Instant.now().plusSeconds(3600), null);
@@ -88,7 +88,7 @@ class RefreshTokenLifecycleAndCookieTest {
     void reusedRevokedTokenRevokesEntireFamily() {
         RefreshTokenRepository repo = mock(RefreshTokenRepository.class);
         CustomUserDetailsService userDetailsService = mock(CustomUserDetailsService.class);
-        RefreshTokenServiceImpl service = new RefreshTokenServiceImpl(repo, userDetailsService, jwtService(), 604800);
+        RefreshTokenServiceImpl service = new RefreshTokenServiceImpl(repo, userDetailsService, jwtService(), 604800, 172800, 518400);
 
         UUID family = UUID.randomUUID();
         RefreshToken revoked = new RefreshToken(10L, 1L, "alice", "hash", family,
@@ -105,7 +105,7 @@ class RefreshTokenLifecycleAndCookieTest {
     void expiredRefreshTokenRevokesFamilyAndFails() {
         RefreshTokenRepository repo = mock(RefreshTokenRepository.class);
         CustomUserDetailsService userDetailsService = mock(CustomUserDetailsService.class);
-        RefreshTokenServiceImpl service = new RefreshTokenServiceImpl(repo, userDetailsService, jwtService(), 604800);
+        RefreshTokenServiceImpl service = new RefreshTokenServiceImpl(repo, userDetailsService, jwtService(), 604800, 172800, 518400);
 
         UUID family = UUID.randomUUID();
         RefreshToken expired = new RefreshToken(10L, 1L, "alice", "hash", family,
@@ -122,7 +122,7 @@ class RefreshTokenLifecycleAndCookieTest {
     void sessionPastAbsoluteExpiryIsRejectedAndFamilyRevoked() {
         RefreshTokenRepository repo = mock(RefreshTokenRepository.class);
         CustomUserDetailsService userDetailsService = mock(CustomUserDetailsService.class);
-        RefreshTokenServiceImpl service = new RefreshTokenServiceImpl(repo, userDetailsService, jwtService(), 604800);
+        RefreshTokenServiceImpl service = new RefreshTokenServiceImpl(repo, userDetailsService, jwtService(), 604800, 172800, 518400);
         UUID family = UUID.randomUUID();
         RefreshToken expired = new RefreshToken(10L, 1L, "alice", "hash", family,
                 Instant.now().plusSeconds(3600), null, Instant.now(), Instant.now().minusSeconds(1));
@@ -138,7 +138,7 @@ class RefreshTokenLifecycleAndCookieTest {
     void sessionPastIdleDeadlineIsRejectedAndFamilyRevoked() {
         RefreshTokenRepository repo = mock(RefreshTokenRepository.class);
         CustomUserDetailsService userDetailsService = mock(CustomUserDetailsService.class);
-        RefreshTokenServiceImpl service = new RefreshTokenServiceImpl(repo, userDetailsService, jwtService(), 604800);
+        RefreshTokenServiceImpl service = new RefreshTokenServiceImpl(repo, userDetailsService, jwtService(), 604800, 172800, 518400);
         UUID family = UUID.randomUUID();
         RefreshToken idle = new RefreshToken(10L, 1L, "alice", "hash", family,
                 Instant.now().plusSeconds(3600), null, Instant.now().minusSeconds(172801), Instant.now().plusSeconds(3600));
@@ -154,7 +154,7 @@ class RefreshTokenLifecycleAndCookieTest {
     void disabledUserAccountRevokesFamilyOnRefresh() {
         RefreshTokenRepository repo = mock(RefreshTokenRepository.class);
         CustomUserDetailsService userDetailsService = mock(CustomUserDetailsService.class);
-        RefreshTokenServiceImpl service = new RefreshTokenServiceImpl(repo, userDetailsService, jwtService(), 604800);
+        RefreshTokenServiceImpl service = new RefreshTokenServiceImpl(repo, userDetailsService, jwtService(), 604800, 172800, 518400);
 
         UUID family = UUID.randomUUID();
         RefreshToken active = new RefreshToken(10L, 1L, "alice", "hash", family,
@@ -173,7 +173,7 @@ class RefreshTokenLifecycleAndCookieTest {
     void concurrentRefreshLossReturnsEmptyWithoutInsertingDuplicate() {
         RefreshTokenRepository repo = mock(RefreshTokenRepository.class);
         CustomUserDetailsService userDetailsService = mock(CustomUserDetailsService.class);
-        RefreshTokenServiceImpl service = new RefreshTokenServiceImpl(repo, userDetailsService, jwtService(), 604800);
+        RefreshTokenServiceImpl service = new RefreshTokenServiceImpl(repo, userDetailsService, jwtService(), 604800, 172800, 518400);
 
         UUID family = UUID.randomUUID();
         RefreshToken active = new RefreshToken(10L, 1L, "alice", "hash", family,

@@ -58,12 +58,6 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
 		this.absoluteSessionLifetime = Duration.ofSeconds(absoluteTimeoutSeconds);
 	}
 
-	/** Backward-compatible constructor for unit tests and existing direct instantiation. */
-	public RefreshTokenServiceImpl(RefreshTokenRepository repository, CustomUserDetailsService userDetailsService,
-			JwtService jwtService, long expirationSeconds) {
-		this(repository, userDetailsService, jwtService, expirationSeconds, 172800, 518400);
-	}
-
 	/**
 	 * Creates the initial refresh token after login.
 	 */

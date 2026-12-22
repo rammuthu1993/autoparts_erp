@@ -55,7 +55,7 @@ class SalesReturnWorkflowTest {
         currentUserService = mock(CurrentUserService.class);
         service = new SalesReturnServiceImpl(
                 salesRepository, returnRepository, inventoryService,
-                cashRegisterService, auditLogService, currentUserService
+                cashRegisterService, auditLogService, currentUserService, null
         );
         when(currentUserService.getCurrentUserId()).thenReturn(1L);
     }

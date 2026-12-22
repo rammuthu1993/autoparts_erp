@@ -44,10 +44,6 @@ public class ClientIpResolver {
         this.trustedProxies = parseTrustedProxies(trustedProxiesConfig);
     }
 
-    public ClientIpResolver(boolean trustForwardedHeaders) {
-        this(trustForwardedHeaders, "127.0.0.1,::1");
-    }
-
     /**
      * Resolves the originating client IP address.
      *
