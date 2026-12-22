@@ -1,5 +1,8 @@
 package com.autoparts.erp.inventory.dto;
 
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -35,10 +38,15 @@ public final class NewProductEnquiryDtos {
             String imageContentType
     ) {}
 
+    public record UpdateStatusRequest(
+            @NotBlank @Size(max = 30) String status
+    ) {}
+
     public record Response(
             UUID uuid,
             String referenceNumber,
             String title,
+            String status,
             String notes,
             String createdBy,
             Instant createdAt,

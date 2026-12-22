@@ -7,6 +7,7 @@ import com.autoparts.erp.inventory.repository.NewProductEnquiryRepository;
 import com.autoparts.erp.inventory.repository.NewProductEnquiryRepository.ImagePayload;
 import com.autoparts.erp.inventory.service.NewProductEnquiryPdfService;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.validation.Valid;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -75,6 +76,14 @@ public class NewProductEnquiryController {
         SaveEnquiryMetadata meta = parseAndValidate(metadataJson);
         Map<String, ImagePayload> images = extractImages(request);
         return repository.update(uuid, meta, images);
+    }
+
+    @RequiresPermission("INVENTORY.VIEW")
+    @PatchMapping("/{uuid}/status")
+    public Response updateStatus(@PathVariable UUID uuid, @Valid @RequestBody UpdateStatusRequest req) {
+        repository.findByUuid(uuid)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "New product enquiry not found."));
+        return repository.updateStatus(uuid, req.status());
     }
 
     @RequiresPermission("INVENTORY.VIEW")
@@ -154,6 +163,7 @@ public class NewProductEnquiryController {
                 meta.editingUuid(),
                 "NPE-PREVIEW",
                 meta.title() != null && !meta.title().isBlank() ? meta.title().trim() : "New Product Enquiry",
+                "DRAFT",
                 meta.notes(),
                 auth != null ? auth.getName() : "Inventory User",
                 Instant.now(),

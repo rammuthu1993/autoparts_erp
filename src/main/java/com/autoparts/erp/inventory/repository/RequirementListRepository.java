@@ -16,7 +16,7 @@ import java.util.*;
 public class RequirementListRepository {
 
     private static final Set<String> VALID_STATUSES = Set.of(
-            "DRAFT", "READY_TO_PURCHASE", "PURCHASED", "CANCELLED"
+            "DRAFT", "READY_TO_PURCHASE", "SHARED", "PURCHASED", "CANCELLED"
     );
 
     private final NamedParameterJdbcTemplate jdbc;
@@ -271,9 +271,14 @@ public class RequirementListRepository {
     }
 
     private String nextReferenceNumber() {
-        Long count = jdbc.queryForObject("SELECT COUNT(*) FROM inventory_requirement_lists", Map.of(), Long.class);
         int year = LocalDate.now().getYear();
-        return String.format("REQ-%d-%04d", year, (count != null ? count : 0L) + 1);
+        String prefix = "REQ-" + year + "-";
+        Long maxSeq = jdbc.queryForObject("""
+                SELECT COALESCE(MAX(CAST(SPLIT_PART(reference_number, '-', 3) AS BIGINT)), 0)
+                FROM inventory_requirement_lists
+                WHERE reference_number LIKE :prefix
+                """, Map.of("prefix", prefix + "%"), Long.class);
+        return String.format("%s%04d", prefix, (maxSeq != null ? maxSeq : 0L) + 1);
     }
 
     private static String normalizeStatus(String raw) {

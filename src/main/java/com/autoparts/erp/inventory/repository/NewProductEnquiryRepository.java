@@ -15,6 +15,8 @@ import java.util.*;
 @Repository
 public class NewProductEnquiryRepository {
 
+    private static final Set<String> VALID_STATUSES = Set.of("DRAFT", "SHARED", "COMPLETED", "CANCELLED");
+
     private final NamedParameterJdbcTemplate jdbc;
 
     public NewProductEnquiryRepository(NamedParameterJdbcTemplate jdbc) {
@@ -54,6 +56,7 @@ public class NewProductEnquiryRepository {
                         rs.getObject("uuid", UUID.class),
                         rs.getString("reference_number"),
                         firstNonBlank(rs.getString("title"), rs.getString("product_name"), "New Product Enquiry"),
+                        rs.getString("status"),
                         rs.getString("notes"),
                         rs.getString("created_by"),
                         toInstant(rs.getTimestamp("created_at")),
@@ -72,6 +75,7 @@ public class NewProductEnquiryRepository {
                         rs.getObject("uuid", UUID.class),
                         rs.getString("reference_number"),
                         firstNonBlank(rs.getString("title"), rs.getString("product_name"), "New Product Enquiry"),
+                        rs.getString("status"),
                         rs.getString("notes"),
                         rs.getString("created_by"),
                         toInstant(rs.getTimestamp("created_at")),
@@ -185,6 +189,20 @@ public class NewProductEnquiryRepository {
         return findByUuid(uuid).orElseThrow();
     }
 
+    @Transactional
+    public Response updateStatus(UUID uuid, String rawStatus) {
+        String status = normalizeStatus(rawStatus);
+        jdbc.update("""
+                UPDATE new_product_enquiries
+                SET status = :status,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE uuid = :uuid
+                """, new MapSqlParameterSource()
+                .addValue("uuid", uuid)
+                .addValue("status", status));
+        return findByUuid(uuid).orElseThrow();
+    }
+
     public int delete(UUID uuid) {
         return jdbc.update(
                 "DELETE FROM new_product_enquiries WHERE uuid = :uuid",
@@ -240,6 +258,7 @@ public class NewProductEnquiryRepository {
             UUID uuid,
             String refNo,
             String title,
+            String status,
             String notes,
             String createdBy,
             Instant createdAt,
@@ -261,13 +280,18 @@ public class NewProductEnquiryRepository {
                 rs.getString("image_filename"),
                 rs.getString("image_content_type")
         ));
-        return new Response(uuid, refNo, title, notes, createdBy, createdAt, updatedAt, items);
+        return new Response(uuid, refNo, title, status != null ? status : "DRAFT", notes, createdBy, createdAt, updatedAt, items);
     }
 
     private String nextReferenceNumber() {
-        Long count = jdbc.queryForObject("SELECT COUNT(*) FROM new_product_enquiries", Map.of(), Long.class);
         int year = LocalDate.now().getYear();
-        return String.format("NPE-%d-%04d", year, (count != null ? count : 0L) + 1);
+        String prefix = "NPE-" + year + "-";
+        Long maxSeq = jdbc.queryForObject("""
+                SELECT COALESCE(MAX(CAST(SPLIT_PART(reference_number, '-', 3) AS BIGINT)), 0)
+                FROM new_product_enquiries
+                WHERE reference_number LIKE :prefix
+                """, Map.of("prefix", prefix + "%"), Long.class);
+        return String.format("%s%04d", prefix, (maxSeq != null ? maxSeq : 0L) + 1);
     }
 
     private static String firstNonBlank(String a, String b, String fallback) {
@@ -284,6 +308,14 @@ public class NewProductEnquiryRepository {
 
     private static Instant toInstant(Timestamp ts) {
         return ts != null ? ts.toInstant() : null;
+    }
+
+    private static String normalizeStatus(String raw) {
+        String s = raw == null ? "DRAFT" : raw.trim().toUpperCase(Locale.ROOT);
+        if (!VALID_STATUSES.contains(s)) {
+            throw new IllegalArgumentException("Invalid enquiry status: " + raw);
+        }
+        return s;
     }
 
     public record ImagePayload(String filename, String contentType, byte[] data) {}
