@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -23,6 +24,7 @@ public class RefreshTokenCookieService {
     private final String sameSite;
     private final String cookiePath;
     private final Set<String> allowedOrigins;
+    private final Set<Pattern> allowedOriginPatterns;
 
     public RefreshTokenCookieService(
             @Value("${app.security.refresh-token.cookie-name:autoparts_refresh_token}") String cookieName,
@@ -37,7 +39,12 @@ public class RefreshTokenCookieService {
         this.cookiePath = cookiePath;
         this.allowedOrigins = Arrays.stream(allowedOrigins.split(","))
                 .map(String::trim)
-                .filter(origin -> !origin.isBlank())
+                .filter(origin -> !origin.isBlank() && !origin.contains("*"))
+                .collect(Collectors.toUnmodifiableSet());
+        this.allowedOriginPatterns = Arrays.stream(allowedOrigins.split(","))
+                .map(String::trim)
+                .filter(origin -> !origin.isBlank() && origin.contains("*"))
+                .map(RefreshTokenCookieService::compileOriginPattern)
                 .collect(Collectors.toUnmodifiableSet());
     }
 
@@ -100,7 +107,8 @@ public class RefreshTokenCookieService {
     }
 
     private boolean isAllowedOrigin(String origin, HttpServletRequest request) {
-        if (allowedOrigins.contains(origin)) {
+        if (allowedOrigins.contains(origin)
+                || allowedOriginPatterns.stream().anyMatch(pattern -> pattern.matcher(origin).matches())) {
             return true;
         }
         String requestOrigin = request.getScheme() + "://" + request.getServerName()
@@ -108,6 +116,20 @@ public class RefreshTokenCookieService {
                 ? ""
                 : ":" + request.getServerPort());
         return requestOrigin.equalsIgnoreCase(origin);
+    }
+
+    private static Pattern compileOriginPattern(String originPattern) {
+        StringBuilder regex = new StringBuilder("^");
+        for (int i = 0; i < originPattern.length(); i++) {
+            char ch = originPattern.charAt(i);
+            if (ch == '*') {
+                regex.append(".*");
+            } else {
+                regex.append(Pattern.quote(String.valueOf(ch)));
+            }
+        }
+        regex.append("$");
+        return Pattern.compile(regex.toString(), Pattern.CASE_INSENSITIVE);
     }
 
     private String extractOrigin(String url) {

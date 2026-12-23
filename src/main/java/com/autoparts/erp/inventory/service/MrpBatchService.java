@@ -93,6 +93,7 @@ public class MrpBatchService {
         repository.upsertReceiptBatch(
                 productId,
                 mrp,
+                purchasePrice,
                 salesPercentage,
                 finalSupplier,
                 purchaseDate != null ? purchaseDate : LocalDate.now(),

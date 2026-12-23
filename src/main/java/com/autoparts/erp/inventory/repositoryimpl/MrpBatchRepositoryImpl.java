@@ -82,6 +82,7 @@ public class MrpBatchRepositoryImpl implements MrpBatchRepository {
     public void upsertReceiptBatch(
             Long productId,
             BigDecimal mrp,
+            BigDecimal purchasePrice,
             BigDecimal salesPercentage,
             String supplierName,
             LocalDate purchaseDate,
@@ -90,13 +91,23 @@ public class MrpBatchRepositoryImpl implements MrpBatchRepository {
     ) {
         jdbc.update("""
                 INSERT INTO inventory_mrp_batches (
-                    uuid, product_id, mrp, sales_percentage, last_supplier_name,
+                    uuid, product_id, mrp, purchase_price, sales_percentage, last_supplier_name,
                     last_purchase_date, last_purchase_id, qty_received, qty_remaining, status
                 ) VALUES (
-                    :uuid, :productId, :mrp, :salesPercentage, :supplierName,
+                    :uuid, :productId, :mrp, :purchasePrice, :salesPercentage, :supplierName,
                     :purchaseDate, :purchaseId, :qty, :qty, 'ACTIVE'
                 )
                 ON CONFLICT (product_id, mrp) DO UPDATE SET
+                    purchase_price = CASE
+                        WHEN EXCLUDED.purchase_price IS NULL THEN inventory_mrp_batches.purchase_price
+                        WHEN inventory_mrp_batches.purchase_price IS NULL OR inventory_mrp_batches.qty_remaining <= 0 THEN EXCLUDED.purchase_price
+                        ELSE ROUND(
+                            ((inventory_mrp_batches.qty_remaining * inventory_mrp_batches.purchase_price)
+                             + (EXCLUDED.qty_remaining * EXCLUDED.purchase_price))
+                            / NULLIF(inventory_mrp_batches.qty_remaining + EXCLUDED.qty_remaining, 0),
+                            2
+                        )
+                    END,
                     qty_received = inventory_mrp_batches.qty_received + EXCLUDED.qty_received,
                     qty_remaining = inventory_mrp_batches.qty_remaining + EXCLUDED.qty_remaining,
                     sales_percentage = COALESCE(EXCLUDED.sales_percentage, inventory_mrp_batches.sales_percentage),
@@ -109,6 +120,7 @@ public class MrpBatchRepositoryImpl implements MrpBatchRepository {
                 .addValue("uuid", UUID.randomUUID())
                 .addValue("productId", productId)
                 .addValue("mrp", mrp)
+                .addValue("purchasePrice", purchasePrice)
                 .addValue("salesPercentage", salesPercentage)
                 .addValue("supplierName", supplierName)
                 .addValue("purchaseDate", purchaseDate)

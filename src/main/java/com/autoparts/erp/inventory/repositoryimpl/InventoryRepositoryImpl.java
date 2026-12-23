@@ -492,12 +492,28 @@ public class InventoryRepositoryImpl implements InventoryRepository {
         String sql = """
             SELECT
                 COUNT(*) AS total_active,
-                COUNT(*) FILTER (WHERE qty > minimum_stock) AS in_stock,
-                COUNT(*) FILTER (WHERE qty > 0 AND qty <= minimum_stock) AS low_stock,
-                COUNT(*) FILTER (WHERE qty <= 0) AS out_of_stock,
-                COALESCE(SUM(GREATEST(qty, 0) * COALESCE(purchase_price, 0)), 0) AS total_purchase_value
-            FROM products
-            WHERE active = TRUE
+                COUNT(*) FILTER (WHERE p.qty > p.minimum_stock) AS in_stock,
+                COUNT(*) FILTER (WHERE p.qty > 0 AND p.qty <= p.minimum_stock) AS low_stock,
+                COUNT(*) FILTER (WHERE p.qty <= 0) AS out_of_stock,
+                COALESCE(SUM(
+                    CASE
+                        WHEN COALESCE(mb.has_active_batch, FALSE) THEN mb.batch_purchase_value
+                        ELSE GREATEST(p.qty, 0) * COALESCE(p.purchase_price, 0)
+                    END
+                ), 0) AS total_purchase_value
+            FROM products p
+            LEFT JOIN (
+                SELECT
+                    b.product_id,
+                    TRUE AS has_active_batch,
+                    COALESCE(SUM(GREATEST(b.qty_remaining, 0) * COALESCE(b.purchase_price, p2.purchase_price, 0)), 0) AS batch_purchase_value
+                FROM inventory_mrp_batches b
+                JOIN products p2 ON p2.id = b.product_id
+                WHERE b.status = 'ACTIVE'
+                  AND b.qty_remaining > 0
+                GROUP BY b.product_id
+            ) mb ON mb.product_id = p.id
+            WHERE p.active = TRUE
             """;
         return jdbcTemplate.queryForObject(sql, new MapSqlParameterSource(), (rs, rowNum) ->
             new InventorySummaryResponse(

@@ -26,6 +26,7 @@ public interface MrpBatchRepository {
     void upsertReceiptBatch(
             Long productId,
             BigDecimal mrp,
+            BigDecimal purchasePrice,
             BigDecimal salesPercentage,
             String supplierName,
             LocalDate purchaseDate,
