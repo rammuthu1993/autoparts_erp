@@ -63,6 +63,7 @@ class MasterCollectionPaginationTest {
                 productRepository,
                 mock(com.autoparts.erp.audit.service.AuditLogService.class),
                 mock(ProductTaxMappingService.class),
+                null,
                 null
         );
 
@@ -132,6 +133,7 @@ class MasterCollectionPaginationTest {
                 productRepository,
                 mock(AuditLogService.class),
                 mock(ProductTaxMappingService.class),
+                null,
                 null
         );
 

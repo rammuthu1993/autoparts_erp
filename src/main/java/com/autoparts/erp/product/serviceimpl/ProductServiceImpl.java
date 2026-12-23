@@ -8,6 +8,7 @@ import com.autoparts.erp.auth.security.annotation.SalesAccess;
 import com.autoparts.erp.common.dto.PageResponse;
 import com.autoparts.erp.common.util.PaginationUtils;
 import com.autoparts.erp.common.exception.ApiException;
+import com.autoparts.erp.inventory.service.MrpBatchService;
 import com.autoparts.erp.product.dto.ProductCreateRequest;
 import com.autoparts.erp.product.dto.ProductResponse;
 import com.autoparts.erp.product.dto.ProductUpdateRequest;
@@ -42,6 +43,7 @@ public class ProductServiceImpl implements ProductService {
     private final AuditLogService auditLogService;
     private final ProductTaxMappingService productTaxMappingService;
     private final TaxRateRepository taxRateRepository;
+    private final MrpBatchService mrpBatchService;
     private com.autoparts.erp.settings.repository.AdminSettingsRepository adminSettingsRepository;
 
     @Autowired(required = false)
@@ -56,12 +58,14 @@ public class ProductServiceImpl implements ProductService {
             ProductRepository repository,
             AuditLogService auditLogService,
             ProductTaxMappingService productTaxMappingService,
-            TaxRateRepository taxRateRepository
+            TaxRateRepository taxRateRepository,
+            @Autowired(required = false) MrpBatchService mrpBatchService
     ) {
         this.repository = repository;
         this.auditLogService = auditLogService;
         this.productTaxMappingService = productTaxMappingService;
         this.taxRateRepository = taxRateRepository;
+        this.mrpBatchService = mrpBatchService;
     }
 
     @Override
@@ -142,6 +146,10 @@ public class ProductServiceImpl implements ProductService {
                             null
                     )
             );
+
+            if (mrpBatchService != null && initialQty.compareTo(BigDecimal.ZERO) > 0) {
+                mrpBatchService.restoreStock(product.id(), initialQty, product.sellingPrice(), "Opening Stock");
+            }
 
             // Re-read after mapping creation so the create response includes GST fields.
             ProductResponse response = findByUuid(product.uuid());
