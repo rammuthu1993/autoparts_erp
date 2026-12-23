@@ -156,8 +156,8 @@ public class RequirementListPdfService {
         cs.setNonStrokingColor(Color.WHITE);
         float ty = y - 15f;
         writeText(cs, fontBold, 8.5f, MARGIN + 4f, ty, "#");
-        writeText(cs, fontBold, 8.5f, MARGIN + 24f, ty, "Product Name");
-        writeText(cs, fontBold, 8.5f, MARGIN + 300f, ty, "Part No.");
+        writeText(cs, fontBold, 8.5f, MARGIN + 24f, ty, "Part No.");
+        writeText(cs, fontBold, 8.5f, MARGIN + 114f, ty, "Product Name");
         writeRightText(cs, fontBold, 8.5f, MARGIN + 420f, ty, "Qty");
         writeText(cs, fontBold, 8.5f, MARGIN + 432f, ty, "Remarks");
         return y - h;
@@ -186,10 +186,10 @@ public class RequirementListPdfService {
         cs.setNonStrokingColor(new Color(30, 41, 59));
         float ty = y - 14f;
         writeText(cs, fontRegular, 8.5f, MARGIN + 4f, ty, String.valueOf(index));
+        writeText(cs, fontRegular, 8.5f, MARGIN + 24f, ty, truncate(str(item.partNo(), "-"), 16));
         for (int i = 0; i < nameLines.size(); i++) {
-            writeText(cs, fontRegular, 8.5f, MARGIN + 24f, ty - (i * 11f), nameLines.get(i));
+            writeText(cs, fontRegular, 8.5f, MARGIN + 114f, ty - (i * 11f), nameLines.get(i));
         }
-        writeText(cs, fontRegular, 8.5f, MARGIN + 300f, ty, truncate(str(item.partNo(), "-"), 16));
         writeRightText(cs, fontRegular, 8.5f, MARGIN + 420f, ty, item.requiredQty() != null ? item.requiredQty().stripTrailingZeros().toPlainString() : "1");
         writeText(cs, fontRegular, 8.5f, MARGIN + 432f, ty, truncate(str(item.remarks(), "-"), 18));
         return y - h;

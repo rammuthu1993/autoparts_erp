@@ -149,6 +149,7 @@ public class NewProductEnquiryController {
             if (imgBytes != null) previewImages.put(itemUuid, imgBytes);
             items.add(new ItemResponse(
                     itemUuid,
+                    item.partNo(),
                     item.productName().trim(),
                     item.brandName(),
                     item.categoryName(),

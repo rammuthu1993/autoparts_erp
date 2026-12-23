@@ -102,15 +102,15 @@ public class PersonalDebtRepositoryImpl implements PersonalDebtRepository {
     }
 
     @Override
-    public DebtResponse create(CreateDebtRequest req, Instant givenAt, String username) {
+    public DebtResponse create(CreateDebtRequest req, Instant givenAt, String fundType, String username) {
         UUID uuid = UUID.randomUUID();
         String refNo = nextReferenceNumber();
 
         jdbc.update("""
                 INSERT INTO personal_debts (
-                    uuid, reference_number, person_name, phone, amount, given_at, status, notes, created_by
+                    uuid, reference_number, person_name, phone, amount, given_at, status, notes, fund_type, created_by
                 ) VALUES (
-                    :uuid, :refNo, :personName, :phone, :amount, :givenAt, 'NOT_RECEIVED', :notes, :username
+                    :uuid, :refNo, :personName, :phone, :amount, :givenAt, 'NOT_RECEIVED', :notes, :fundType, :username
                 )
                 """, new MapSqlParameterSource()
                 .addValue("uuid", uuid)
@@ -120,6 +120,7 @@ public class PersonalDebtRepositoryImpl implements PersonalDebtRepository {
                 .addValue("amount", req.amount())
                 .addValue("givenAt", Timestamp.from(givenAt))
                 .addValue("notes", trimOrNull(req.notes()))
+                .addValue("fundType", fundType)
                 .addValue("username", username));
 
         return findByUuid(uuid).orElseThrow();
@@ -170,6 +171,7 @@ public class PersonalDebtRepositoryImpl implements PersonalDebtRepository {
                 rs.getString("status"),
                 toInstant(rs.getTimestamp("received_at")),
                 rs.getString("notes"),
+                rs.getString("fund_type"),
                 rs.getString("created_by"),
                 toInstant(rs.getTimestamp("created_at")),
                 toInstant(rs.getTimestamp("updated_at"))

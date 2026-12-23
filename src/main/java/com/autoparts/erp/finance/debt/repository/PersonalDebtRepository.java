@@ -17,7 +17,7 @@ public interface PersonalDebtRepository {
 
     Optional<DebtResponse> findByUuid(UUID uuid);
 
-    DebtResponse create(CreateDebtRequest req, Instant givenAt, String username);
+    DebtResponse create(CreateDebtRequest req, Instant givenAt, String fundType, String username);
 
     DebtResponse updateStatus(UUID uuid, String status, Instant receivedAt);
 

@@ -56,18 +56,23 @@ public class NewProductEnquiryPdfService {
                     }
 
                     y = drawTableHeader(cs, fontBold, y);
+                    int rowOnPage = 0;
                     while (idx < items.size()) {
                         ItemResponse item = items.get(idx);
                         byte[] imgBytes = item.uuid() != null ? imagesByItemUuid.get(item.uuid()) : null;
                         if (imgBytes != null && imgBytes.length > 0) {
                             imageEntries.add(new ImageEntry(idx + 1, item, imgBytes));
                         }
-                        float rowH = 22f;
-                        if (y - rowH < 56f) {
+                        List<String> nameLines = wrapText(fontRegular, 8.5f, str(item.productName(), ""), 200f);
+                        List<String> notesLines = wrapText(fontRegular, 8f, str(item.notes(), "-"), 140f);
+                        int lineCount = Math.max(nameLines.size(), notesLines.size());
+                        float rowH = Math.max(22f, 10f + lineCount * 11f);
+                        if (rowOnPage > 0 && y - rowH < 56f) {
                             break;
                         }
-                        y = drawRow(cs, fontRegular, idx + 1, item, imgBytes != null && imgBytes.length > 0, y, rowH, idx % 2 == 1);
+                        y = drawRow(cs, fontRegular, idx + 1, item.partNo(), nameLines, notesLines, imgBytes != null && imgBytes.length > 0, y, rowH, rowOnPage % 2 == 1);
                         idx++;
+                        rowOnPage++;
                     }
                     lastY = y;
                 }
@@ -151,11 +156,9 @@ public class NewProductEnquiryPdfService {
                 cs.addRect(MARGIN, y - blockH, CONTENT_WIDTH, blockH);
                 cs.stroke();
 
-                String subtitle = joinParts(str(entry.item().brandName(), ""), str(entry.item().categoryName(), ""));
-                String caption = "#" + entry.index() + " — " + str(entry.item().productName(), "Product")
-                        + (subtitle.isEmpty() ? "" : " (" + subtitle + ")");
+                String caption = "#" + entry.index() + " — " + str(entry.item().productName(), "Product");
                 cs.setNonStrokingColor(new Color(30, 41, 59));
-                writeText(cs, fontBold, 9.5f, MARGIN + 10f, y - 16f, truncate(caption, 85));
+                writeText(cs, fontBold, 9.5f, MARGIN + 10f, y - 16f, truncate(caption, 90));
 
                 if (entry.item().notes() != null && !entry.item().notes().isBlank()) {
                     cs.setNonStrokingColor(new Color(100, 116, 139));
@@ -244,10 +247,9 @@ public class NewProductEnquiryPdfService {
         cs.setNonStrokingColor(Color.WHITE);
         float ty = y - 15f;
         writeText(cs, fontBold, 8.5f, MARGIN + 6f, ty, "#");
-        writeText(cs, fontBold, 8.5f, MARGIN + 26f, ty, "Product Name");
-        writeText(cs, fontBold, 8.5f, MARGIN + 168f, ty, "Brand");
-        writeText(cs, fontBold, 8.5f, MARGIN + 252f, ty, "Category");
-        writeText(cs, fontBold, 8.5f, MARGIN + 338f, ty, "Notes");
+        writeText(cs, fontBold, 8.5f, MARGIN + 26f, ty, "Part No.");
+        writeText(cs, fontBold, 8.5f, MARGIN + 114f, ty, "Product Name");
+        writeText(cs, fontBold, 8.5f, MARGIN + 320f, ty, "Notes");
         writeText(cs, fontBold, 8.5f, MARGIN + 470f, ty, "Image");
         return y - h;
     }
@@ -256,7 +258,9 @@ public class NewProductEnquiryPdfService {
             PDPageContentStream cs,
             PDType1Font fontRegular,
             int index,
-            ItemResponse item,
+            String partNo,
+            List<String> nameLines,
+            List<String> notesLines,
             boolean hasImage,
             float y,
             float h,
@@ -275,12 +279,55 @@ public class NewProductEnquiryPdfService {
         cs.setNonStrokingColor(new Color(30, 41, 59));
         float ty = y - 15f;
         writeText(cs, fontRegular, 8.5f, MARGIN + 6f, ty, String.valueOf(index));
-        writeText(cs, fontRegular, 8.5f, MARGIN + 26f, ty, truncate(str(item.productName(), ""), 26));
-        writeText(cs, fontRegular, 8f, MARGIN + 168f, ty, truncate(str(item.brandName(), "-"), 15));
-        writeText(cs, fontRegular, 8f, MARGIN + 252f, ty, truncate(str(item.categoryName(), "-"), 15));
-        writeText(cs, fontRegular, 8f, MARGIN + 338f, ty, truncate(str(item.notes(), "-"), 23));
+        writeText(cs, fontRegular, 8f, MARGIN + 26f, ty, truncate(str(partNo, "-"), 15));
+        for (int i = 0; i < nameLines.size(); i++) {
+            writeText(cs, fontRegular, 8.5f, MARGIN + 114f, ty - (i * 11f), nameLines.get(i));
+        }
+        for (int i = 0; i < notesLines.size(); i++) {
+            writeText(cs, fontRegular, 8f, MARGIN + 320f, ty - (i * 11f), notesLines.get(i));
+        }
         writeText(cs, fontRegular, 8f, MARGIN + 470f, ty, hasImage ? "See below" : "-");
         return y - h;
+    }
+
+    private static List<String> wrapText(PDType1Font font, float size, String text, float maxWidth) throws IOException {
+        String safe = sanitize(text).trim();
+        if (safe.isEmpty()) {
+            return List.of("");
+        }
+        List<String> lines = new ArrayList<>();
+        String[] words = safe.split("\\s+");
+        StringBuilder current = new StringBuilder();
+        for (String word : words) {
+            String candidate = current.isEmpty() ? word : current + " " + word;
+            if (font.getStringWidth(candidate) / 1000f * size <= maxWidth) {
+                current.setLength(0);
+                current.append(candidate);
+            } else {
+                if (!current.isEmpty()) {
+                    lines.add(current.toString());
+                    current.setLength(0);
+                }
+                if (font.getStringWidth(word) / 1000f * size <= maxWidth) {
+                    current.append(word);
+                } else {
+                    StringBuilder chunk = new StringBuilder();
+                    for (int i = 0; i < word.length(); i++) {
+                        char ch = word.charAt(i);
+                        if (font.getStringWidth(chunk.toString() + ch) / 1000f * size > maxWidth && !chunk.isEmpty()) {
+                            lines.add(chunk.toString());
+                            chunk.setLength(0);
+                        }
+                        chunk.append(ch);
+                    }
+                    current.append(chunk);
+                }
+            }
+        }
+        if (!current.isEmpty()) {
+            lines.add(current.toString());
+        }
+        return lines;
     }
 
     private static void writeText(PDPageContentStream cs, PDType1Font font, float size, float x, float y, String text) throws IOException {

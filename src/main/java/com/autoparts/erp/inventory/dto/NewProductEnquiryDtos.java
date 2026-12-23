@@ -13,6 +13,7 @@ public final class NewProductEnquiryDtos {
     public record SaveItemMetadata(
             String key,
             UUID existingItemUuid,
+            String partNo,
             String productName,
             String brandName,
             String categoryName,
@@ -29,6 +30,7 @@ public final class NewProductEnquiryDtos {
 
     public record ItemResponse(
             UUID uuid,
+            String partNo,
             String productName,
             String brandName,
             String categoryName,

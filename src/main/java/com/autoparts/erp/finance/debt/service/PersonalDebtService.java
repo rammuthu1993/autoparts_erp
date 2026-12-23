@@ -1,5 +1,9 @@
 package com.autoparts.erp.finance.debt.service;
 
+import com.autoparts.erp.cashregister.enums.CashMovementSourceType;
+import com.autoparts.erp.cashregister.enums.CashMovementType;
+import com.autoparts.erp.cashregister.enums.FundType;
+import com.autoparts.erp.cashregister.service.CashRegisterService;
 import com.autoparts.erp.common.dto.PageResponse;
 import com.autoparts.erp.finance.debt.dto.PersonalDebtDtos.CreateDebtRequest;
 import com.autoparts.erp.finance.debt.dto.PersonalDebtDtos.DebtResponse;
@@ -8,6 +12,7 @@ import com.autoparts.erp.finance.debt.repository.PersonalDebtRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.Set;
@@ -17,11 +22,14 @@ import java.util.UUID;
 public class PersonalDebtService {
 
     private static final Set<String> VALID_STATUSES = Set.of("NOT_RECEIVED", "RECEIVED");
+    private static final Set<String> VALID_FUND_TYPES = Set.of("NONE", "PETTY_CASH", "ACCOUNT");
 
     private final PersonalDebtRepository repository;
+    private final CashRegisterService cashRegisterService;
 
-    public PersonalDebtService(PersonalDebtRepository repository) {
+    public PersonalDebtService(PersonalDebtRepository repository, CashRegisterService cashRegisterService) {
         this.repository = repository;
+        this.cashRegisterService = cashRegisterService;
     }
 
     public PageResponse<DebtResponse> listPaged(String status, String search, int page, int size) {
@@ -35,12 +43,21 @@ public class PersonalDebtService {
     @Transactional
     public DebtResponse create(CreateDebtRequest req, String username) {
         Instant givenAt = req.givenAt() != null ? req.givenAt() : Instant.now();
-        return repository.create(req, givenAt, username);
+        String fundType = resolveFundType(req.fundType());
+        DebtResponse created = repository.create(req, givenAt, fundType, username);
+        recordCashMovement(
+                fundType,
+                CashMovementType.OUT,
+                CashMovementSourceType.MANUAL,
+                created.amount(),
+                "People Debt Given (" + created.referenceNumber() + "): " + created.personName()
+        );
+        return created;
     }
 
     @Transactional
     public DebtResponse updateStatus(UUID uuid, String rawStatus, Instant rawReceivedAt) {
-        repository.findByUuid(uuid)
+        DebtResponse existing = repository.findByUuid(uuid)
                 .orElseThrow(() -> new IllegalArgumentException("Debt record not found."));
         String status = rawStatus == null ? "" : rawStatus.trim().toUpperCase(Locale.ROOT);
         if (!VALID_STATUSES.contains(status)) {
@@ -49,11 +66,78 @@ public class PersonalDebtService {
         Instant receivedAt = "RECEIVED".equals(status)
                 ? (rawReceivedAt != null ? rawReceivedAt : Instant.now())
                 : null;
-        return repository.updateStatus(uuid, status, receivedAt);
+        DebtResponse updated = repository.updateStatus(uuid, status, receivedAt);
+
+        if (!existing.status().equals(status)) {
+            if ("RECEIVED".equals(status)) {
+                recordCashMovement(
+                        existing.fundType(),
+                        CashMovementType.IN,
+                        CashMovementSourceType.MANUAL,
+                        existing.amount(),
+                        "People Debt Received (" + existing.referenceNumber() + "): " + existing.personName()
+                );
+            } else {
+                recordCashMovement(
+                        existing.fundType(),
+                        CashMovementType.OUT,
+                        CashMovementSourceType.ADJUSTMENT,
+                        existing.amount(),
+                        "People Debt Reverted to Not Received (" + existing.referenceNumber() + "): " + existing.personName()
+                );
+            }
+        }
+        return updated;
     }
 
     @Transactional
     public boolean delete(UUID uuid) {
-        return repository.delete(uuid) > 0;
+        DebtResponse existing = repository.findByUuid(uuid).orElse(null);
+        if (existing == null) {
+            return false;
+        }
+        int deleted = repository.delete(uuid);
+        if (deleted > 0 && "NOT_RECEIVED".equals(existing.status())) {
+            recordCashMovement(
+                    existing.fundType(),
+                    CashMovementType.IN,
+                    CashMovementSourceType.ADJUSTMENT,
+                    existing.amount(),
+                    "People Debt Deleted (" + existing.referenceNumber() + "): " + existing.personName()
+            );
+        }
+        return deleted > 0;
+    }
+
+    private String resolveFundType(String rawFundType) {
+        if (rawFundType == null || rawFundType.isBlank()) {
+            return "NONE";
+        }
+        String normalized = rawFundType.trim().toUpperCase(Locale.ROOT);
+        if (!VALID_FUND_TYPES.contains(normalized)) {
+            throw new IllegalArgumentException("Cash flow option must be NONE, PETTY_CASH, or ACCOUNT.");
+        }
+        return normalized;
+    }
+
+    private void recordCashMovement(
+            String fundType,
+            CashMovementType movementType,
+            CashMovementSourceType sourceType,
+            BigDecimal amount,
+            String description
+    ) {
+        if (fundType == null || "NONE".equalsIgnoreCase(fundType) || amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
+            return;
+        }
+        FundType targetFund = FundType.valueOf(fundType.toUpperCase(Locale.ROOT));
+        cashRegisterService.recordTransactionMovement(
+                targetFund,
+                movementType,
+                sourceType,
+                UUID.randomUUID(),
+                amount,
+                description
+        );
     }
 }

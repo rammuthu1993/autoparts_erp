@@ -17,7 +17,8 @@ public final class PersonalDebtDtos {
             @Size(max = 30) String phone,
             @NotNull @DecimalMin("0.01") BigDecimal amount,
             Instant givenAt,
-            @Size(max = 500) String notes
+            @Size(max = 500) String notes,
+            @Size(max = 20) String fundType
     ) {}
 
     public record UpdateStatusRequest(
@@ -35,6 +36,7 @@ public final class PersonalDebtDtos {
             String status,
             Instant receivedAt,
             String notes,
+            String fundType,
             String createdBy,
             Instant createdAt,
             Instant updatedAt

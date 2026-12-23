@@ -233,15 +233,16 @@ public class NewProductEnquiryRepository {
             UUID itemUuid = item.existingItemUuid() != null ? item.existingItemUuid() : UUID.randomUUID();
             jdbc.update("""
                     INSERT INTO new_product_enquiry_items (
-                        uuid, enquiry_id, product_name, brand_name, category_name, notes,
+                        uuid, enquiry_id, part_no, product_name, brand_name, category_name, notes,
                         image_filename, image_content_type, image_data, sort_order
                     ) VALUES (
-                        :uuid, :enquiryId, :productName, :brandName, :categoryName, :notes,
+                        :uuid, :enquiryId, :partNo, :productName, :brandName, :categoryName, :notes,
                         :imageFilename, :imageContentType, :imageData, :sortOrder
                     )
                     """, new MapSqlParameterSource()
                     .addValue("uuid", itemUuid)
                     .addValue("enquiryId", enquiryId)
+                    .addValue("partNo", trimOrNull(item.partNo()))
                     .addValue("productName", item.productName().trim())
                     .addValue("brandName", trimOrNull(item.brandName()))
                     .addValue("categoryName", trimOrNull(item.categoryName()))
@@ -265,13 +266,14 @@ public class NewProductEnquiryRepository {
             Instant updatedAt
     ) {
         List<ItemResponse> items = jdbc.query("""
-                SELECT uuid, product_name, brand_name, category_name, notes,
+                SELECT uuid, part_no, product_name, brand_name, category_name, notes,
                        (image_data IS NOT NULL) AS has_image, image_filename, image_content_type
                 FROM new_product_enquiry_items
                 WHERE enquiry_id = :enquiryId
                 ORDER BY sort_order ASC, id ASC
                 """, new MapSqlParameterSource("enquiryId", id), (rs, rowNum) -> new ItemResponse(
                 rs.getObject("uuid", UUID.class),
+                rs.getString("part_no"),
                 rs.getString("product_name"),
                 rs.getString("brand_name"),
                 rs.getString("category_name"),

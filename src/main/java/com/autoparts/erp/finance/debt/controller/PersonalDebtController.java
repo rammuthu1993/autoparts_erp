@@ -49,7 +49,11 @@ public class PersonalDebtController {
     @ResponseStatus(HttpStatus.CREATED)
     public DebtResponse create(@Valid @RequestBody CreateDebtRequest req, Authentication auth) {
         String actor = auth != null ? auth.getName() : "system";
-        return service.create(req, actor);
+        try {
+            return service.create(req, actor);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
+        }
     }
 
     @AdminOrManager
