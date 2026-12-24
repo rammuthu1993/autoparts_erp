@@ -4,6 +4,7 @@ import com.autoparts.erp.common.dto.PageResponse;
 import com.autoparts.erp.finance.debt.dto.PersonalDebtDtos.CreateDebtRequest;
 import com.autoparts.erp.finance.debt.dto.PersonalDebtDtos.DebtResponse;
 import com.autoparts.erp.finance.debt.dto.PersonalDebtDtos.DebtSummary;
+import com.autoparts.erp.finance.debt.dto.PersonalDebtDtos.UpdateDebtRequest;
 import com.autoparts.erp.finance.debt.repository.PersonalDebtRepository;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -123,6 +124,29 @@ public class PersonalDebtRepositoryImpl implements PersonalDebtRepository {
                 .addValue("fundType", fundType)
                 .addValue("username", username));
 
+        return findByUuid(uuid).orElseThrow();
+    }
+
+    @Override
+    public DebtResponse update(UUID uuid, UpdateDebtRequest req, Instant givenAt, String fundType) {
+        jdbc.update("""
+                UPDATE personal_debts
+                SET person_name = :personName,
+                    phone = :phone,
+                    amount = :amount,
+                    given_at = :givenAt,
+                    notes = :notes,
+                    fund_type = :fundType,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE uuid = :uuid
+                """, new MapSqlParameterSource()
+                .addValue("uuid", uuid)
+                .addValue("personName", req.personName().trim())
+                .addValue("phone", trimOrNull(req.phone()))
+                .addValue("amount", req.amount())
+                .addValue("givenAt", Timestamp.from(givenAt))
+                .addValue("notes", trimOrNull(req.notes()))
+                .addValue("fundType", fundType));
         return findByUuid(uuid).orElseThrow();
     }
 

@@ -4,6 +4,7 @@ import com.autoparts.erp.common.dto.PageResponse;
 import com.autoparts.erp.finance.debt.dto.PersonalDebtDtos.CreateDebtRequest;
 import com.autoparts.erp.finance.debt.dto.PersonalDebtDtos.DebtResponse;
 import com.autoparts.erp.finance.debt.dto.PersonalDebtDtos.DebtSummary;
+import com.autoparts.erp.finance.debt.dto.PersonalDebtDtos.UpdateDebtRequest;
 
 import java.time.Instant;
 import java.util.Optional;
@@ -18,6 +19,8 @@ public interface PersonalDebtRepository {
     Optional<DebtResponse> findByUuid(UUID uuid);
 
     DebtResponse create(CreateDebtRequest req, Instant givenAt, String fundType, String username);
+
+    DebtResponse update(UUID uuid, UpdateDebtRequest req, Instant givenAt, String fundType);
 
     DebtResponse updateStatus(UUID uuid, String status, Instant receivedAt);
 

@@ -10,5 +10,6 @@ public enum CashMovementSourceType {
     CUSTOMER_COLLECTION,
     ADJUSTMENT,
     SUPPLIER_REFUND,
-    FUND_TRANSFER
+    FUND_TRANSFER,
+    PERSONAL_DEBT
 }

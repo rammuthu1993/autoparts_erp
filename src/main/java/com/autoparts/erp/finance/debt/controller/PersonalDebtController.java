@@ -6,6 +6,7 @@ import com.autoparts.erp.common.dto.PageResponse;
 import com.autoparts.erp.finance.debt.dto.PersonalDebtDtos.CreateDebtRequest;
 import com.autoparts.erp.finance.debt.dto.PersonalDebtDtos.DebtResponse;
 import com.autoparts.erp.finance.debt.dto.PersonalDebtDtos.DebtSummary;
+import com.autoparts.erp.finance.debt.dto.PersonalDebtDtos.UpdateDebtRequest;
 import com.autoparts.erp.finance.debt.dto.PersonalDebtDtos.UpdateStatusRequest;
 import com.autoparts.erp.finance.debt.service.PersonalDebtService;
 import jakarta.validation.Valid;
@@ -51,6 +52,20 @@ public class PersonalDebtController {
         String actor = auth != null ? auth.getName() : "system";
         try {
             return service.create(req, actor);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
+        }
+    }
+
+    @AdminOrManager
+    @RequiresPermission("EXPENSES.CREATE")
+    @PutMapping("/{uuid}")
+    public DebtResponse update(
+            @PathVariable UUID uuid,
+            @Valid @RequestBody UpdateDebtRequest req
+    ) {
+        try {
+            return service.update(uuid, req);
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
         }

@@ -8,6 +8,7 @@ import com.autoparts.erp.common.dto.PageResponse;
 import com.autoparts.erp.finance.debt.dto.PersonalDebtDtos.CreateDebtRequest;
 import com.autoparts.erp.finance.debt.dto.PersonalDebtDtos.DebtResponse;
 import com.autoparts.erp.finance.debt.dto.PersonalDebtDtos.DebtSummary;
+import com.autoparts.erp.finance.debt.dto.PersonalDebtDtos.UpdateDebtRequest;
 import com.autoparts.erp.finance.debt.repository.PersonalDebtRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -48,11 +49,60 @@ public class PersonalDebtService {
         recordCashMovement(
                 fundType,
                 CashMovementType.OUT,
-                CashMovementSourceType.MANUAL,
+                CashMovementSourceType.PERSONAL_DEBT,
                 created.amount(),
                 "People Debt Given (" + created.referenceNumber() + "): " + created.personName()
         );
         return created;
+    }
+
+    @Transactional
+    public DebtResponse update(UUID uuid, UpdateDebtRequest req) {
+        DebtResponse existing = repository.findByUuid(uuid)
+                .orElseThrow(() -> new IllegalArgumentException("Debt record not found."));
+        Instant givenAt = req.givenAt() != null ? req.givenAt() : existing.givenAt();
+        String newFundType = resolveFundType(req.fundType());
+        DebtResponse updated = repository.update(uuid, req, givenAt, newFundType);
+
+        if ("NOT_RECEIVED".equals(existing.status())) {
+            String oldFundType = resolveFundType(existing.fundType());
+            if (!oldFundType.equals(newFundType)) {
+                recordCashMovement(
+                        oldFundType,
+                        CashMovementType.IN,
+                        CashMovementSourceType.ADJUSTMENT,
+                        existing.amount(),
+                        "People Debt Reversed on Update (" + existing.referenceNumber() + "): " + existing.personName()
+                );
+                recordCashMovement(
+                        newFundType,
+                        CashMovementType.OUT,
+                        CashMovementSourceType.PERSONAL_DEBT,
+                        updated.amount(),
+                        "People Debt Updated (" + updated.referenceNumber() + "): " + updated.personName()
+                );
+            } else {
+                int cmp = updated.amount().compareTo(existing.amount());
+                if (cmp > 0) {
+                    recordCashMovement(
+                            newFundType,
+                            CashMovementType.OUT,
+                            CashMovementSourceType.PERSONAL_DEBT,
+                            updated.amount().subtract(existing.amount()),
+                            "People Debt Increased (" + updated.referenceNumber() + "): " + updated.personName()
+                    );
+                } else if (cmp < 0) {
+                    recordCashMovement(
+                            newFundType,
+                            CashMovementType.IN,
+                            CashMovementSourceType.ADJUSTMENT,
+                            existing.amount().subtract(updated.amount()),
+                            "People Debt Reduced (" + updated.referenceNumber() + "): " + updated.personName()
+                    );
+                }
+            }
+        }
+        return updated;
     }
 
     @Transactional
@@ -73,7 +123,7 @@ public class PersonalDebtService {
                 recordCashMovement(
                         existing.fundType(),
                         CashMovementType.IN,
-                        CashMovementSourceType.MANUAL,
+                        CashMovementSourceType.PERSONAL_DEBT,
                         existing.amount(),
                         "People Debt Received (" + existing.referenceNumber() + "): " + existing.personName()
                 );

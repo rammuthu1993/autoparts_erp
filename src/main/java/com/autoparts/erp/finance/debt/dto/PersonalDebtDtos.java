@@ -21,6 +21,15 @@ public final class PersonalDebtDtos {
             @Size(max = 20) String fundType
     ) {}
 
+    public record UpdateDebtRequest(
+            @NotBlank @Size(max = 150) String personName,
+            @Size(max = 30) String phone,
+            @NotNull @DecimalMin("0.01") BigDecimal amount,
+            Instant givenAt,
+            @Size(max = 500) String notes,
+            @Size(max = 20) String fundType
+    ) {}
+
     public record UpdateStatusRequest(
             @NotBlank @Size(max = 20) String status,
             Instant receivedAt
