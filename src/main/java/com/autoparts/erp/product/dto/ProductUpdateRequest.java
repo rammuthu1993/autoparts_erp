@@ -20,8 +20,8 @@ public record ProductUpdateRequest(
         @NotBlank(message = "Product name is required")
         @Size(max = 200, message = "Product name cannot exceed 200 characters")
         @Pattern(
-                regexp = "^[a-zA-Z0-9 .,\\*#@&()/\\-]+$",
-                message = "Product name can contain only letters, numbers, spaces, and these special characters: . , * # @ & ( ) / -"
+                regexp = "^[a-zA-Z0-9 .,_\\*#@&()/\\-]+$",
+                message = "Product name can contain only letters, numbers, spaces, and these special characters: . , _ * # @ & ( ) / -"
         )
         String name,
 

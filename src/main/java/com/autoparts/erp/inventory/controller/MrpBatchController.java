@@ -7,6 +7,10 @@ import com.autoparts.erp.inventory.service.MrpBatchService.MrpBatchResponse;
 import com.autoparts.erp.inventory.service.MrpBatchService.MrpBatchSummary;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.NotNull;
+import java.math.BigDecimal;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
@@ -18,6 +22,15 @@ import java.util.UUID;
 public class MrpBatchController {
 
     public record UpdateBatchStatusRequest(@NotBlank String status) {}
+
+    public record UpdateBatchDetailsRequest(
+            @NotNull @DecimalMin(value = "0.00") @Digits(integer = 10, fraction = 2)
+            BigDecimal purchaseRate,
+            @NotNull @DecimalMin(value = "0.01") @Digits(integer = 10, fraction = 2)
+            BigDecimal mrp,
+            @NotNull @DecimalMin(value = "0.000") @Digits(integer = 9, fraction = 3)
+            BigDecimal qtyReceived
+    ) {}
 
     private final MrpBatchService mrpBatchService;
 

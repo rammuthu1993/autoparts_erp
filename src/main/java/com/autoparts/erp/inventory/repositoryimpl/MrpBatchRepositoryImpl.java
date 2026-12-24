@@ -252,7 +252,7 @@ public class MrpBatchRepositoryImpl implements MrpBatchRepository {
         List<MrpBatchResponse> rows = jdbc.query("""
                 SELECT b.uuid, p.uuid AS product_uuid, p.product_code, p.part_no,
                        p.name AS product_name, pb.name AS brand_name, p.unit,
-                       b.mrp, b.sales_percentage, b.last_supplier_name, b.last_purchase_date,
+                       b.mrp, b.purchase_price AS purchase_rate, b.sales_percentage, b.last_supplier_name, b.last_purchase_date,
                        b.qty_received, b.qty_remaining, b.status, b.updated_at
                 FROM inventory_mrp_batches b
                 JOIN products p ON p.id = b.product_id
@@ -292,7 +292,7 @@ public class MrpBatchRepositoryImpl implements MrpBatchRepository {
         List<MrpBatchResponse> rows = jdbc.query("""
                 SELECT b.uuid, p.uuid AS product_uuid, p.product_code, p.part_no,
                        p.name AS product_name, pb.name AS brand_name, p.unit,
-                       b.mrp, b.sales_percentage, b.last_supplier_name, b.last_purchase_date,
+                       b.mrp, b.purchase_price AS purchase_rate, b.sales_percentage, b.last_supplier_name, b.last_purchase_date,
                        b.qty_received, b.qty_remaining, b.status, b.updated_at
                 FROM inventory_mrp_batches b
                 JOIN products p ON p.id = b.product_id
@@ -300,6 +300,70 @@ public class MrpBatchRepositoryImpl implements MrpBatchRepository {
                 WHERE b.uuid = :uuid
                 """, Map.of("uuid", uuid), (rs, rowNum) -> mapBatchResponse(rs));
         return rows.stream().findFirst();
+    }
+
+    @Override
+    public Optional<EditableBatch> lockEditableBatch(UUID uuid) {
+        List<EditableBatch> rows = jdbc.query("""
+                SELECT id, product_id, purchase_price, mrp, qty_received, qty_remaining
+                FROM inventory_mrp_batches
+                WHERE uuid = :uuid
+                FOR UPDATE
+                """, Map.of("uuid", uuid), (rs, rowNum) -> new EditableBatch(
+                rs.getLong("id"),
+                rs.getLong("product_id"),
+                rs.getBigDecimal("purchase_price"),
+                rs.getBigDecimal("mrp"),
+                rs.getBigDecimal("qty_received"),
+                rs.getBigDecimal("qty_remaining")
+        ));
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public boolean existsOtherBatchWithMrp(Long productId, BigDecimal mrp, UUID excludedUuid) {
+        Boolean exists = jdbc.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM inventory_mrp_batches
+                    WHERE product_id = :productId
+                      AND mrp = :mrp
+                      AND uuid <> :uuid
+                )
+                """, new MapSqlParameterSource()
+                .addValue("productId", productId)
+                .addValue("mrp", mrp)
+                .addValue("uuid", excludedUuid), Boolean.class);
+        return Boolean.TRUE.equals(exists);
+    }
+
+    @Override
+    public int updateBatchDetails(
+            UUID uuid,
+            BigDecimal purchaseRate,
+            BigDecimal mrp,
+            BigDecimal qtyReceived,
+            BigDecimal qtyRemaining
+    ) {
+        return jdbc.update("""
+                UPDATE inventory_mrp_batches
+                SET purchase_price = :purchaseRate,
+                    mrp = :mrp,
+                    qty_received = :qtyReceived,
+                    qty_remaining = :qtyRemaining,
+                    status = CASE
+                        WHEN status = 'INACTIVE' THEN 'INACTIVE'
+                        WHEN :qtyRemaining <= 0 THEN 'EXHAUSTED'
+                        ELSE 'ACTIVE'
+                    END,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE uuid = :uuid
+                """, new MapSqlParameterSource()
+                .addValue("uuid", uuid)
+                .addValue("purchaseRate", purchaseRate)
+                .addValue("mrp", mrp)
+                .addValue("qtyReceived", qtyReceived)
+                .addValue("qtyRemaining", qtyRemaining));
     }
 
     @Override
@@ -326,6 +390,7 @@ public class MrpBatchRepositoryImpl implements MrpBatchRepository {
                 rs.getString("brand_name"),
                 rs.getString("unit"),
                 rs.getBigDecimal("mrp"),
+                rs.getBigDecimal("purchase_rate"),
                 rs.getBigDecimal("sales_percentage"),
                 rs.getString("last_supplier_name"),
                 rs.getObject("last_purchase_date", LocalDate.class),

@@ -15,6 +15,15 @@ public interface MrpBatchRepository {
 
     record ActiveBatchRow(long id, BigDecimal qtyRemaining) {}
 
+    record EditableBatch(
+            long id,
+            Long productId,
+            BigDecimal purchaseRate,
+            BigDecimal mrp,
+            BigDecimal qtyReceived,
+            BigDecimal qtyRemaining
+    ) {}
+
     Optional<String> findPurchaseSupplierName(Long purchaseId);
 
     Optional<BigDecimal> findPurchaseProductResolvedMrp(Long purchaseProductId);
@@ -49,6 +58,13 @@ public interface MrpBatchRepository {
     MrpBatchSummary getSummary();
 
     Optional<MrpBatchResponse> findByUuid(UUID uuid);
+
+    Optional<EditableBatch> lockEditableBatch(UUID uuid);
+
+    boolean existsOtherBatchWithMrp(Long productId, BigDecimal mrp, UUID excludedUuid);
+
+    int updateBatchDetails(UUID uuid, BigDecimal purchaseRate, BigDecimal mrp,
+                           BigDecimal qtyReceived, BigDecimal qtyRemaining);
 
     int updateStatus(UUID uuid, String status);
 }

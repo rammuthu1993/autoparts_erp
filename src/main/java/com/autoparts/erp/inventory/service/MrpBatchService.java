@@ -2,6 +2,7 @@ package com.autoparts.erp.inventory.service;
 
 import com.autoparts.erp.common.dto.PageResponse;
 import com.autoparts.erp.inventory.repository.MrpBatchRepository;
+import com.autoparts.erp.audit.service.AuditLogService;
 import com.autoparts.erp.inventory.repository.MrpBatchRepository.ActiveBatchRow;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,6 +40,7 @@ public class MrpBatchService {
             String brandName,
             String unit,
             BigDecimal mrp,
+            BigDecimal purchaseRate,
             BigDecimal salesPercentage,
             String lastSupplierName,
             LocalDate lastPurchaseDate,
@@ -57,9 +59,14 @@ public class MrpBatchService {
     ) {}
 
     private final MrpBatchRepository repository;
+    private final AuditLogService auditLogService;
 
-    public MrpBatchService(MrpBatchRepository repository) {
+    public MrpBatchService(
+            MrpBatchRepository repository,
+            AuditLogService auditLogService
+    ) {
         this.repository = repository;
+        this.auditLogService = auditLogService;
     }
 
     @Transactional
@@ -169,6 +176,81 @@ public class MrpBatchService {
 
     public MrpBatchSummary getSummary() {
         return repository.getSummary();
+    }
+
+    @Transactional
+    public MrpBatchResponse updateBatchDetails(
+            UUID uuid,
+            BigDecimal purchaseRate,
+            BigDecimal mrp,
+            BigDecimal qtyReceived
+    ) {
+        if (uuid == null) {
+            throw new IllegalArgumentException("MRP batch identifier is required.");
+        }
+        if (purchaseRate == null || purchaseRate.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("Purchase rate cannot be negative.");
+        }
+        if (mrp == null || mrp.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("MRP must be greater than zero.");
+        }
+        if (qtyReceived == null || qtyReceived.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("Received quantity cannot be negative.");
+        }
+
+        MrpBatchRepository.EditableBatch existing = repository.lockEditableBatch(uuid)
+                .orElseThrow(() -> new IllegalArgumentException("MRP batch not found."));
+
+        BigDecimal normalizedMrp = mrp.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal normalizedPurchaseRate = purchaseRate.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal normalizedReceived = qtyReceived.setScale(3, RoundingMode.HALF_UP);
+
+        BigDecimal consumedQty = existing.qtyReceived().subtract(existing.qtyRemaining())
+                .max(BigDecimal.ZERO);
+        if (normalizedReceived.compareTo(consumedQty) < 0) {
+            throw new IllegalArgumentException(
+                    "Received quantity cannot be less than already consumed quantity (" +
+                            consumedQty.stripTrailingZeros().toPlainString() + ")."
+            );
+        }
+
+        if (repository.existsOtherBatchWithMrp(existing.productId(), normalizedMrp, uuid)) {
+            throw new IllegalArgumentException(
+                    "Another MRP batch already exists for this product and MRP. Merge or reconcile the batches before changing the MRP."
+            );
+        }
+
+        BigDecimal nextRemaining = existing.qtyRemaining()
+                .add(normalizedReceived.subtract(existing.qtyReceived()));
+        if (nextRemaining.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("The update would result in negative remaining stock.");
+        }
+
+        repository.updateBatchDetails(uuid, normalizedPurchaseRate, normalizedMrp, normalizedReceived, nextRemaining);
+
+        java.util.Map<String, Object> oldValues = new java.util.LinkedHashMap<>();
+        oldValues.put("purchaseRate", existing.purchaseRate());
+        oldValues.put("mrp", existing.mrp());
+        oldValues.put("qtyReceived", existing.qtyReceived());
+        oldValues.put("qtyRemaining", existing.qtyRemaining());
+
+        java.util.Map<String, Object> newValues = new java.util.LinkedHashMap<>();
+        newValues.put("purchaseRate", normalizedPurchaseRate);
+        newValues.put("mrp", normalizedMrp);
+        newValues.put("qtyReceived", normalizedReceived);
+        newValues.put("qtyRemaining", nextRemaining);
+
+        auditLogService.log(
+                "UPDATE",
+                "INVENTORY_MRP_BATCH",
+                uuid.toString(),
+                "Updated purchase rate, MRP and received quantity for an inventory MRP batch.",
+                oldValues,
+                newValues
+        );
+
+        return repository.findByUuid(uuid)
+                .orElseThrow(() -> new IllegalArgumentException("Updated MRP batch could not be loaded."));
     }
 
     @Transactional
