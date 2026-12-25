@@ -24,6 +24,28 @@ public interface MrpBatchRepository {
             BigDecimal qtyRemaining
     ) {}
 
+    record LockedBatch(
+            long id,
+            UUID uuid,
+            Long productId,
+            UUID productUuid,
+            BigDecimal purchaseRate,
+            BigDecimal mrp,
+            BigDecimal qtyReceived,
+            BigDecimal qtyRemaining,
+            String status
+    ) {}
+
+    Optional<Long> findProductIdByBatchUuid(UUID batchUuid);
+
+    Optional<LockedBatch> lockBatchByUuidForUpdate(UUID batchUuid);
+
+    List<LockedBatch> lockProductBatchesForUpdate(Long productId);
+
+    List<MrpBatchResponse> findByProductUuid(UUID productUuid);
+
+    int updateBatchRemainingQtyByUuid(UUID uuid, BigDecimal nextQty);
+
     Optional<String> findPurchaseSupplierName(Long purchaseId);
 
     Optional<BigDecimal> findPurchaseProductResolvedMrp(Long purchaseProductId);

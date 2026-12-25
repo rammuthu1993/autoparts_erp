@@ -6,6 +6,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
+import java.util.UUID;
 
 public record StockAdjustmentRequest(
 
@@ -28,5 +29,11 @@ public record StockAdjustmentRequest(
                 max = 500,
                 message = "Notes cannot exceed 500 characters"
         )
-        String notes
-) {}
+        String notes,
+
+        UUID batchUuid
+) {
+    public StockAdjustmentRequest(BigDecimal quantityChange, String reason, String notes) {
+        this(quantityChange, reason, notes, null);
+    }
+}

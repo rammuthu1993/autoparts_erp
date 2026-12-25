@@ -1,7 +1,13 @@
 package com.autoparts.erp.inventory.controller;
 
+import com.autoparts.erp.auth.security.annotation.AdminOrManager;
 import com.autoparts.erp.auth.security.annotation.RequiresPermission;
 import com.autoparts.erp.common.dto.PageResponse;
+import com.autoparts.erp.inventory.dto.BatchStockAdjustmentRequest;
+import com.autoparts.erp.inventory.dto.BatchStockOperationResponse;
+import com.autoparts.erp.inventory.dto.BatchStockReconciliationRequest;
+import com.autoparts.erp.inventory.dto.ProductBatchReconciliationRequest;
+import com.autoparts.erp.inventory.dto.ProductMrpBatchesResponse;
 import com.autoparts.erp.inventory.service.MrpBatchService;
 import com.autoparts.erp.inventory.service.MrpBatchService.MrpBatchResponse;
 import com.autoparts.erp.inventory.service.MrpBatchService.MrpBatchSummary;
@@ -68,6 +74,42 @@ public class MrpBatchController {
     @GetMapping("/summary")
     public MrpBatchSummary summary() {
         return mrpBatchService.getSummary();
+    }
+
+    @RequiresPermission("INVENTORY.VIEW")
+    @GetMapping("/product/{productUuid}")
+    public ProductMrpBatchesResponse getProductBatches(@PathVariable UUID productUuid) {
+        return mrpBatchService.getProductBatches(productUuid);
+    }
+
+    @AdminOrManager
+    @RequiresPermission("INVENTORY.ADJUST")
+    @PostMapping("/{batchUuid}/adjustments")
+    public BatchStockOperationResponse adjustBatchStock(
+            @PathVariable UUID batchUuid,
+            @Valid @RequestBody BatchStockAdjustmentRequest req
+    ) {
+        return mrpBatchService.adjustBatchStock(batchUuid, req);
+    }
+
+    @AdminOrManager
+    @RequiresPermission("INVENTORY.RECONCILE")
+    @PostMapping("/{batchUuid}/reconcile")
+    public BatchStockOperationResponse reconcileBatchStock(
+            @PathVariable UUID batchUuid,
+            @Valid @RequestBody BatchStockReconciliationRequest req
+    ) {
+        return mrpBatchService.reconcileBatchStock(batchUuid, req);
+    }
+
+    @AdminOrManager
+    @RequiresPermission("INVENTORY.RECONCILE")
+    @PostMapping("/product/{productUuid}/reconcile")
+    public ProductMrpBatchesResponse reconcileProductBatches(
+            @PathVariable UUID productUuid,
+            @Valid @RequestBody ProductBatchReconciliationRequest req
+    ) {
+        return mrpBatchService.reconcileProductBatches(productUuid, req);
     }
 
     @RequiresPermission("INVENTORY.ADJUST")

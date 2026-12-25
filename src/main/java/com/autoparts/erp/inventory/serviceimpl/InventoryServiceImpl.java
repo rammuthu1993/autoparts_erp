@@ -444,6 +444,30 @@ public class InventoryServiceImpl implements InventoryService {
             );
         }
 
+        if (mrpBatchService != null) {
+            UUID targetBatchUuid = request.batchUuid();
+            if (targetBatchUuid == null) {
+                var productBatches = mrpBatchService.getProductBatches(productUuid).batches().stream()
+                        .filter(b -> !"INACTIVE".equalsIgnoreCase(b.status()))
+                        .toList();
+                if (productBatches.size() != 1) {
+                    throw new ApiException(InventoryErrorCode.MRP_BATCH_REQUIRED);
+                }
+                targetBatchUuid = productBatches.get(0).uuid();
+            }
+            String adjustmentType = quantityChange.compareTo(BigDecimal.ZERO) > 0 ? "INCREASE" : "DECREASE";
+            return mrpBatchService.adjustBatchStock(
+                    targetBatchUuid,
+                    new com.autoparts.erp.inventory.dto.BatchStockAdjustmentRequest(
+                            adjustmentType,
+                            quantityChange.abs(),
+                            request.reason(),
+                            request.notes(),
+                            productUuid
+                    )
+            ).productStock();
+        }
+
         String reason = request.reason().trim();
 
         String notes = request.notes() == null
@@ -477,9 +501,6 @@ public class InventoryServiceImpl implements InventoryService {
                 adjustmentId,
                 reason
         );
-        if (mrpBatchService != null) {
-            mrpBatchService.adjustStock(stock.productId(), quantityChange, "Stock Adjustment");
-        }
 
         // Audit manual inventory adjustment.
         auditLogService.log(
@@ -627,7 +648,10 @@ public class InventoryServiceImpl implements InventoryService {
                 stock.quantity(),
                 stock.minimumStock(),
                 stock.unit(),
-                stock.quantity().compareTo(stock.minimumStock()) <= 0
+                stock.quantity().compareTo(stock.minimumStock()) <= 0,
+                stock.brandName(),
+                stock.categoryName(),
+                stock.activeMrpBatchCount()
         );
     }
 
@@ -756,6 +780,28 @@ public class InventoryServiceImpl implements InventoryService {
             throw new ApiException(InventoryErrorCode.INVALID_STOCK_ADJUSTMENT);
         }
 
+        if (mrpBatchService != null) {
+            UUID targetBatchUuid = request.batchUuid();
+            if (targetBatchUuid == null) {
+                var productBatches = mrpBatchService.getProductBatches(productUuid).batches().stream()
+                        .filter(b -> !"INACTIVE".equalsIgnoreCase(b.status()))
+                        .toList();
+                if (productBatches.size() != 1) {
+                    throw new ApiException(InventoryErrorCode.MRP_BATCH_REQUIRED);
+                }
+                targetBatchUuid = productBatches.get(0).uuid();
+            }
+            return mrpBatchService.reconcileBatchStock(
+                    targetBatchUuid,
+                    new com.autoparts.erp.inventory.dto.BatchStockReconciliationRequest(
+                            request.physicalQuantity(),
+                            request.reason(),
+                            request.notes(),
+                            productUuid
+                    )
+            ).productStock();
+        }
+
         InventoryStock stock = repository.findStockByUuidForUpdate(productUuid)
                 .orElseThrow(() -> new ApiException(InventoryErrorCode.INVENTORY_PRODUCT_NOT_FOUND));
 
@@ -780,9 +826,6 @@ public class InventoryServiceImpl implements InventoryService {
                 adjustmentId,
                 "Physical reconciliation (" + reason + "): system=" + systemQty + ", counted=" + physicalQty
         );
-        if (mrpBatchService != null) {
-            mrpBatchService.adjustStock(stock.productId(), delta, "Stock Reconciliation");
-        }
 
         auditLogService.log(
                 "RECONCILE",

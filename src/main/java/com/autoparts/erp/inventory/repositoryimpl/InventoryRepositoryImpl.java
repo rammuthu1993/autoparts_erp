@@ -46,6 +46,9 @@ public class InventoryRepositoryImpl implements InventoryRepository {
     private final RowMapper<InventoryStock> stockRowMapper =
             (rs, rowNum) -> mapStock(rs);
 
+    private final RowMapper<InventoryStock> stockOverviewRowMapper =
+            (rs, rowNum) -> mapStockOverview(rs);
+
     private InventoryStock mapStock(ResultSet rs)
             throws SQLException {
 
@@ -58,6 +61,24 @@ public class InventoryRepositoryImpl implements InventoryRepository {
                 rs.getBigDecimal("quantity"),
                 rs.getBigDecimal("minimum_stock"),
                 rs.getString("unit")
+        );
+    }
+
+    private InventoryStock mapStockOverview(ResultSet rs)
+            throws SQLException {
+
+        return new InventoryStock(
+                rs.getLong("product_id"),
+                rs.getObject("product_uuid", UUID.class),
+                rs.getString("product_code"),
+                rs.getString("part_no"),
+                rs.getString("product_name"),
+                rs.getBigDecimal("quantity"),
+                rs.getBigDecimal("minimum_stock"),
+                rs.getString("unit"),
+                rs.getString("brand_name"),
+                rs.getString("category_name"),
+                rs.getLong("active_mrp_batch_count")
         );
     }
 
@@ -75,13 +96,38 @@ public class InventoryRepositoryImpl implements InventoryRepository {
             WHERE p.active = TRUE
             """;
 
+    private static final String STOCK_OVERVIEW_SELECT = """
+            SELECT
+                p.id AS product_id,
+                p.uuid AS product_uuid,
+                p.product_code,
+                p.part_no,
+                p.name AS product_name,
+                p.qty AS quantity,
+                p.minimum_stock,
+                p.unit,
+                pb.name AS brand_name,
+                pc.name AS category_name,
+                (
+                    SELECT COUNT(*)
+                    FROM inventory_mrp_batches mb
+                    WHERE mb.product_id = p.id
+                      AND mb.status = 'ACTIVE'
+                      AND mb.qty_remaining > 0
+                ) AS active_mrp_batch_count
+            FROM products p
+            LEFT JOIN product_brands pb ON pb.id = p.brand_id
+            LEFT JOIN product_categories pc ON pc.id = p.category_id
+            WHERE p.active = TRUE
+            """;
+
     @Override
     public Optional<InventoryStock> findStockByUuid(UUID productUuid) {
 
         return jdbcTemplate.query(
-                STOCK_SELECT + " AND p.uuid = :productUuid",
+                STOCK_OVERVIEW_SELECT + " AND p.uuid = :productUuid",
                 new MapSqlParameterSource("productUuid", productUuid),
-                stockRowMapper
+                stockOverviewRowMapper
         ).stream().findFirst();
     }
 
@@ -89,9 +135,9 @@ public class InventoryRepositoryImpl implements InventoryRepository {
     public Optional<InventoryStock> findStockById(Long productId) {
 
         return jdbcTemplate.query(
-                STOCK_SELECT + " AND p.id = :productId",
+                STOCK_OVERVIEW_SELECT + " AND p.id = :productId",
                 new MapSqlParameterSource("productId", productId),
-                stockRowMapper
+                stockOverviewRowMapper
         ).stream().findFirst();
     }
 
@@ -136,9 +182,9 @@ public class InventoryRepositoryImpl implements InventoryRepository {
     public List<InventoryStock> findAllStock() {
 
         return jdbcTemplate.query(
-                STOCK_SELECT + " ORDER BY p.name ASC, p.id ASC LIMIT 501",
+                STOCK_OVERVIEW_SELECT + " ORDER BY p.name ASC, p.id ASC LIMIT 501",
                 new MapSqlParameterSource(),
-                stockRowMapper
+                stockOverviewRowMapper
         );
     }
 
@@ -150,7 +196,7 @@ public class InventoryRepositoryImpl implements InventoryRepository {
             String sortBy,
             String sortDir
     ) {
-        StringBuilder sql = new StringBuilder(STOCK_SELECT);
+        StringBuilder sql = new StringBuilder(STOCK_OVERVIEW_SELECT);
         MapSqlParameterSource params = new MapSqlParameterSource();
 
         applyStockSearch(sql, params, search);
@@ -166,7 +212,7 @@ public class InventoryRepositoryImpl implements InventoryRepository {
         params.addValue("limit", Math.max(1, Math.min(limit, 100)));
         params.addValue("offset", Math.max(0, offset));
 
-        return jdbcTemplate.query(sql.toString(), params, stockRowMapper);
+        return jdbcTemplate.query(sql.toString(), params, stockOverviewRowMapper);
     }
 
     @Override
@@ -184,13 +230,13 @@ public class InventoryRepositoryImpl implements InventoryRepository {
     public List<InventoryStock> findLowStock() {
 
         return jdbcTemplate.query(
-                STOCK_SELECT + """
+                STOCK_OVERVIEW_SELECT + """
                          AND p.qty <= p.minimum_stock
                          ORDER BY p.qty ASC, p.name ASC, p.id ASC
                          LIMIT 501
                         """,
                 new MapSqlParameterSource(),
-                stockRowMapper
+                stockOverviewRowMapper
         );
     }
 
@@ -202,7 +248,7 @@ public class InventoryRepositoryImpl implements InventoryRepository {
             String sortBy,
             String sortDir
     ) {
-        StringBuilder sql = new StringBuilder(STOCK_SELECT).append(" AND p.qty <= p.minimum_stock ");
+        StringBuilder sql = new StringBuilder(STOCK_OVERVIEW_SELECT).append(" AND p.qty <= p.minimum_stock ");
         MapSqlParameterSource params = new MapSqlParameterSource();
 
         applyStockSearch(sql, params, search);
@@ -218,7 +264,7 @@ public class InventoryRepositoryImpl implements InventoryRepository {
         params.addValue("limit", Math.max(1, Math.min(limit, 100)));
         params.addValue("offset", Math.max(0, offset));
 
-        return jdbcTemplate.query(sql.toString(), params, stockRowMapper);
+        return jdbcTemplate.query(sql.toString(), params, stockOverviewRowMapper);
     }
 
     @Override
@@ -549,7 +595,7 @@ public class InventoryRepositoryImpl implements InventoryRepository {
             String sortBy,
             String sortDir
     ) {
-        StringBuilder sql = new StringBuilder(STOCK_SELECT);
+        StringBuilder sql = new StringBuilder(STOCK_OVERVIEW_SELECT);
         MapSqlParameterSource params = new MapSqlParameterSource();
 
         applyStockSearch(sql, params, search);
@@ -566,7 +612,7 @@ public class InventoryRepositoryImpl implements InventoryRepository {
         params.addValue("limit", Math.max(1, Math.min(limit, 100)));
         params.addValue("offset", Math.max(0, offset));
 
-        return jdbcTemplate.query(sql.toString(), params, stockRowMapper);
+        return jdbcTemplate.query(sql.toString(), params, stockOverviewRowMapper);
     }
 
     @Override

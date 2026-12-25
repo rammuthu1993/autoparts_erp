@@ -1,9 +1,23 @@
 package com.autoparts.erp.inventory.service;
 
 import com.autoparts.erp.common.dto.PageResponse;
+import com.autoparts.erp.common.exception.ApiException;
+import com.autoparts.erp.inventory.dto.BatchStockAdjustmentRequest;
+import com.autoparts.erp.inventory.dto.BatchStockOperationResponse;
+import com.autoparts.erp.inventory.dto.BatchStockReconciliationRequest;
+import com.autoparts.erp.inventory.dto.InventoryStockResponse;
+import com.autoparts.erp.inventory.dto.ProductBatchReconciliationRequest;
+import com.autoparts.erp.inventory.dto.ProductMrpBatchesResponse;
+import com.autoparts.erp.inventory.enums.InventoryMovementType;
+import com.autoparts.erp.inventory.enums.InventoryReferenceType;
+import com.autoparts.erp.inventory.exception.InventoryErrorCode;
+import com.autoparts.erp.inventory.model.InventoryStock;
+import com.autoparts.erp.inventory.repository.InventoryRepository;
 import com.autoparts.erp.inventory.repository.MrpBatchRepository;
 import com.autoparts.erp.audit.service.AuditLogService;
 import com.autoparts.erp.inventory.repository.MrpBatchRepository.ActiveBatchRow;
+import com.autoparts.erp.inventory.repository.MrpBatchRepository.LockedBatch;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -11,8 +25,15 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -60,13 +81,24 @@ public class MrpBatchService {
 
     private final MrpBatchRepository repository;
     private final AuditLogService auditLogService;
+    private final InventoryRepository inventoryRepository;
 
     public MrpBatchService(
             MrpBatchRepository repository,
             AuditLogService auditLogService
     ) {
+        this(repository, auditLogService, null);
+    }
+
+    @Autowired
+    public MrpBatchService(
+            MrpBatchRepository repository,
+            AuditLogService auditLogService,
+            InventoryRepository inventoryRepository
+    ) {
         this.repository = repository;
         this.auditLogService = auditLogService;
+        this.inventoryRepository = inventoryRepository;
     }
 
     @Transactional
@@ -168,6 +200,403 @@ public class MrpBatchService {
 
     public List<ActiveMrpView> findActiveMrps(Long productId) {
         return repository.findActiveMrps(productId);
+    }
+
+    public ProductMrpBatchesResponse getProductBatches(UUID productUuid) {
+        if (inventoryRepository == null) {
+            throw new IllegalStateException("InventoryRepository is required.");
+        }
+        InventoryStock stock = inventoryRepository.findStockByUuid(productUuid)
+                .orElseThrow(() -> new ApiException(InventoryErrorCode.INVENTORY_PRODUCT_NOT_FOUND));
+        List<MrpBatchResponse> batches = repository.findByProductUuid(productUuid);
+        BigDecimal totalBatchRemaining = batches.stream()
+                .map(MrpBatchResponse::qtyRemaining)
+                .filter(Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        return new ProductMrpBatchesResponse(toStockResponse(stock), batches, totalBatchRemaining);
+    }
+
+    @Transactional
+    public BatchStockOperationResponse adjustBatchStock(UUID batchUuid, BatchStockAdjustmentRequest req) {
+        if (inventoryRepository == null) {
+            throw new IllegalStateException("InventoryRepository is required.");
+        }
+        if (batchUuid == null || req == null) {
+            throw new ApiException(InventoryErrorCode.INVALID_STOCK_ADJUSTMENT);
+        }
+        String type = req.adjustmentType() == null ? "" : req.adjustmentType().trim().toUpperCase(Locale.ROOT);
+        if (!"INCREASE".equals(type) && !"DECREASE".equals(type)) {
+            throw new ApiException(InventoryErrorCode.INVALID_STOCK_ADJUSTMENT);
+        }
+        BigDecimal quantity = req.quantity();
+        if (quantity == null || quantity.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new ApiException(InventoryErrorCode.INVALID_STOCK_QUANTITY);
+        }
+        if (req.reason() == null || req.reason().isBlank()) {
+            throw new ApiException(InventoryErrorCode.INVALID_STOCK_ADJUSTMENT);
+        }
+
+        // Consistent lock order: products -> inventory_mrp_batches
+        Long productId = repository.findProductIdByBatchUuid(batchUuid)
+                .orElseThrow(() -> new ApiException(InventoryErrorCode.MRP_BATCH_NOT_FOUND));
+        InventoryStock productStock = inventoryRepository.findStockByIdForUpdate(productId)
+                .orElseThrow(() -> new ApiException(InventoryErrorCode.INVENTORY_PRODUCT_NOT_FOUND));
+        LockedBatch batch = repository.lockBatchByUuidForUpdate(batchUuid)
+                .orElseThrow(() -> new ApiException(InventoryErrorCode.MRP_BATCH_NOT_FOUND));
+
+        if (req.productUuid() != null && !req.productUuid().equals(batch.productUuid())) {
+            throw new ApiException(InventoryErrorCode.MRP_BATCH_PRODUCT_MISMATCH);
+        }
+        if ("INACTIVE".equalsIgnoreCase(batch.status())) {
+            throw new ApiException(InventoryErrorCode.MRP_BATCH_INACTIVE);
+        }
+
+        BigDecimal normalizedQty = quantity.setScale(3, RoundingMode.HALF_UP);
+        BigDecimal delta = "DECREASE".equals(type) ? normalizedQty.negate() : normalizedQty;
+        BigDecimal batchBefore = batch.qtyRemaining();
+        BigDecimal batchAfter = batchBefore.add(delta);
+        if (batchAfter.compareTo(BigDecimal.ZERO) < 0) {
+            throw new ApiException(InventoryErrorCode.MRP_BATCH_INSUFFICIENT_STOCK);
+        }
+
+        BigDecimal productBefore = productStock.quantity();
+        BigDecimal productAfter = productBefore.add(delta);
+        if (productAfter.compareTo(BigDecimal.ZERO) < 0) {
+            throw new ApiException(InventoryErrorCode.INSUFFICIENT_STOCK);
+        }
+
+        String reason = req.reason().trim();
+        String notes = req.notes() != null && !req.notes().isBlank() ? req.notes().trim() : null;
+
+        repository.updateBatchRemainingQtyByUuid(batchUuid, batchAfter);
+        inventoryRepository.updateProductQuantity(productId, productAfter);
+
+        UUID adjustmentUuid = UUID.randomUUID();
+        Long adjustmentId = inventoryRepository.createAdjustment(
+                adjustmentUuid,
+                reason,
+                notes
+        );
+        String movementNotes = formatBatchMovementNote(batch.mrp(), batchUuid, reason, notes);
+        inventoryRepository.createMovement(
+                UUID.randomUUID(),
+                productId,
+                InventoryMovementType.ADJUSTMENT,
+                InventoryReferenceType.ADJUSTMENT,
+                adjustmentId,
+                delta,
+                productBefore,
+                productAfter,
+                movementNotes
+        );
+
+        Map<String, Object> oldValues = new LinkedHashMap<>();
+        oldValues.put("productUuid", batch.productUuid().toString());
+        oldValues.put("batchUuid", batchUuid.toString());
+        oldValues.put("mrp", batch.mrp());
+        oldValues.put("batchQtyRemaining", batchBefore);
+        oldValues.put("productQty", productBefore);
+
+        Map<String, Object> newValues = new LinkedHashMap<>();
+        newValues.put("adjustmentUuid", adjustmentUuid.toString());
+        newValues.put("adjustmentType", type);
+        newValues.put("quantityChange", delta);
+        newValues.put("batchQtyRemaining", batchAfter);
+        newValues.put("productQty", productAfter);
+        newValues.put("reason", reason);
+        if (notes != null) newValues.put("notes", notes);
+
+        auditLogService.log(
+                "ADJUST",
+                "INVENTORY_MRP_BATCH",
+                batchUuid.toString(),
+                "MRP-wise stock adjustment (" + type + ") for MRP ₹" + batch.mrp().toPlainString(),
+                oldValues,
+                newValues
+        );
+
+        MrpBatchResponse updatedBatch = repository.findByUuid(batchUuid)
+                .orElseThrow(() -> new ApiException(InventoryErrorCode.MRP_BATCH_NOT_FOUND));
+        InventoryStock updatedStock = inventoryRepository.findStockById(productId).orElse(withQuantity(productStock, productAfter));
+        return new BatchStockOperationResponse(
+                updatedBatch,
+                toStockResponse(updatedStock),
+                delta,
+                batchBefore,
+                batchAfter,
+                productBefore,
+                productAfter
+        );
+    }
+
+    @Transactional
+    public BatchStockOperationResponse reconcileBatchStock(UUID batchUuid, BatchStockReconciliationRequest req) {
+        if (inventoryRepository == null) {
+            throw new IllegalStateException("InventoryRepository is required.");
+        }
+        if (batchUuid == null || req == null || req.physicalQuantity() == null
+                || req.physicalQuantity().compareTo(BigDecimal.ZERO) < 0) {
+            throw new ApiException(InventoryErrorCode.INVALID_STOCK_QUANTITY);
+        }
+        if (req.reason() == null || req.reason().isBlank()) {
+            throw new ApiException(InventoryErrorCode.INVALID_STOCK_ADJUSTMENT);
+        }
+
+        Long productId = repository.findProductIdByBatchUuid(batchUuid)
+                .orElseThrow(() -> new ApiException(InventoryErrorCode.MRP_BATCH_NOT_FOUND));
+        InventoryStock productStock = inventoryRepository.findStockByIdForUpdate(productId)
+                .orElseThrow(() -> new ApiException(InventoryErrorCode.INVENTORY_PRODUCT_NOT_FOUND));
+        LockedBatch batch = repository.lockBatchByUuidForUpdate(batchUuid)
+                .orElseThrow(() -> new ApiException(InventoryErrorCode.MRP_BATCH_NOT_FOUND));
+
+        if (req.productUuid() != null && !req.productUuid().equals(batch.productUuid())) {
+            throw new ApiException(InventoryErrorCode.MRP_BATCH_PRODUCT_MISMATCH);
+        }
+        if ("INACTIVE".equalsIgnoreCase(batch.status())) {
+            throw new ApiException(InventoryErrorCode.MRP_BATCH_INACTIVE);
+        }
+
+        BigDecimal batchBefore = batch.qtyRemaining();
+        BigDecimal batchAfter = req.physicalQuantity().setScale(3, RoundingMode.HALF_UP);
+        BigDecimal delta = batchAfter.subtract(batchBefore);
+        BigDecimal productBefore = productStock.quantity();
+        BigDecimal productAfter = productBefore.add(delta);
+
+        if (delta.compareTo(BigDecimal.ZERO) == 0) {
+            MrpBatchResponse currentBatch = repository.findByUuid(batchUuid)
+                    .orElseThrow(() -> new ApiException(InventoryErrorCode.MRP_BATCH_NOT_FOUND));
+            InventoryStock currentStock = inventoryRepository.findStockById(productId).orElse(productStock);
+            return new BatchStockOperationResponse(
+                    currentBatch,
+                    toStockResponse(currentStock),
+                    BigDecimal.ZERO,
+                    batchBefore,
+                    batchAfter,
+                    productBefore,
+                    productBefore
+            );
+        }
+
+        if (productAfter.compareTo(BigDecimal.ZERO) < 0) {
+            throw new ApiException(InventoryErrorCode.INSUFFICIENT_STOCK);
+        }
+
+        String reason = req.reason().trim();
+        String notes = req.notes() != null && !req.notes().isBlank() ? req.notes().trim() : null;
+
+        repository.updateBatchRemainingQtyByUuid(batchUuid, batchAfter);
+        inventoryRepository.updateProductQuantity(productId, productAfter);
+
+        UUID adjustmentUuid = UUID.randomUUID();
+        Long adjustmentId = inventoryRepository.createAdjustment(
+                adjustmentUuid,
+                "RECONCILIATION: " + reason,
+                notes
+        );
+        String movementNotes = formatBatchMovementNote(
+                batch.mrp(),
+                batchUuid,
+                "Reconciliation (" + reason + "): batch " + batchBefore.stripTrailingZeros().toPlainString()
+                        + " -> " + batchAfter.stripTrailingZeros().toPlainString(),
+                notes
+        );
+        inventoryRepository.createMovement(
+                UUID.randomUUID(),
+                productId,
+                InventoryMovementType.RECONCILIATION,
+                InventoryReferenceType.RECONCILIATION,
+                adjustmentId,
+                delta,
+                productBefore,
+                productAfter,
+                movementNotes
+        );
+
+        Map<String, Object> oldValues = new LinkedHashMap<>();
+        oldValues.put("productUuid", batch.productUuid().toString());
+        oldValues.put("batchUuid", batchUuid.toString());
+        oldValues.put("mrp", batch.mrp());
+        oldValues.put("batchQtyRemaining", batchBefore);
+        oldValues.put("productQty", productBefore);
+
+        Map<String, Object> newValues = new LinkedHashMap<>();
+        newValues.put("reconciliationUuid", adjustmentUuid.toString());
+        newValues.put("physicalCount", batchAfter);
+        newValues.put("delta", delta);
+        newValues.put("batchQtyRemaining", batchAfter);
+        newValues.put("productQty", productAfter);
+        newValues.put("reason", reason);
+        if (notes != null) newValues.put("notes", notes);
+
+        auditLogService.log(
+                "RECONCILE",
+                "INVENTORY_MRP_BATCH",
+                batchUuid.toString(),
+                "MRP-wise stock reconciliation for MRP ₹" + batch.mrp().toPlainString(),
+                oldValues,
+                newValues
+        );
+
+        MrpBatchResponse updatedBatch = repository.findByUuid(batchUuid)
+                .orElseThrow(() -> new ApiException(InventoryErrorCode.MRP_BATCH_NOT_FOUND));
+        InventoryStock updatedStock = inventoryRepository.findStockById(productId).orElse(withQuantity(productStock, productAfter));
+        return new BatchStockOperationResponse(
+                updatedBatch,
+                toStockResponse(updatedStock),
+                delta,
+                batchBefore,
+                batchAfter,
+                productBefore,
+                productAfter
+        );
+    }
+
+    @Transactional
+    public ProductMrpBatchesResponse reconcileProductBatches(UUID productUuid, ProductBatchReconciliationRequest req) {
+        if (inventoryRepository == null) {
+            throw new IllegalStateException("InventoryRepository is required.");
+        }
+        if (productUuid == null || req == null || req.items() == null || req.items().isEmpty()) {
+            throw new ApiException(InventoryErrorCode.MRP_BATCH_REQUIRED);
+        }
+        if (req.reason() == null || req.reason().isBlank()) {
+            throw new ApiException(InventoryErrorCode.INVALID_STOCK_ADJUSTMENT);
+        }
+
+        InventoryStock productStock = inventoryRepository.findStockByUuidForUpdate(productUuid)
+                .orElseThrow(() -> new ApiException(InventoryErrorCode.INVENTORY_PRODUCT_NOT_FOUND));
+        List<LockedBatch> allBatches = repository.lockProductBatchesForUpdate(productStock.productId());
+        List<LockedBatch> reconcilableBatches = allBatches.stream()
+                .filter(b -> !"INACTIVE".equalsIgnoreCase(b.status()))
+                .toList();
+
+        if (reconcilableBatches.isEmpty()) {
+            throw new ApiException(InventoryErrorCode.MRP_BATCH_REQUIRED);
+        }
+
+        Map<UUID, BigDecimal> submittedByBatch = new HashMap<>();
+        for (ProductBatchReconciliationRequest.BatchCountItem item : req.items()) {
+            if (item.batchUuid() == null || item.physicalQuantity() == null
+                    || item.physicalQuantity().compareTo(BigDecimal.ZERO) < 0) {
+                throw new ApiException(InventoryErrorCode.INVALID_STOCK_QUANTITY);
+            }
+            if (submittedByBatch.put(item.batchUuid(), item.physicalQuantity().setScale(3, RoundingMode.HALF_UP)) != null) {
+                throw new ApiException(InventoryErrorCode.INVALID_STOCK_ADJUSTMENT);
+            }
+        }
+
+        Set<UUID> expectedUuids = new HashSet<>();
+        for (LockedBatch b : reconcilableBatches) {
+            expectedUuids.add(b.uuid());
+        }
+        if (!submittedByBatch.keySet().equals(expectedUuids)) {
+            throw new ApiException(InventoryErrorCode.MRP_BATCH_REQUIRED);
+        }
+
+        BigDecimal totalDelta = BigDecimal.ZERO;
+        List<Map<String, Object>> batchDiffs = new ArrayList<>();
+        for (LockedBatch batch : reconcilableBatches) {
+            BigDecimal nextQty = submittedByBatch.get(batch.uuid());
+            BigDecimal delta = nextQty.subtract(batch.qtyRemaining());
+            if (delta.compareTo(BigDecimal.ZERO) != 0) {
+                repository.updateBatchRemainingQtyByUuid(batch.uuid(), nextQty);
+                totalDelta = totalDelta.add(delta);
+                Map<String, Object> diff = new LinkedHashMap<>();
+                diff.put("batchUuid", batch.uuid().toString());
+                diff.put("mrp", batch.mrp());
+                diff.put("before", batch.qtyRemaining());
+                diff.put("after", nextQty);
+                diff.put("delta", delta);
+                batchDiffs.add(diff);
+            }
+        }
+
+        if (totalDelta.compareTo(BigDecimal.ZERO) != 0) {
+            BigDecimal productBefore = productStock.quantity();
+            BigDecimal productAfter = productBefore.add(totalDelta);
+            if (productAfter.compareTo(BigDecimal.ZERO) < 0) {
+                throw new ApiException(InventoryErrorCode.INSUFFICIENT_STOCK);
+            }
+            String reason = req.reason().trim();
+            String notes = req.notes() != null && !req.notes().isBlank() ? req.notes().trim() : null;
+            inventoryRepository.updateProductQuantity(productStock.productId(), productAfter);
+            UUID adjustmentUuid = UUID.randomUUID();
+            Long adjustmentId = inventoryRepository.createAdjustment(
+                    adjustmentUuid,
+                    "RECONCILIATION: " + reason,
+                    notes
+            );
+            String movementNotes = "[Product-wide MRP Reconciliation | " + batchDiffs.size() + " batch(es)] "
+                    + reason + (notes != null ? " — " + notes : "");
+            if (movementNotes.length() > 500) {
+                movementNotes = movementNotes.substring(0, 500);
+            }
+            inventoryRepository.createMovement(
+                    UUID.randomUUID(),
+                    productStock.productId(),
+                    InventoryMovementType.RECONCILIATION,
+                    InventoryReferenceType.RECONCILIATION,
+                    adjustmentId,
+                    totalDelta,
+                    productBefore,
+                    productAfter,
+                    movementNotes
+            );
+            auditLogService.log(
+                    "RECONCILE",
+                    "INVENTORY_MRP_BATCH",
+                    productUuid.toString(),
+                    "Product-wide MRP-wise reconciliation (" + reason + ")",
+                    Map.of("productQty", productBefore),
+                    Map.of("productQty", productAfter, "totalDelta", totalDelta, "batches", batchDiffs)
+            );
+        }
+
+        return getProductBatches(productUuid);
+    }
+
+    private static String formatBatchMovementNote(BigDecimal mrp, UUID batchUuid, String reason, String notes) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("[MRP ₹").append(mrp.stripTrailingZeros().toPlainString())
+                .append(" | Batch ").append(batchUuid).append("] ")
+                .append(reason);
+        if (notes != null && !notes.isBlank()) {
+            sb.append(" — ").append(notes);
+        }
+        String result = sb.toString();
+        return result.length() > 500 ? result.substring(0, 500) : result;
+    }
+
+    private static InventoryStock withQuantity(InventoryStock stock, BigDecimal qty) {
+        return new InventoryStock(
+                stock.productId(),
+                stock.productUuid(),
+                stock.productCode(),
+                stock.partNo(),
+                stock.productName(),
+                qty,
+                stock.minimumStock(),
+                stock.unit(),
+                stock.brandName(),
+                stock.categoryName(),
+                stock.activeMrpBatchCount()
+        );
+    }
+
+    private static InventoryStockResponse toStockResponse(InventoryStock stock) {
+        return new InventoryStockResponse(
+                stock.productUuid(),
+                stock.productCode(),
+                stock.partNo(),
+                stock.productName(),
+                stock.quantity(),
+                stock.minimumStock(),
+                stock.unit(),
+                stock.quantity().compareTo(stock.minimumStock()) <= 0,
+                stock.brandName(),
+                stock.categoryName(),
+                stock.activeMrpBatchCount()
+        );
     }
 
     public PageResponse<MrpBatchResponse> listPaged(String status, String search, int page, int size) {

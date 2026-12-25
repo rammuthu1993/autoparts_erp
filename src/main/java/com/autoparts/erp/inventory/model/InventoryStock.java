@@ -11,5 +11,21 @@ public record InventoryStock(
         String productName,
         BigDecimal quantity,
         BigDecimal minimumStock,
-        String unit
-) {}
+        String unit,
+        String brandName,
+        String categoryName,
+        long activeMrpBatchCount
+) {
+    public InventoryStock(
+            Long productId,
+            UUID productUuid,
+            String productCode,
+            String partNo,
+            String productName,
+            BigDecimal quantity,
+            BigDecimal minimumStock,
+            String unit
+    ) {
+        this(productId, productUuid, productCode, partNo, productName, quantity, minimumStock, unit, null, null, 0L);
+    }
+}

@@ -1,6 +1,7 @@
 package com.autoparts.erp.inventory.dto;
 
 import java.math.BigDecimal;
+import java.util.UUID;
 
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
@@ -17,5 +18,11 @@ public record StockReconciliationRequest(
     String reason,
 
     @Size(max = 500, message = "Notes must not exceed 500 characters")
-    String notes
-) {}
+    String notes,
+
+    UUID batchUuid
+) {
+    public StockReconciliationRequest(BigDecimal physicalQuantity, String reason, String notes) {
+        this(physicalQuantity, reason, notes, null);
+    }
+}

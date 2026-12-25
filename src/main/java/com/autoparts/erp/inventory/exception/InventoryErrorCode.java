@@ -33,6 +33,31 @@ public enum InventoryErrorCode implements ApiErrorCodeDefinition {
     INVALID_INVENTORY_PAGINATION(
             HttpStatus.BAD_REQUEST,
             "Invalid inventory pagination parameters"
+    ),
+
+    MRP_BATCH_NOT_FOUND(
+            HttpStatus.NOT_FOUND,
+            "MRP batch not found"
+    ),
+
+    MRP_BATCH_REQUIRED(
+            HttpStatus.BAD_REQUEST,
+            "Explicit MRP batch selection is required for this stock operation"
+    ),
+
+    MRP_BATCH_PRODUCT_MISMATCH(
+            HttpStatus.BAD_REQUEST,
+            "Selected MRP batch does not belong to the specified product"
+    ),
+
+    MRP_BATCH_INSUFFICIENT_STOCK(
+            HttpStatus.BAD_REQUEST,
+            "Selected MRP batch does not have sufficient remaining quantity"
+    ),
+
+    MRP_BATCH_INACTIVE(
+            HttpStatus.BAD_REQUEST,
+            "Selected MRP batch is inactive and cannot be adjusted"
     );
 
     private final HttpStatus status;

@@ -444,6 +444,97 @@ public class MrpBatchRepositoryImpl implements MrpBatchRepository {
                 .addValue("status", status));
     }
 
+    @Override
+    public Optional<Long> findProductIdByBatchUuid(UUID batchUuid) {
+        List<Long> ids = jdbc.queryForList(
+                "SELECT product_id FROM inventory_mrp_batches WHERE uuid = :uuid",
+                Map.of("uuid", batchUuid),
+                Long.class
+        );
+        return ids.stream().findFirst();
+    }
+
+    @Override
+    public Optional<LockedBatch> lockBatchByUuidForUpdate(UUID batchUuid) {
+        List<LockedBatch> rows = jdbc.query("""
+                SELECT b.id, b.uuid, b.product_id, p.uuid AS product_uuid,
+                       b.purchase_price, b.mrp, b.qty_received, b.qty_remaining, b.status
+                FROM inventory_mrp_batches b
+                JOIN products p ON p.id = b.product_id
+                WHERE b.uuid = :uuid
+                FOR UPDATE OF b
+                """, Map.of("uuid", batchUuid), (rs, rowNum) -> new LockedBatch(
+                rs.getLong("id"),
+                rs.getObject("uuid", UUID.class),
+                rs.getLong("product_id"),
+                rs.getObject("product_uuid", UUID.class),
+                rs.getBigDecimal("purchase_price"),
+                rs.getBigDecimal("mrp"),
+                rs.getBigDecimal("qty_received"),
+                rs.getBigDecimal("qty_remaining"),
+                rs.getString("status")
+        ));
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public List<LockedBatch> lockProductBatchesForUpdate(Long productId) {
+        return jdbc.query("""
+                SELECT b.id, b.uuid, b.product_id, p.uuid AS product_uuid,
+                       b.purchase_price, b.mrp, b.qty_received, b.qty_remaining, b.status
+                FROM inventory_mrp_batches b
+                JOIN products p ON p.id = b.product_id
+                WHERE b.product_id = :productId
+                ORDER BY b.id ASC
+                FOR UPDATE OF b
+                """, Map.of("productId", productId), (rs, rowNum) -> new LockedBatch(
+                rs.getLong("id"),
+                rs.getObject("uuid", UUID.class),
+                rs.getLong("product_id"),
+                rs.getObject("product_uuid", UUID.class),
+                rs.getBigDecimal("purchase_price"),
+                rs.getBigDecimal("mrp"),
+                rs.getBigDecimal("qty_received"),
+                rs.getBigDecimal("qty_remaining"),
+                rs.getString("status")
+        ));
+    }
+
+    @Override
+    public List<MrpBatchResponse> findByProductUuid(UUID productUuid) {
+        return jdbc.query("""
+                SELECT b.uuid, p.uuid AS product_uuid, p.product_code, p.part_no,
+                       p.name AS product_name, pb.name AS brand_name, p.unit,
+                       b.mrp, b.purchase_price AS purchase_rate, b.sales_percentage, b.last_supplier_name, b.last_purchase_date,
+                       b.qty_received, b.qty_remaining, b.status, b.updated_at
+                FROM inventory_mrp_batches b
+                JOIN products p ON p.id = b.product_id
+                LEFT JOIN product_brands pb ON pb.id = p.brand_id
+                WHERE p.uuid = :productUuid
+                ORDER BY
+                    CASE b.status WHEN 'ACTIVE' THEN 0 WHEN 'INACTIVE' THEN 1 ELSE 2 END ASC,
+                    b.last_purchase_date DESC NULLS LAST,
+                    b.id DESC
+                """, Map.of("productUuid", productUuid), (rs, rowNum) -> mapBatchResponse(rs));
+    }
+
+    @Override
+    public int updateBatchRemainingQtyByUuid(UUID uuid, BigDecimal nextQty) {
+        return jdbc.update("""
+                UPDATE inventory_mrp_batches
+                SET qty_remaining = :nextQty,
+                    status = CASE
+                        WHEN status = 'INACTIVE' THEN 'INACTIVE'
+                        WHEN :nextQty <= 0 THEN 'EXHAUSTED'
+                        ELSE 'ACTIVE'
+                    END,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE uuid = :uuid
+                """, new MapSqlParameterSource()
+                .addValue("uuid", uuid)
+                .addValue("nextQty", nextQty));
+    }
+
     private static MrpBatchResponse mapBatchResponse(java.sql.ResultSet rs) throws java.sql.SQLException {
         Timestamp updatedTs = rs.getTimestamp("updated_at");
         Instant updatedAt = updatedTs != null ? updatedTs.toInstant() : null;
