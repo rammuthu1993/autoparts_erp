@@ -293,16 +293,19 @@ public class MrpBatchRepositoryImpl implements MrpBatchRepository {
             params.addValue("status", status.trim().toUpperCase());
         }
         if (search != null && !search.isBlank()) {
+            String trimmed = search.trim();
             where.append("""
                      AND (
                         LOWER(p.name) LIKE :pattern
                         OR LOWER(p.product_code) LIKE :pattern
                         OR LOWER(COALESCE(p.part_no, '')) LIKE :pattern
+                        OR p.barcode = :exactSearch
                         OR LOWER(COALESCE(pb.name, '')) LIKE :pattern
                         OR LOWER(COALESCE(b.last_supplier_name, '')) LIKE :pattern
                      )
                     """);
-            params.addValue("pattern", "%" + search.trim().toLowerCase() + "%");
+            params.addValue("pattern", "%" + trimmed.toLowerCase() + "%");
+            params.addValue("exactSearch", trimmed);
         }
 
         Long total = jdbc.queryForObject("""

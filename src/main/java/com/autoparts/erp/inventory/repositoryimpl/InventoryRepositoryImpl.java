@@ -234,8 +234,22 @@ public class InventoryRepositoryImpl implements InventoryRepository {
 
     private void applyStockSearch(StringBuilder sql, MapSqlParameterSource params, String search) {
         if (search != null && !search.isBlank()) {
-            sql.append(" AND (p.name ILIKE :search OR p.product_code ILIKE :search OR p.part_no ILIKE :search)");
-            params.addValue("search", "%" + search.trim() + "%");
+            sql.append("""
+                 AND (
+                     LOWER(p.name) LIKE :searchPattern
+                     OR LOWER(COALESCE(p.part_no, '')) LIKE :searchPattern
+                     OR LOWER(p.product_code) LIKE :searchPattern
+                     OR p.barcode = :exactSearch
+                     OR EXISTS (
+                         SELECT 1 FROM product_brands b
+                         WHERE b.id = p.brand_id
+                           AND LOWER(b.name) LIKE :searchPattern
+                     )
+                 )
+            """);
+            String trimmed = search.trim();
+            params.addValue("searchPattern", "%" + trimmed.toLowerCase(java.util.Locale.ROOT) + "%");
+            params.addValue("exactSearch", trimmed);
         }
     }
 
@@ -1637,15 +1651,18 @@ public class InventoryRepositoryImpl implements InventoryRepository {
             params.addValue("categoryUuid", categoryUuid);
         }
         if (search != null && !search.isBlank()) {
+            String trimmed = search.trim();
             filterWhere.append("""
                      AND (LOWER(product_name) LIKE :search
                           OR LOWER(product_code) LIKE :search
                           OR LOWER(COALESCE(part_no, '')) LIKE :search
+                          OR barcode = :exactSearch
                           OR LOWER(COALESCE(brand_name, '')) LIKE :search
                           OR LOWER(supplier_name) LIKE :search
                           OR LOWER(supplier_code) LIKE :search)
                     """);
-            params.addValue("search", "%" + search.trim().toLowerCase() + "%");
+            params.addValue("search", "%" + trimmed.toLowerCase(java.util.Locale.ROOT) + "%");
+            params.addValue("exactSearch", trimmed);
         }
 
         String orderBy = switch (sortBy != null ? sortBy : "productAsc") {
@@ -1669,6 +1686,7 @@ public class InventoryRepositoryImpl implements InventoryRepository {
                     p.uuid AS product_uuid,
                     p.product_code,
                     p.part_no,
+                    p.barcode,
                     p.name AS product_name,
                     pb.uuid AS brand_uuid,
                     pb.name AS brand_name,
@@ -1703,6 +1721,7 @@ public class InventoryRepositoryImpl implements InventoryRepository {
                     product_uuid,
                     MAX(product_code) AS product_code,
                     MAX(part_no) AS part_no,
+                    MAX(barcode) AS barcode,
                     MAX(product_name) AS product_name,
                     MAX(brand_uuid::text)::uuid AS brand_uuid,
                     MAX(brand_name) AS brand_name,

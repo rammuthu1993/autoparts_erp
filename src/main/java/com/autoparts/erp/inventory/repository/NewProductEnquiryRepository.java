@@ -40,6 +40,7 @@ public class NewProductEnquiryRepository {
                         SELECT 1 FROM new_product_enquiry_items i
                         WHERE i.enquiry_id = e.id
                           AND (LOWER(i.product_name) LIKE :pattern
+                               OR LOWER(COALESCE(i.part_no, '')) LIKE :pattern
                                OR LOWER(COALESCE(i.brand_name, '')) LIKE :pattern
                                OR LOWER(COALESCE(i.category_name, '')) LIKE :pattern)
                     )

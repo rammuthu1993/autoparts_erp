@@ -38,8 +38,28 @@ public class RequirementListRepository {
             params.addValue("status", status.trim());
         }
         if (search != null && !search.isBlank()) {
-            where.append(" AND (LOWER(l.title) LIKE :pattern OR LOWER(l.reference_number) LIKE :pattern)");
-            params.addValue("pattern", "%" + search.trim().toLowerCase() + "%");
+            String trimmed = search.trim();
+            where.append("""
+                     AND (
+                        LOWER(l.title) LIKE :pattern
+                        OR LOWER(l.reference_number) LIKE :pattern
+                        OR EXISTS (
+                            SELECT 1
+                            FROM inventory_requirement_items i
+                            LEFT JOIN products pr ON pr.id = i.product_id
+                            WHERE i.list_id = l.id
+                              AND (
+                                  LOWER(i.display_name) LIKE :pattern
+                                  OR LOWER(COALESCE(i.part_no, '')) LIKE :pattern
+                                  OR LOWER(COALESCE(i.product_code, '')) LIKE :pattern
+                                  OR LOWER(COALESCE(i.brand_name, '')) LIKE :pattern
+                                  OR pr.barcode = :exactSearch
+                              )
+                        )
+                     )
+                    """);
+            params.addValue("pattern", "%" + trimmed.toLowerCase() + "%");
+            params.addValue("exactSearch", trimmed);
         }
 
         Long total = jdbc.queryForObject(

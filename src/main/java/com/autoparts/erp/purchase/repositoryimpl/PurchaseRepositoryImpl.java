@@ -473,8 +473,31 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
             boolean onlyOutstanding
     ) {
         if (search != null && !search.isBlank()) {
-            sql.append(" AND (p.purchase_number ILIKE :search OR s.supplier_name ILIKE :search OR p.supplier_invoice_no ILIKE :search)");
-            params.addValue("search", "%" + search.trim() + "%");
+            String trimmed = search.trim();
+            sql.append("""
+                     AND (
+                         p.purchase_number ILIKE :search
+                         OR s.supplier_name ILIKE :search
+                         OR p.supplier_invoice_no ILIKE :search
+                         OR EXISTS (
+                             SELECT 1
+                             FROM purchase_products pp
+                             JOIN products pr ON pr.id = pp.product_id
+                             LEFT JOIN product_brands pb ON pb.id = pr.brand_id
+                             WHERE pp.purchase_id = p.id
+                               AND (
+                                   LOWER(pr.name) LIKE :searchPattern
+                                   OR LOWER(COALESCE(pr.part_no, '')) LIKE :searchPattern
+                                   OR LOWER(pr.product_code) LIKE :searchPattern
+                                   OR pr.barcode = :exactSearch
+                                   OR LOWER(COALESCE(pb.name, '')) LIKE :searchPattern
+                               )
+                         )
+                     )
+                    """);
+            params.addValue("search", "%" + trimmed + "%");
+            params.addValue("searchPattern", "%" + trimmed.toLowerCase(java.util.Locale.ROOT) + "%");
+            params.addValue("exactSearch", trimmed);
         }
         if (status != null && !status.isBlank()) {
             sql.append(" AND p.status = :status");
