@@ -59,9 +59,8 @@ class MrpBatchServiceTest {
     }
 
     @Test
-    void updateBatchDetails_syncsProductStockWhenReceivedQtyIncreases() {
+    void updateBatchDetails_rejectsDirectQuantityChanges() {
         UUID batchUuid = UUID.randomUUID();
-        UUID productUuid = UUID.randomUUID();
         EditableBatch existing = new EditableBatch(
                 10L, 42L,
                 new BigDecimal("100.00"),
@@ -69,40 +68,24 @@ class MrpBatchServiceTest {
                 new BigDecimal("10.000"),
                 new BigDecimal("6.000")
         );
-        MrpBatchResponse updatedResponse = batchResponse(
-                batchUuid, productUuid, "150.00", "15.000", "11.000", "ACTIVE"
-        );
 
+        when(repository.findProductIdByBatchUuid(batchUuid)).thenReturn(Optional.of(42L));
         when(repository.lockEditableBatch(batchUuid)).thenReturn(Optional.of(existing));
-        when(repository.existsOtherBatchWithMrp(42L, new BigDecimal("150.00"), batchUuid)).thenReturn(false);
-        when(repository.findByUuid(batchUuid)).thenReturn(Optional.of(updatedResponse));
 
-        MrpBatchResponse result = service.updateBatchDetails(
+        assertThrows(IllegalArgumentException.class, () -> service.updateBatchDetails(
                 batchUuid,
                 new BigDecimal("100.00"),
                 new BigDecimal("150.00"),
                 new BigDecimal("15.000")
-        );
+        ));
 
-        assertEquals(new BigDecimal("11.000"), result.qtyRemaining());
-        verify(repository).updateBatchDetails(
-                batchUuid,
-                new BigDecimal("100.00"),
-                new BigDecimal("150.00"),
-                new BigDecimal("15.000"),
-                new BigDecimal("11.000")
-        );
-        verify(repository).addProductStockAndRecordMovement(
-                eq(42L),
-                eq(new BigDecimal("5.000")),
-                anyString()
-        );
+        verify(repository, never()).updateBatchDetails(any(), any(), any(), any(), any());
+        verify(repository, never()).addProductStockAndRecordMovement(any(), any(), anyString());
     }
 
     @Test
-    void updateBatchDetails_syncsProductStockWhenReceivedQtyDecreases() {
+    void updateBatchDetails_rejectsDuplicateMrpForSameProduct() {
         UUID batchUuid = UUID.randomUUID();
-        UUID productUuid = UUID.randomUUID();
         EditableBatch existing = new EditableBatch(
                 10L, 42L,
                 new BigDecimal("100.00"),
@@ -110,30 +93,23 @@ class MrpBatchServiceTest {
                 new BigDecimal("10.000"),
                 new BigDecimal("6.000")
         );
-        MrpBatchResponse updatedResponse = batchResponse(
-                batchUuid, productUuid, "150.00", "7.000", "3.000", "ACTIVE"
-        );
 
+        when(repository.findProductIdByBatchUuid(batchUuid)).thenReturn(Optional.of(42L));
         when(repository.lockEditableBatch(batchUuid)).thenReturn(Optional.of(existing));
-        when(repository.existsOtherBatchWithMrp(42L, new BigDecimal("150.00"), batchUuid)).thenReturn(false);
-        when(repository.findByUuid(batchUuid)).thenReturn(Optional.of(updatedResponse));
+        when(repository.existsOtherBatchWithMrp(42L, new BigDecimal("160.00"), batchUuid)).thenReturn(true);
 
-        service.updateBatchDetails(
+        assertThrows(IllegalArgumentException.class, () -> service.updateBatchDetails(
                 batchUuid,
-                new BigDecimal("100.00"),
-                new BigDecimal("150.00"),
-                new BigDecimal("7.000")
-        );
+                new BigDecimal("105.00"),
+                new BigDecimal("160.00"),
+                null
+        ));
 
-        verify(repository).addProductStockAndRecordMovement(
-                eq(42L),
-                eq(new BigDecimal("-3.000")),
-                anyString()
-        );
+        verify(repository, never()).updateBatchDetails(any(), any(), any(), any(), any());
     }
 
     @Test
-    void updateBatchDetails_doesNotAdjustProductStockWhenReceivedQtyUnchanged() {
+    void updateBatchDetails_updatesPurchaseRateAndMrpWithoutChangingQuantities() {
         UUID batchUuid = UUID.randomUUID();
         UUID productUuid = UUID.randomUUID();
         EditableBatch existing = new EditableBatch(
@@ -147,6 +123,7 @@ class MrpBatchServiceTest {
                 batchUuid, productUuid, "160.00", "10.000", "6.000", "ACTIVE"
         );
 
+        when(repository.findProductIdByBatchUuid(batchUuid)).thenReturn(Optional.of(42L));
         when(repository.lockEditableBatch(batchUuid)).thenReturn(Optional.of(existing));
         when(repository.existsOtherBatchWithMrp(42L, new BigDecimal("160.00"), batchUuid)).thenReturn(false);
         when(repository.findByUuid(batchUuid)).thenReturn(Optional.of(updatedResponse));
@@ -155,9 +132,16 @@ class MrpBatchServiceTest {
                 batchUuid,
                 new BigDecimal("105.00"),
                 new BigDecimal("160.00"),
-                new BigDecimal("10.000")
+                null
         );
 
+        verify(repository).updateBatchDetails(
+                batchUuid,
+                new BigDecimal("105.00"),
+                new BigDecimal("160.00"),
+                new BigDecimal("10.000"),
+                new BigDecimal("6.000")
+        );
         verify(repository, never()).addProductStockAndRecordMovement(
                 eq(42L),
                 any(),

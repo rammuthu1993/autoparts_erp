@@ -141,6 +141,9 @@ public class PurchaseServiceImpl implements PurchaseService {
             taxTotal = taxTotal.add(tax);
             grandTotal = grandTotal.add(taxable).add(tax);
         }
+        if (Boolean.TRUE.equals(request.roundOffEnabled())) {
+            grandTotal = grandTotal.setScale(0, RoundingMode.HALF_UP).setScale(2, RoundingMode.HALF_UP);
+        }
 
         try {
 
@@ -364,6 +367,9 @@ public class PurchaseServiceImpl implements PurchaseService {
             taxTotal = taxTotal.add(tax);
             grandTotal = grandTotal.add(taxable).add(tax);
         }
+        if (Boolean.TRUE.equals(request.roundOffEnabled())) {
+            grandTotal = grandTotal.setScale(0, RoundingMode.HALF_UP).setScale(2, RoundingMode.HALF_UP);
+        }
 
         repository.updateDraftPurchase(uuid, request.supplierId(), invoiceNo, request.purchaseDate(), clean(request.notes()));
         repository.deleteProductsByPurchaseId(existing.id());
@@ -532,6 +538,9 @@ public class PurchaseServiceImpl implements PurchaseService {
             }
         }
 
+        BigDecimal exactTotal = money(purchase.subtotal().subtract(purchase.discountTotal()).add(purchase.taxTotal()));
+        BigDecimal roundOffAmount = money(purchase.grandTotal().subtract(exactTotal));
+
         return new PurchaseResponse(
                 purchase.id(),
                 purchase.uuid(),
@@ -545,6 +554,7 @@ public class PurchaseServiceImpl implements PurchaseService {
                 purchase.subtotal(),
                 purchase.discountTotal(),
                 purchase.taxTotal(),
+                roundOffAmount,
                 purchase.grandTotal(),
                 totalReturnAmount,
                 totalRefundedAmount,

@@ -22,6 +22,7 @@ public record PurchaseResponse(
     BigDecimal subtotal,
     BigDecimal discountTotal,
     BigDecimal taxTotal,
+    BigDecimal roundOffAmount,
     BigDecimal grandTotal,
     BigDecimal totalReturnAmount,
     BigDecimal totalRefundedAmount,

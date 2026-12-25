@@ -708,25 +708,25 @@ public class MrpBatchService {
         if (mrp == null || mrp.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("MRP must be greater than zero.");
         }
-        if (qtyReceived == null || qtyReceived.compareTo(BigDecimal.ZERO) < 0) {
-            throw new IllegalArgumentException("Received quantity cannot be negative.");
+
+        if (inventoryRepository != null) {
+            Long productId = repository.findProductIdByBatchUuid(uuid)
+                    .orElseThrow(() -> new IllegalArgumentException("MRP batch not found."));
+            inventoryRepository.findStockByIdForUpdate(productId);
         }
 
         MrpBatchRepository.EditableBatch existing = repository.lockEditableBatch(uuid)
                 .orElseThrow(() -> new IllegalArgumentException("MRP batch not found."));
 
-        BigDecimal normalizedMrp = mrp.setScale(2, RoundingMode.HALF_UP);
-        BigDecimal normalizedPurchaseRate = purchaseRate.setScale(2, RoundingMode.HALF_UP);
-        BigDecimal normalizedReceived = qtyReceived.setScale(3, RoundingMode.HALF_UP);
-
-        BigDecimal consumedQty = existing.qtyReceived().subtract(existing.qtyRemaining())
-                .max(BigDecimal.ZERO);
-        if (normalizedReceived.compareTo(consumedQty) < 0) {
+        if (qtyReceived != null
+                && qtyReceived.setScale(3, RoundingMode.HALF_UP).compareTo(existing.qtyReceived()) != 0) {
             throw new IllegalArgumentException(
-                    "Received quantity cannot be less than already consumed quantity (" +
-                            consumedQty.stripTrailingZeros().toPlainString() + ")."
+                    "Batch quantities cannot be edited directly. Use Stock Adjustment or Stock Reconciliation to change remaining stock."
             );
         }
+
+        BigDecimal normalizedMrp = mrp.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal normalizedPurchaseRate = purchaseRate.setScale(2, RoundingMode.HALF_UP);
 
         if (repository.existsOtherBatchWithMrp(existing.productId(), normalizedMrp, uuid)) {
             throw new IllegalArgumentException(
@@ -734,38 +734,27 @@ public class MrpBatchService {
             );
         }
 
-        BigDecimal qtyDelta = normalizedReceived.subtract(existing.qtyReceived());
-        BigDecimal nextRemaining = existing.qtyRemaining().add(qtyDelta);
-        if (nextRemaining.compareTo(BigDecimal.ZERO) < 0) {
-            throw new IllegalArgumentException("The update would result in negative remaining stock.");
-        }
-
-        repository.updateBatchDetails(uuid, normalizedPurchaseRate, normalizedMrp, normalizedReceived, nextRemaining);
-        if (qtyDelta.compareTo(BigDecimal.ZERO) != 0) {
-            repository.addProductStockAndRecordMovement(
-                    existing.productId(),
-                    qtyDelta,
-                    "Updated received qty via MRP Batches (MRP ₹" + normalizedMrp.toPlainString() + ")"
-            );
-        }
+        repository.updateBatchDetails(
+                uuid,
+                normalizedPurchaseRate,
+                normalizedMrp,
+                existing.qtyReceived(),
+                existing.qtyRemaining()
+        );
 
         java.util.Map<String, Object> oldValues = new java.util.LinkedHashMap<>();
         oldValues.put("purchaseRate", existing.purchaseRate());
         oldValues.put("mrp", existing.mrp());
-        oldValues.put("qtyReceived", existing.qtyReceived());
-        oldValues.put("qtyRemaining", existing.qtyRemaining());
 
         java.util.Map<String, Object> newValues = new java.util.LinkedHashMap<>();
         newValues.put("purchaseRate", normalizedPurchaseRate);
         newValues.put("mrp", normalizedMrp);
-        newValues.put("qtyReceived", normalizedReceived);
-        newValues.put("qtyRemaining", nextRemaining);
 
         auditLogService.log(
                 "UPDATE",
                 "INVENTORY_MRP_BATCH",
                 uuid.toString(),
-                "Updated purchase rate, MRP and received quantity for an inventory MRP batch.",
+                "Updated purchase rate and MRP for an inventory MRP batch.",
                 oldValues,
                 newValues
         );

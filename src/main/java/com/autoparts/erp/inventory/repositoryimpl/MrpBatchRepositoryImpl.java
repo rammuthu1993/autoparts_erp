@@ -415,21 +415,12 @@ public class MrpBatchRepositoryImpl implements MrpBatchRepository {
                 UPDATE inventory_mrp_batches
                 SET purchase_price = :purchaseRate,
                     mrp = :mrp,
-                    qty_received = :qtyReceived,
-                    qty_remaining = :qtyRemaining,
-                    status = CASE
-                        WHEN status = 'INACTIVE' THEN 'INACTIVE'
-                        WHEN :qtyRemaining <= 0 THEN 'EXHAUSTED'
-                        ELSE 'ACTIVE'
-                    END,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE uuid = :uuid
                 """, new MapSqlParameterSource()
                 .addValue("uuid", uuid)
                 .addValue("purchaseRate", purchaseRate)
-                .addValue("mrp", mrp)
-                .addValue("qtyReceived", qtyReceived)
-                .addValue("qtyRemaining", qtyRemaining));
+                .addValue("mrp", mrp));
     }
 
     @Override

@@ -31,6 +31,18 @@ public record PurchaseCreateRequest(
 
     @NotEmpty
     @Size(max = 500)
-    List<@Valid PurchaseProductRequest> products
+    List<@Valid PurchaseProductRequest> products,
 
-) {}
+    Boolean roundOffEnabled
+
+) {
+    public PurchaseCreateRequest(
+            Long supplierId,
+            String supplierInvoiceNo,
+            LocalDate purchaseDate,
+            String notes,
+            List<PurchaseProductRequest> products
+    ) {
+        this(supplierId, supplierInvoiceNo, purchaseDate, notes, products, null);
+    }
+}

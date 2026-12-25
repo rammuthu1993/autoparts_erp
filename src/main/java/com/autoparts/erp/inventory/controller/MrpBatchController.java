@@ -45,11 +45,16 @@ public class MrpBatchController {
     public record UpdateBatchStatusRequest(@NotBlank String status) {}
 
     public record UpdateBatchDetailsRequest(
-            @NotNull @DecimalMin(value = "0.00") @Digits(integer = 10, fraction = 2)
+            @NotNull(message = "Purchase rate is required")
+            @DecimalMin(value = "0.00", message = "Purchase rate cannot be negative")
+            @Digits(integer = 10, fraction = 2, message = "Purchase rate supports up to 2 decimal places")
             BigDecimal purchaseRate,
-            @NotNull @DecimalMin(value = "0.01") @Digits(integer = 10, fraction = 2)
+            @NotNull(message = "MRP is required")
+            @DecimalMin(value = "0.01", message = "MRP must be greater than zero")
+            @Digits(integer = 10, fraction = 2, message = "MRP supports up to 2 decimal places")
             BigDecimal mrp,
-            @NotNull @DecimalMin(value = "0.000") @Digits(integer = 9, fraction = 3)
+            @DecimalMin(value = "0.000", message = "Received quantity cannot be negative")
+            @Digits(integer = 9, fraction = 3, message = "Received quantity supports up to 3 decimal places")
             BigDecimal qtyReceived
     ) {}
 
@@ -131,6 +136,7 @@ public class MrpBatchController {
         }
     }
 
+    @AdminOrManager
     @RequiresPermission("INVENTORY.ADJUST")
     @PatchMapping("/{uuid}")
     public MrpBatchResponse updateBatchDetails(
