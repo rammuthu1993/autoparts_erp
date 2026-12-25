@@ -79,6 +79,69 @@ public class MrpBatchRepositoryImpl implements MrpBatchRepository {
     }
 
     @Override
+    public Optional<Long> findProductIdByUuid(UUID productUuid) {
+        List<Long> ids = jdbc.queryForList(
+                "SELECT id FROM products WHERE uuid = :productUuid",
+                Map.of("productUuid", productUuid),
+                Long.class
+        );
+        return ids.stream().findFirst();
+    }
+
+    @Override
+    public Optional<MrpBatchResponse> findByProductIdAndMrp(Long productId, BigDecimal mrp) {
+        List<MrpBatchResponse> rows = jdbc.query("""
+                SELECT b.uuid, p.uuid AS product_uuid, p.product_code, p.part_no,
+                       p.name AS product_name, pb.name AS brand_name, p.unit,
+                       b.mrp, b.purchase_price AS purchase_rate, b.sales_percentage, b.last_supplier_name, b.last_purchase_date,
+                       b.qty_received, b.qty_remaining, b.status, b.updated_at
+                FROM inventory_mrp_batches b
+                JOIN products p ON p.id = b.product_id
+                LEFT JOIN product_brands pb ON pb.id = p.brand_id
+                WHERE b.product_id = :productId
+                  AND b.mrp = :mrp
+                """, new MapSqlParameterSource()
+                .addValue("productId", productId)
+                .addValue("mrp", mrp), (rs, rowNum) -> mapBatchResponse(rs));
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public void addProductStockAndRecordMovement(Long productId, BigDecimal qtyDelta, String notes) {
+        if (qtyDelta == null || qtyDelta.compareTo(BigDecimal.ZERO) == 0) {
+            return;
+        }
+        Map<String, Object> updated = jdbc.queryForMap("""
+                UPDATE products
+                SET qty = GREATEST(0, qty + :qtyDelta),
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = :productId
+                RETURNING (qty - :qtyDelta) AS qty_before, qty AS qty_after
+                """, new MapSqlParameterSource()
+                .addValue("productId", productId)
+                .addValue("qtyDelta", qtyDelta));
+
+        BigDecimal qtyBefore = (BigDecimal) updated.get("qty_before");
+        BigDecimal qtyAfter = (BigDecimal) updated.get("qty_after");
+
+        jdbc.update("""
+                INSERT INTO inventory_movements (
+                    uuid, product_id, movement_type, reference_type, reference_id,
+                    quantity_change, quantity_before, quantity_after, notes
+                ) VALUES (
+                    :uuid, :productId, 'ADJUSTMENT', 'ADJUSTMENT', :productId,
+                    :qtyChange, :qtyBefore, :qtyAfter, :notes
+                )
+                """, new MapSqlParameterSource()
+                .addValue("uuid", UUID.randomUUID())
+                .addValue("productId", productId)
+                .addValue("qtyChange", qtyDelta)
+                .addValue("qtyBefore", qtyBefore != null ? qtyBefore : BigDecimal.ZERO)
+                .addValue("qtyAfter", qtyAfter != null ? qtyAfter : BigDecimal.ZERO)
+                .addValue("notes", notes));
+    }
+
+    @Override
     public void upsertReceiptBatch(
             Long productId,
             BigDecimal mrp,

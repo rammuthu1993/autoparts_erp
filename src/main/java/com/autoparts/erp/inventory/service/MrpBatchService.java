@@ -179,6 +179,91 @@ public class MrpBatchService {
     }
 
     @Transactional
+    public MrpBatchResponse createManualBatch(
+            UUID productUuid,
+            BigDecimal mrp,
+            BigDecimal purchaseRate,
+            BigDecimal salesPercentage,
+            BigDecimal qtyReceived,
+            String supplierName,
+            LocalDate purchaseDate
+    ) {
+        if (productUuid == null) {
+            throw new IllegalArgumentException("Product is required.");
+        }
+        if (mrp == null || mrp.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("MRP must be greater than zero.");
+        }
+        if (purchaseRate == null || purchaseRate.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("Purchase rate cannot be negative.");
+        }
+        if (qtyReceived == null || qtyReceived.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("Received quantity must be greater than zero.");
+        }
+        if (salesPercentage != null
+                && (salesPercentage.compareTo(BigDecimal.ZERO) < 0 || salesPercentage.compareTo(new BigDecimal("100")) > 0)) {
+            throw new IllegalArgumentException("Sales discount percentage must be between 0 and 100.");
+        }
+
+        Long productId = repository.findProductIdByUuid(productUuid)
+                .orElseThrow(() -> new IllegalArgumentException("Product not found."));
+
+        BigDecimal normalizedMrp = mrp.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal normalizedPurchaseRate = purchaseRate.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal normalizedSalesPct = salesPercentage != null
+                ? salesPercentage.setScale(2, RoundingMode.HALF_UP)
+                : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal normalizedQty = qtyReceived.setScale(3, RoundingMode.HALF_UP);
+        String resolvedSupplier = supplierName != null && !supplierName.isBlank()
+                ? supplierName.trim()
+                : "Manual Entry";
+        LocalDate resolvedDate = purchaseDate != null ? purchaseDate : LocalDate.now();
+
+        boolean existedBefore = repository.findByProductIdAndMrp(productId, normalizedMrp).isPresent();
+
+        repository.upsertReceiptBatch(
+                productId,
+                normalizedMrp,
+                normalizedPurchaseRate,
+                normalizedSalesPct,
+                resolvedSupplier,
+                resolvedDate,
+                null,
+                normalizedQty
+        );
+
+        repository.addProductStockAndRecordMovement(
+                productId,
+                normalizedQty,
+                "Added via MRP Batches (MRP ₹" + normalizedMrp.toPlainString() + ", Supplier: " + resolvedSupplier + ")"
+        );
+
+        MrpBatchResponse saved = repository.findByProductIdAndMrp(productId, normalizedMrp)
+                .orElseThrow(() -> new IllegalArgumentException("Created MRP batch could not be loaded."));
+
+        java.util.Map<String, Object> newValues = new java.util.LinkedHashMap<>();
+        newValues.put("productUuid", productUuid.toString());
+        newValues.put("mrp", normalizedMrp);
+        newValues.put("purchaseRate", normalizedPurchaseRate);
+        newValues.put("salesPercentage", normalizedSalesPct);
+        newValues.put("qtyAdded", normalizedQty);
+        newValues.put("qtyRemaining", saved.qtyRemaining());
+        newValues.put("supplierName", resolvedSupplier);
+        newValues.put("purchaseDate", resolvedDate.toString());
+
+        auditLogService.log(
+                existedBefore ? "UPDATE" : "CREATE",
+                "INVENTORY_MRP_BATCH",
+                saved.uuid().toString(),
+                (existedBefore ? "Merged stock into existing" : "Created") + " inventory MRP batch for " + saved.productName(),
+                null,
+                newValues
+        );
+
+        return saved;
+    }
+
+    @Transactional
     public MrpBatchResponse updateBatchDetails(
             UUID uuid,
             BigDecimal purchaseRate,
@@ -220,13 +305,20 @@ public class MrpBatchService {
             );
         }
 
-        BigDecimal nextRemaining = existing.qtyRemaining()
-                .add(normalizedReceived.subtract(existing.qtyReceived()));
+        BigDecimal qtyDelta = normalizedReceived.subtract(existing.qtyReceived());
+        BigDecimal nextRemaining = existing.qtyRemaining().add(qtyDelta);
         if (nextRemaining.compareTo(BigDecimal.ZERO) < 0) {
             throw new IllegalArgumentException("The update would result in negative remaining stock.");
         }
 
         repository.updateBatchDetails(uuid, normalizedPurchaseRate, normalizedMrp, normalizedReceived, nextRemaining);
+        if (qtyDelta.compareTo(BigDecimal.ZERO) != 0) {
+            repository.addProductStockAndRecordMovement(
+                    existing.productId(),
+                    qtyDelta,
+                    "Updated received qty via MRP Batches (MRP ₹" + normalizedMrp.toPlainString() + ")"
+            );
+        }
 
         java.util.Map<String, Object> oldValues = new java.util.LinkedHashMap<>();
         oldValues.put("purchaseRate", existing.purchaseRate());

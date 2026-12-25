@@ -32,6 +32,12 @@ public interface MrpBatchRepository {
 
     Optional<BigDecimal> findProductSellingPrice(Long productId);
 
+    Optional<Long> findProductIdByUuid(UUID productUuid);
+
+    Optional<MrpBatchResponse> findByProductIdAndMrp(Long productId, BigDecimal mrp);
+
+    void addProductStockAndRecordMovement(Long productId, BigDecimal qtyDelta, String notes);
+
     void upsertReceiptBatch(
             Long productId,
             BigDecimal mrp,
