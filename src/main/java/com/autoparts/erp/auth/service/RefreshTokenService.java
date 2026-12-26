@@ -2,6 +2,8 @@ package com.autoparts.erp.auth.service;
 
 import java.util.Optional;
 
+import java.time.Instant;
+import java.util.UUID;
 public interface RefreshTokenService {
 
     IssuedRefreshToken createRefreshToken(Long userId);
@@ -20,8 +22,8 @@ public interface RefreshTokenService {
 
     void revokeAllForUser(Long userId);
 
-    record IssuedRefreshToken(String refreshToken, long expiresInSeconds, java.util.UUID sessionId,
-                              java.time.Instant absoluteExpiresAt, java.time.Instant idleExpiresAt) {
+    record IssuedRefreshToken(String refreshToken, long expiresInSeconds, UUID sessionId,
+                              Instant absoluteExpiresAt, Instant idleExpiresAt) {
     }
 
     record RotatedTokens(
@@ -30,9 +32,9 @@ public interface RefreshTokenService {
             long expiresInSeconds,
             long refreshExpiresInSeconds,
             String username,
-            java.util.UUID sessionId,
-            java.time.Instant absoluteExpiresAt,
-            java.time.Instant idleExpiresAt
+            UUID sessionId,
+            Instant absoluteExpiresAt,
+            Instant idleExpiresAt
     ) {
     }
 }

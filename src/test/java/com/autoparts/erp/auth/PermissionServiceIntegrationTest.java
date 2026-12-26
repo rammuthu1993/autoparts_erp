@@ -33,6 +33,9 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.autoparts.erp.security.TestSessionTokenHelper;
+import org.junit.jupiter.api.AfterEach;
+import org.springframework.security.core.context.SecurityContextHolder;
 @SpringBootTest(classes = AutopartsErpApplication.class)
 @DisplayName("PermissionService PBAC, Role Freshness, and Cache Invalidation Integration Tests")
 class PermissionServiceIntegrationTest {
@@ -139,12 +142,12 @@ class PermissionServiceIntegrationTest {
         """);
 
         permissionService.invalidateAllCaches();
-        com.autoparts.erp.security.TestSessionTokenHelper.authenticateAsAdmin(jdbcTemplate);
+        TestSessionTokenHelper.authenticateAsAdmin(jdbcTemplate);
     }
 
-    @org.junit.jupiter.api.AfterEach
+    @AfterEach
     void clearSecurityContext() {
-        org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        SecurityContextHolder.clearContext();
     }
 
     @Test

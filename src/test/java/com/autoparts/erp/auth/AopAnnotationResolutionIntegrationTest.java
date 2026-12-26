@@ -31,6 +31,7 @@ import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import org.springframework.jdbc.core.JdbcTemplate;
 @SpringBootTest(classes = AutopartsErpApplication.class)
 @Import(AopAnnotationResolutionIntegrationTest.TestAopBeansConfig.class)
 @DisplayName("AOP Method and Class Annotation Resolution Integration Tests")
@@ -117,7 +118,7 @@ class AopAnnotationResolutionIntegrationTest {
     private PermissionService permissionService;
 
     @Autowired
-    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+    private JdbcTemplate jdbcTemplate;
 
     @BeforeEach
     void clearSecurityContext() {
@@ -178,7 +179,7 @@ class AopAnnotationResolutionIntegrationTest {
                 .map(r -> new SimpleGrantedAuthority("ROLE_" + r))
                 .toList();
 
-        com.autoparts.erp.security.AuthenticatedUserDetails principal =
+        AuthenticatedUserDetails principal =
                 new AuthenticatedUserDetails(effectiveUserId, username, "N/A", authorities, true, true);
 
         Authentication auth = new UsernamePasswordAuthenticationToken(principal, "N/A", authorities);

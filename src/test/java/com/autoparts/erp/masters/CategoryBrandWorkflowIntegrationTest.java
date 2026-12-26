@@ -44,6 +44,7 @@ import static org.hamcrest.Matchers.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import com.autoparts.erp.security.TestSessionTokenHelper;
 @SpringBootTest(classes = AutopartsErpApplication.class)
 @DisplayName("Category & Brand Master Workflow Integration Tests")
 class CategoryBrandWorkflowIntegrationTest {
@@ -312,7 +313,7 @@ class CategoryBrandWorkflowIntegrationTest {
     }
 
     private String createBearerToken(String username, List<String> roles, Long userId) {
-        return com.autoparts.erp.security.TestSessionTokenHelper.createBearerToken(
+        return TestSessionTokenHelper.createBearerToken(
                 jwtEncoder, jdbcTemplate, ISSUER, username, roles, userId
         );
     }

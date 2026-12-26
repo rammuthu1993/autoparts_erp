@@ -33,6 +33,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import com.autoparts.erp.settings.repository.AdminSettingsRepository;
+import java.math.RoundingMode;
+import java.util.Locale;
 @Service
 @Transactional(readOnly = true)
 public class ProductServiceImpl implements ProductService {
@@ -44,11 +47,11 @@ public class ProductServiceImpl implements ProductService {
     private final ProductTaxMappingService productTaxMappingService;
     private final TaxRateRepository taxRateRepository;
     private final MrpBatchService mrpBatchService;
-    private com.autoparts.erp.settings.repository.AdminSettingsRepository adminSettingsRepository;
+    private AdminSettingsRepository adminSettingsRepository;
 
     @Autowired(required = false)
     public void setAdminSettingsRepository(
-            com.autoparts.erp.settings.repository.AdminSettingsRepository adminSettingsRepository
+            AdminSettingsRepository adminSettingsRepository
     ) {
         this.adminSettingsRepository = adminSettingsRepository;
     }
@@ -73,8 +76,8 @@ public class ProductServiceImpl implements ProductService {
     @AdminOrManager
     @RequiresPermission("PRODUCTS.CREATE")
     public ProductResponse create(ProductCreateRequest request) {
-        String productCode = request.productCode().trim().toUpperCase(java.util.Locale.ROOT);
-        String name = request.name().trim().toUpperCase(java.util.Locale.ROOT);
+        String productCode = request.productCode().trim().toUpperCase(Locale.ROOT);
+        String name = request.name().trim().toUpperCase(Locale.ROOT);
         String partNo = request.partNo().trim();
         String unit = request.unit().trim();
 
@@ -91,7 +94,7 @@ public class ProductServiceImpl implements ProductService {
         }
 
         if (request.purchasePrice() != null && request.sellingPrice() != null
-                && request.sellingPrice().compareTo(java.math.BigDecimal.ZERO) > 0
+                && request.sellingPrice().compareTo(BigDecimal.ZERO) > 0
                 && request.purchasePrice().compareTo(request.sellingPrice()) > 0) {
             throw new IllegalArgumentException("Purchase price cannot be greater than MRP");
         }
@@ -123,14 +126,14 @@ public class ProductServiceImpl implements ProductService {
                     BARCODE_TYPE_CODE_128
             );
 
-            if (request.purchasePercentage() != null || request.salesPercentage() != null) {
-                repository.updatePricingPercentages(
-                    product.id(),
-                    request.purchasePercentage() != null ? request.purchasePercentage() : product.purchasePercentage(),
-                    request.salesPercentage() != null ? request.salesPercentage() : product.salesPercentage()
-                );
-                product = repository.findByUuid(product.uuid()).orElse(product);
-            }
+//            if (request.purchasePercentage() != null || request.salesPercentage() != null) {
+//                repository.updatePricingPercentages(
+//                    product.id(),
+//                    request.purchasePercentage() != null ? request.purchasePercentage() : product.purchasePercentage(),
+//                    request.salesPercentage() != null ? request.salesPercentage() : product.salesPercentage()
+//                );
+//                product = repository.findByUuid(product.uuid()).orElse(product);
+//            }
 
             // Default policy for product creation: if no taxRateUuid is supplied,
             // resolve the configured default GST rate (initially 0.00%).
@@ -252,8 +255,8 @@ public class ProductServiceImpl implements ProductService {
             throw new ApiException(ProductErrorCode.BRAND_NOT_FOUND);
         }
 
-        String productCode = request.productCode().trim().toUpperCase(java.util.Locale.ROOT);
-        String name = request.name().trim().toUpperCase(java.util.Locale.ROOT);
+        String productCode = request.productCode().trim().toUpperCase(Locale.ROOT);
+        String name = request.name().trim().toUpperCase(Locale.ROOT);
         String partNo = request.partNo().trim();
 
         if (repository.existsByProductCodeExcludingUuid(productCode, uuid)) {
@@ -265,7 +268,7 @@ public class ProductServiceImpl implements ProductService {
         }
 
         if (request.purchasePrice() != null && request.sellingPrice() != null
-                && request.sellingPrice().compareTo(java.math.BigDecimal.ZERO) > 0
+                && request.sellingPrice().compareTo(BigDecimal.ZERO) > 0
                 && request.purchasePrice().compareTo(request.sellingPrice()) > 0) {
             throw new IllegalArgumentException("Purchase price cannot be greater than MRP");
         }
@@ -302,11 +305,11 @@ public class ProductServiceImpl implements ProductService {
 
             if (request.purchasePercentage() != null || request.salesPercentage() != null) {
                 Product afterUpdate = repository.findByUuid(uuid).orElse(existingProduct);
-                java.math.BigDecimal targetPurchasePct = request.purchasePercentage() != null
-                        ? request.purchasePercentage().setScale(2, java.math.RoundingMode.HALF_UP)
+                BigDecimal targetPurchasePct = request.purchasePercentage() != null
+                        ? request.purchasePercentage().setScale(2, RoundingMode.HALF_UP)
                         : afterUpdate.purchasePercentage();
-                java.math.BigDecimal targetSalesPct = request.salesPercentage() != null
-                        ? request.salesPercentage().setScale(2, java.math.RoundingMode.HALF_UP)
+                BigDecimal targetSalesPct = request.salesPercentage() != null
+                        ? request.salesPercentage().setScale(2, RoundingMode.HALF_UP)
                         : afterUpdate.salesPercentage();
                 repository.updatePricingPercentages(existingProduct.id(), targetPurchasePct, targetSalesPct);
             }

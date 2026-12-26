@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.autoparts.erp.sales.dto.SalesResponse;
 public interface SalesRepository {
 
     record SaleReturnAggregate(
@@ -127,9 +128,9 @@ public interface SalesRepository {
 
     SalesSummaryResponse getSummary(LocalDate fromDate, LocalDate toDate);
 
-    default void saveSellerSnapshot(Long saleId, com.autoparts.erp.sales.dto.SalesResponse.SellerProfileSnapshot snapshot) {}
+    default void saveSellerSnapshot(Long saleId, SalesResponse.SellerProfileSnapshot snapshot) {}
 
-    default Optional<com.autoparts.erp.sales.dto.SalesResponse.SellerProfileSnapshot> findSellerSnapshot(Long saleId) {
+    default Optional<SalesResponse.SellerProfileSnapshot> findSellerSnapshot(Long saleId) {
         return Optional.empty();
     }
 }

@@ -105,11 +105,32 @@ public class CashRegisterController {
     }
 
     @RequiresPermission("CASH_REGISTER.VIEW")
+    @GetMapping("/movements/paged")
+    public ResponseEntity<PageResponse<CashMovementResponse>> findAllMovementsPaged(
+            @RequestParam(required = false) UUID sessionUuid,
+            @RequestParam(required = false) FundType fundType,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(required = false) String movementType,
+            @RequestParam(required = false) Long categoryId,
+            @RequestParam(required = false) String referenceNumber,
+            @RequestParam(required = false) String reversalStatus,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(defaultValue = "createdAt") String sortBy,
+            @RequestParam(defaultValue = "desc") String sortDir
+    ) {
+        return ResponseEntity.ok(cashRegisterService.findAllMovementsPaged(
+            sessionUuid, fundType, fromDate, toDate, movementType, categoryId, referenceNumber, reversalStatus, page, size, sortBy, sortDir
+        ));
+    }
+
+    @RequiresPermission("CASH_REGISTER.VIEW")
     @GetMapping("/sessions/{sessionUuid}/movements/paged")
     public ResponseEntity<PageResponse<CashMovementResponse>> findMovementsPaged(
             @PathVariable UUID sessionUuid,
-            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate fromDate,
-            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate toDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(defaultValue = "createdAt") String sortBy,
@@ -124,8 +145,8 @@ public class CashRegisterController {
             @RequestParam(required = false) UUID registerUuid,
             @RequestParam(required = false) FundType fundType,
             @RequestParam(required = false) String status,
-            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate fromDate,
-            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate toDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
     ) {

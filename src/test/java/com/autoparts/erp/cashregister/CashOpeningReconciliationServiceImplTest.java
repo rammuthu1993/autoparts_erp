@@ -47,6 +47,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import org.springframework.security.core.Authentication;
 @ExtendWith(MockitoExtension.class)
 class CashOpeningReconciliationServiceImplTest {
 
@@ -110,7 +111,7 @@ class CashOpeningReconciliationServiceImplTest {
     @Test
     void shortageAboveToleranceRequiresManagerApprovalAndLeavesSessionClosed() {
         mockPreviousClosing(new BigDecimal("3000.00"));
-        when(permissionService.hasPermission(any(org.springframework.security.core.Authentication.class), eq("CASH_REGISTER.APPROVE_VARIANCE"))).thenReturn(false);
+        when(permissionService.hasPermission(any(Authentication.class), eq("CASH_REGISTER.APPROVE_VARIANCE"))).thenReturn(false);
         mockCreateReconciliation("SHORTAGE", "PENDING_APPROVAL", new BigDecimal("3000.00"), new BigDecimal("2500.00"), new BigDecimal("-500.00"), null);
 
         ReconciledOpenSessionResponse res = service.openSessionWithReconciliation(

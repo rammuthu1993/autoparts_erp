@@ -38,6 +38,9 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import com.autoparts.erp.security.ratelimit.AuthRateLimitFilter;
 
+import org.springframework.core.env.Environment;
+import org.springframework.security.authorization.AuthorityAuthorizationManager;
+import org.springframework.security.authorization.AuthorizationDecision;
 @Configuration
 @EnableMethodSecurity
 public class SecurityConfig {
@@ -92,7 +95,7 @@ public class SecurityConfig {
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             CorsConfigurationSource corsConfigurationSource,
-            org.springframework.core.env.Environment environment
+            Environment environment
     ) throws Exception {
         boolean isProd = environment.matchesProfiles("prod");
 
@@ -177,11 +180,11 @@ public class SecurityConfig {
                     "/swagger-resources/**"
                 ).access((authentication, context) -> {
                     if (isProd) {
-                        return org.springframework.security.authorization.AuthorityAuthorizationManager
+                        return AuthorityAuthorizationManager
                                 .hasRole("ADMIN")
                                 .authorize(authentication, context);
                     }
-                    return new org.springframework.security.authorization.AuthorizationDecision(true);
+                    return new AuthorizationDecision(true);
                 })
 
                 // Phase P3.2: ADMIN-only Prometheus metrics and actuator management endpoints.

@@ -21,6 +21,7 @@ import java.util.List;
 
 import jakarta.validation.constraints.Size;
 
+import com.autoparts.erp.dailyclosing.dto.DailyClosingPreviewResponse;
 @RestController
 @RequestMapping("/api/v1/daily-closings")
 public class DailyClosingController {
@@ -68,7 +69,7 @@ public class DailyClosingController {
 
     @RequiresPermission("DAILY_CLOSING.VIEW")
     @GetMapping("/preview")
-    public ResponseEntity<com.autoparts.erp.dailyclosing.dto.DailyClosingPreviewResponse> previewBusinessDate(
+    public ResponseEntity<DailyClosingPreviewResponse> previewBusinessDate(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate businessDate,
             @RequestParam(required = false) BigDecimal accountActualBalance,
             @RequestParam(required = false) @Size(max = 1000) String accountReconciliationNotes

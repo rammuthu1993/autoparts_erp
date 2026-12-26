@@ -31,6 +31,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.jdbc.core.namedparam.SqlParameterSource;
 class AiArchitectureTest {
 
     private final QuestionUnderstandingService understandingService = new QuestionUnderstandingService();
@@ -172,7 +174,7 @@ class AiArchitectureTest {
         AiOrchestrator orchestrator = new AiOrchestrator(
                 securityService, convService, new ConversationContextResolver(), understandingService,
                 toolSelectionService, execService, ragService, llm, responseService,
-                new com.fasterxml.jackson.databind.ObjectMapper()
+                new ObjectMapper()
         );
 
         var biz = orchestrator.handle(convId, "total customers found?", user, () -> false);
@@ -329,7 +331,7 @@ class AiArchitectureTest {
     @Test
     void section10DynamicQuerySafetyRejectsUnsafeTablesColumnsJoinsAndNonSelectSql() {
         NamedParameterJdbcTemplate jdbc = mock(NamedParameterJdbcTemplate.class);
-        when(jdbc.queryForList(anyString(), any(org.springframework.jdbc.core.namedparam.SqlParameterSource.class), eq(Integer.class)))
+        when(jdbc.queryForList(anyString(), any(SqlParameterSource.class), eq(Integer.class)))
                 .thenReturn(List.of(1));
         AiSecurityService sec = new AiSecurityService(jdbc);
         BusinessTools tools = new BusinessTools(jdbc, new ToolRegistry(), sec);

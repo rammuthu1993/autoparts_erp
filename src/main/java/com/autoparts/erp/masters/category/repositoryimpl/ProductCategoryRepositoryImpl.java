@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import java.time.OffsetDateTime;
 @Repository
 public class ProductCategoryRepositoryImpl
         implements ProductCategoryRepository {
@@ -37,8 +38,8 @@ public class ProductCategoryRepositoryImpl
                     rs.getLong("product_count"),
                     rs.getLong("active_product_count"),
                     rs.getBoolean("active"),
-                    rs.getObject("created_at", java.time.OffsetDateTime.class),
-                    rs.getObject("updated_at", java.time.OffsetDateTime.class)
+                    rs.getObject("created_at", OffsetDateTime.class),
+                    rs.getObject("updated_at", OffsetDateTime.class)
             );
 
     private static final String BASE_SELECT = """

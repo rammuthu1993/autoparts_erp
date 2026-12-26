@@ -32,6 +32,7 @@ import com.autoparts.erp.cashregister.model.*;
 import com.autoparts.erp.cashregister.repository.CashRegisterRepository;
 import com.autoparts.erp.cashregister.service.CashRegisterService;
 
+import java.util.Optional;
 @Service
 @Transactional(readOnly = true)
 public class CashRegisterServiceImpl implements CashRegisterService {
@@ -341,7 +342,7 @@ public class CashRegisterServiceImpl implements CashRegisterService {
     @Override
     @SalesAccess
     @RequiresPermission("CASH_REGISTER.VIEW")
-    public java.util.Optional<CashSessionResponse> findLatestSession(UUID registerUuid) {
+    public Optional<CashSessionResponse> findLatestSession(UUID registerUuid) {
         return cashRegisterRepository.findLatestSession(registerUuid)
                 .map(this::toSessionResponse);
     }
@@ -349,7 +350,7 @@ public class CashRegisterServiceImpl implements CashRegisterService {
     @Override
     @SalesAccess
     @RequiresPermission("CASH_REGISTER.VIEW")
-    public java.util.Optional<CashSessionResponse> findLatestSession(UUID registerUuid, FundType fundType) {
+    public Optional<CashSessionResponse> findLatestSession(UUID registerUuid, FundType fundType) {
         return cashRegisterRepository.findLatestSession(registerUuid, fundType)
                 .map(this::toSessionResponse);
     }
@@ -757,6 +758,46 @@ public class CashRegisterServiceImpl implements CashRegisterService {
         );
     }
 
+    @Override
+    @SalesAccess
+    @RequiresPermission("CASH_REGISTER.VIEW")
+    public PageResponse<CashMovementResponse> findAllMovementsPaged(
+            UUID sessionUuid,
+            FundType fundType,
+            LocalDate fromDate,
+            LocalDate toDate,
+            String movementType,
+            Long categoryId,
+            String referenceNumber,
+            String reversalStatus,
+            int page,
+            int size,
+            String sortBy,
+            String sortDir
+    ) {
+        Long sessionId = null;
+        if (sessionUuid != null) {
+            CashRegisterSession session = cashRegisterRepository
+                    .findSessionByUuid(sessionUuid)
+                    .orElseThrow(() -> notFound("Cash session not found"));
+            sessionId = session.id();
+        }
+
+        int safePage = Math.max(page, 0);
+        int safeSize = (size <= 0) ? 20 : Math.min(size, 100);
+        int offset = PaginationUtils.calculateOffsetForNormalized(safePage, safeSize);
+
+        List<CashMovementResponse> content = cashRegisterRepository
+                .findAllMovementsPaged(sessionId, fundType, fromDate, toDate, movementType, categoryId, referenceNumber, reversalStatus, offset, safeSize, sortBy, sortDir)
+                .stream()
+                .map(this::toMovementResponse)
+                .toList();
+
+        long total = cashRegisterRepository.countAllMovements(sessionId, fundType, fromDate, toDate, movementType, categoryId, referenceNumber, reversalStatus);
+
+        return PageResponse.of(content, safePage, safeSize, total);
+    }
+
     // ---------------------------------------------------------
     // MONEY ROUNDING
     // ---------------------------------------------------------
@@ -942,8 +983,8 @@ public class CashRegisterServiceImpl implements CashRegisterService {
             UUID registerUuid,
             FundType fundType,
             String status,
-            java.time.LocalDate fromDate,
-            java.time.LocalDate toDate,
+            LocalDate fromDate,
+            LocalDate toDate,
             int page,
             int size
     ) {
@@ -961,7 +1002,7 @@ public class CashRegisterServiceImpl implements CashRegisterService {
 
     @Override
     @RequiresPermission("CASH_REGISTER.VIEW")
-    public java.util.Optional<CashSessionResponse> findMyActiveSession() {
+    public Optional<CashSessionResponse> findMyActiveSession() {
         Long userId = currentUserService.getCurrentUserId();
         return cashRegisterRepository.findOpenSessionForUser(userId).map(this::toSessionResponse);
     }

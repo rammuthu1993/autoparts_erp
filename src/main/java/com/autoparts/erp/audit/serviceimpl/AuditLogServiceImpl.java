@@ -22,6 +22,14 @@ import com.autoparts.erp.auth.security.annotation.RequiresPermission;
 import com.autoparts.erp.common.dto.PageResponse;
 import com.autoparts.erp.common.util.PaginationUtils;
 
+import com.autoparts.erp.audit.dto.AuditMetadataResponse;
+import java.time.LocalDate;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Set;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 @Service
 public class AuditLogServiceImpl implements AuditLogService {
 
@@ -176,7 +184,7 @@ public class AuditLogServiceImpl implements AuditLogService {
      * Keep this list aligned with the chk_audit_logs_action database constraint.
      * These are the action values currently emitted by application services.
      */
-    private static final java.util.List<String> SUPPORTED_ACTIONS = java.util.List.of(
+    private static final List<String> SUPPORTED_ACTIONS = List.of(
             "CREATE",
             "UPDATE",
             "DELETE",
@@ -191,7 +199,7 @@ public class AuditLogServiceImpl implements AuditLogService {
             "QUARANTINE_RETURN"
     );
 
-    private static final java.util.Set<String> SENSITIVE_KEY_TOKENS = java.util.Set.of(
+    private static final Set<String> SENSITIVE_KEY_TOKENS = Set.of(
             "password", "passwordhash", "secret", "jwtsecret", "token", "accesstoken",
             "refreshtoken", "resettoken", "otp", "apikey", "smtppassword", "dbpassword", "privatekey"
     );
@@ -207,14 +215,14 @@ public class AuditLogServiceImpl implements AuditLogService {
             String entityType,
             String username,
             String entityId,
-            java.time.LocalDate fromDate,
-            java.time.LocalDate toDate,
+            LocalDate fromDate,
+            LocalDate toDate,
             String sortBy,
             String sortDir
     ) {
         if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
-            throw new org.springframework.web.server.ResponseStatusException(
-                    org.springframework.http.HttpStatus.BAD_REQUEST,
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
                     "fromDate cannot be after toDate"
             );
         }
@@ -240,9 +248,9 @@ public class AuditLogServiceImpl implements AuditLogService {
     @Override
     @Transactional(readOnly = true)
     @RequiresPermission("AUDIT_LOGS.VIEW")
-    public com.autoparts.erp.audit.dto.AuditMetadataResponse getMetadata() {
+    public AuditMetadataResponse getMetadata() {
         List<String> entityTypes = auditLogRepository.findDistinctEntityTypes();
-        return new com.autoparts.erp.audit.dto.AuditMetadataResponse(SUPPORTED_ACTIONS, entityTypes);
+        return new AuditMetadataResponse(SUPPORTED_ACTIONS, entityTypes);
     }
 
     private String toJson(Map<String, Object> values) {
@@ -263,10 +271,10 @@ public class AuditLogServiceImpl implements AuditLogService {
     @SuppressWarnings("unchecked")
     private Object sanitizeValue(Object value) {
         if (value instanceof Map<?, ?> map) {
-            Map<String, Object> clean = new java.util.LinkedHashMap<>();
+            Map<String, Object> clean = new LinkedHashMap<>();
             for (Map.Entry<?, ?> entry : map.entrySet()) {
                 String key = entry.getKey() != null ? entry.getKey().toString() : "";
-                String normalizedKey = key.replaceAll("[_\\-\\s]", "").toLowerCase(java.util.Locale.ROOT);
+                String normalizedKey = key.replaceAll("[_\\-\\s]", "").toLowerCase(Locale.ROOT);
                 if (SENSITIVE_KEY_TOKENS.stream().anyMatch(normalizedKey::contains)) {
                     clean.put(key, "[REDACTED]");
                 } else {
@@ -275,7 +283,7 @@ public class AuditLogServiceImpl implements AuditLogService {
             }
             return clean;
         }
-        if (value instanceof java.util.Collection<?> collection) {
+        if (value instanceof Collection<?> collection) {
             return collection.stream().map(this::sanitizeValue).toList();
         }
         return value;

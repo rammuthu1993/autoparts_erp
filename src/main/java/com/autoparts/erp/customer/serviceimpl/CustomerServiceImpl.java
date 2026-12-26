@@ -33,6 +33,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import org.springframework.beans.factory.annotation.Autowired;
 @Service
 @Transactional(readOnly = true)
 public class CustomerServiceImpl implements CustomerService {
@@ -45,7 +46,7 @@ public class CustomerServiceImpl implements CustomerService {
     private final CustomerLedgerService customerLedgerService;
     private final AuditLogService auditLogService;
 
-    @org.springframework.beans.factory.annotation.Autowired
+    @Autowired
     public CustomerServiceImpl(
             CustomerRepository customerRepository,
             CustomerLedgerService customerLedgerService,

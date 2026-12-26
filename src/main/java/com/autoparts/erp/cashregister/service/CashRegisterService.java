@@ -19,6 +19,7 @@ import com.autoparts.erp.cashregister.enums.CashMovementType;
 import com.autoparts.erp.cashregister.enums.FundType;
 import com.autoparts.erp.common.dto.PageResponse;
 
+import java.time.LocalDate;
 public interface CashRegisterService {
 
     CashRegisterResponse createRegister(CreateCashRegisterRequest request);
@@ -58,8 +59,8 @@ public interface CashRegisterService {
 
     default PageResponse<CashMovementResponse> findMovementsPaged(
         UUID sessionUuid,
-        java.time.LocalDate fromDate,
-        java.time.LocalDate toDate,
+        LocalDate fromDate,
+        LocalDate toDate,
         int page,
         int size,
         String sortBy,
@@ -87,11 +88,28 @@ public interface CashRegisterService {
         String description
     );
 
+    default PageResponse<CashMovementResponse> findAllMovementsPaged(
+        UUID sessionUuid,
+        FundType fundType,
+        LocalDate fromDate,
+        LocalDate toDate,
+        String movementType,
+        Long categoryId,
+        String referenceNumber,
+        String reversalStatus,
+        int page,
+        int size,
+        String sortBy,
+        String sortDir
+    ) {
+        return PageResponse.of(List.of(), 0, size, 0L);
+    }
+
     default PageResponse<CashSessionResponse> findSessionsPaged(
         UUID registerUuid,
         String status,
-        java.time.LocalDate fromDate,
-        java.time.LocalDate toDate,
+        LocalDate fromDate,
+        LocalDate toDate,
         int page,
         int size
     ) {
@@ -102,13 +120,13 @@ public interface CashRegisterService {
         UUID registerUuid,
         FundType fundType,
         String status,
-        java.time.LocalDate fromDate,
-        java.time.LocalDate toDate,
+        LocalDate fromDate,
+        LocalDate toDate,
         int page,
         int size
     );
 
-    java.util.Optional<CashSessionResponse> findMyActiveSession();
+    Optional<CashSessionResponse> findMyActiveSession();
 
     List<CashSessionResponse> findActiveSessions();
 }

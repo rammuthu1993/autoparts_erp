@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import java.time.temporal.ChronoUnit;
 /**
  * Dynamically selects one or more validated ERP tools using structured
  * {@link UnderstandingResult} (intent, domain,
@@ -489,7 +490,7 @@ public class ToolSelectionService {
 		}
 		LocalDate from = range[0];
 		LocalDate to = range[1] != null ? range[1] : from;
-		long days = java.time.temporal.ChronoUnit.DAYS.between(from, to) + 1;
+		long days = ChronoUnit.DAYS.between(from, to) + 1;
 		LocalDate prevTo = from.minusDays(1);
 		LocalDate prevFrom = prevTo.minusDays(days - 1);
 		return new LocalDate[] { prevFrom, prevTo };

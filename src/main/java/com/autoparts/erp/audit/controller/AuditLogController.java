@@ -16,6 +16,9 @@ import com.autoparts.erp.auth.security.annotation.RequiresPermission;
 import com.autoparts.erp.common.annotation.DeprecatedUnpagedEndpoint;
 import com.autoparts.erp.common.dto.PageResponse;
 
+import com.autoparts.erp.audit.dto.AuditMetadataResponse;
+import java.time.LocalDate;
+import org.springframework.format.annotation.DateTimeFormat;
 @RestController
 @RequestMapping("/api/v1/admin/audit-logs")
 public class AuditLogController {
@@ -68,8 +71,8 @@ public class AuditLogController {
             @RequestParam(required = false) String entityType,
             @RequestParam(required = false) String username,
             @RequestParam(required = false) String entityId,
-            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate fromDate,
-            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate toDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
             @RequestParam(defaultValue = "createdAt") String sortBy,
             @RequestParam(defaultValue = "desc") String sortDir
     ) {
@@ -81,7 +84,7 @@ public class AuditLogController {
     @GetMapping("/metadata")
     @AdminOnly
     @RequiresPermission("AUDIT_LOGS.VIEW")
-    public ResponseEntity<com.autoparts.erp.audit.dto.AuditMetadataResponse> getMetadata() {
+    public ResponseEntity<AuditMetadataResponse> getMetadata() {
         return ResponseEntity.ok(auditLogService.getMetadata());
     }
 }

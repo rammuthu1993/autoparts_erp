@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import java.time.LocalDate;
 @Repository
 public class PurchaseReturnRepositoryImpl
         implements PurchaseReturnRepository {
@@ -924,8 +925,8 @@ public class PurchaseReturnRepositoryImpl
     public List<PurchaseReturn> findReturnsPaged(
             String search,
             String creditStatus,
-            java.time.LocalDate fromDate,
-            java.time.LocalDate toDate,
+            LocalDate fromDate,
+            LocalDate toDate,
             int offset,
             int limit
     ) {
@@ -950,8 +951,8 @@ public class PurchaseReturnRepositoryImpl
     public long countReturnsPaged(
             String search,
             String creditStatus,
-            java.time.LocalDate fromDate,
-            java.time.LocalDate toDate
+            LocalDate fromDate,
+            LocalDate toDate
     ) {
         StringBuilder sql = new StringBuilder("""
             SELECT COUNT(*)
@@ -972,8 +973,8 @@ public class PurchaseReturnRepositoryImpl
             MapSqlParameterSource params,
             String search,
             String creditStatus,
-            java.time.LocalDate fromDate,
-            java.time.LocalDate toDate
+            LocalDate fromDate,
+            LocalDate toDate
     ) {
         if (search != null && !search.isBlank()) {
             sql.append("""

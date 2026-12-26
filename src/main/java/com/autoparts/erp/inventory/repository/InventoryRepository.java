@@ -12,10 +12,14 @@ import java.util.Optional;
 import java.util.UUID;
 import com.autoparts.erp.inventory.dto.VelocityThresholdSettings;
 
+import com.autoparts.erp.inventory.dto.InventorySummaryResponse;
+import com.autoparts.erp.inventory.dto.StockVelocityResponse;
+import com.autoparts.erp.inventory.dto.VelocityThresholdUpdateRequest;
+import java.time.OffsetDateTime;
 public interface InventoryRepository {
 
     VelocityThresholdSettings getVelocityThresholdSettings();
-    VelocityThresholdSettings updateVelocityThresholdSettings(com.autoparts.erp.inventory.dto.VelocityThresholdUpdateRequest request);
+    VelocityThresholdSettings updateVelocityThresholdSettings(VelocityThresholdUpdateRequest request);
 
 
     Optional<InventoryStock> findStockByUuid(UUID productUuid);
@@ -91,7 +95,7 @@ public interface InventoryRepository {
             String search
     );
 
-    com.autoparts.erp.inventory.dto.InventorySummaryResponse getInventorySummary();
+    InventorySummaryResponse getInventorySummary();
 
     List<InventoryStock> findStockPaged(
         int offset,
@@ -110,15 +114,15 @@ public interface InventoryRepository {
 
     void addQuarantineOrScrapQuantity(Long productId, BigDecimal quantity, boolean scrap);
 
-    default com.autoparts.erp.inventory.dto.StockVelocityResponse getStockVelocity(
+    default StockVelocityResponse getStockVelocity(
             LocalDate fromDate,
             LocalDate toDate,
-            java.time.OffsetDateTime fromTimestamp,
-            java.time.OffsetDateTime toTimestamp,
+            OffsetDateTime fromTimestamp,
+            OffsetDateTime toTimestamp,
             LocalDate prevFromDate,
             LocalDate prevToDate,
-            java.time.OffsetDateTime prevFromTimestamp,
-            java.time.OffsetDateTime prevToTimestamp,
+            OffsetDateTime prevFromTimestamp,
+            OffsetDateTime prevToTimestamp,
             long periodDays,
             String businessTimeZone,
             String search,
@@ -135,23 +139,23 @@ public interface InventoryRepository {
         return null;
     }
 
-    default Optional<com.autoparts.erp.inventory.dto.StockVelocityResponse.ProductVelocityDetailResponse> getProductVelocityDetail(
+    default Optional<StockVelocityResponse.ProductVelocityDetailResponse> getProductVelocityDetail(
             UUID productUuid,
             LocalDate fromDate,
             LocalDate toDate,
-            java.time.OffsetDateTime fromTimestamp,
-            java.time.OffsetDateTime toTimestamp,
+            OffsetDateTime fromTimestamp,
+            OffsetDateTime toTimestamp,
             LocalDate prevFromDate,
             LocalDate prevToDate,
-            java.time.OffsetDateTime prevFromTimestamp,
-            java.time.OffsetDateTime prevToTimestamp,
+            OffsetDateTime prevFromTimestamp,
+            OffsetDateTime prevToTimestamp,
             long periodDays,
             String businessTimeZone
     ) {
         return Optional.empty();
     }
 
-    default Optional<com.autoparts.erp.inventory.dto.StockVelocityResponse.ProductProcurementResponse> getProductProcurementIntelligence(
+    default Optional<StockVelocityResponse.ProductProcurementResponse> getProductProcurementIntelligence(
             UUID productUuid,
             LocalDate fromDate,
             LocalDate toDate,
@@ -165,7 +169,7 @@ public interface InventoryRepository {
         return Optional.empty();
     }
 
-    default com.autoparts.erp.inventory.dto.StockVelocityResponse.SupplierProductMatrixResponse getSupplierProductMatrix(
+    default StockVelocityResponse.SupplierProductMatrixResponse getSupplierProductMatrix(
             LocalDate fromDate,
             LocalDate toDate,
             UUID supplierUuid,

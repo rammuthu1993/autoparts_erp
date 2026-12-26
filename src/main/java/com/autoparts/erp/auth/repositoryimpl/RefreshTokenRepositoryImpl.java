@@ -14,6 +14,7 @@ import org.springframework.stereotype.Repository;
 import com.autoparts.erp.auth.model.RefreshToken;
 import com.autoparts.erp.auth.repository.RefreshTokenRepository;
 
+import java.sql.Timestamp;
 @Repository
 public class RefreshTokenRepositoryImpl implements RefreshTokenRepository {
 
@@ -101,9 +102,9 @@ public class RefreshTokenRepositoryImpl implements RefreshTokenRepository {
 			Instant lastActivityAt, Instant absoluteExpiresAt, String userAgent, String ipAddress) {
 		MapSqlParameterSource params = new MapSqlParameterSource().addValue("userId", userId)
 				.addValue("tokenHash", tokenHash).addValue("tokenFamily", tokenFamily)
-				.addValue("expiresAt", java.sql.Timestamp.from(expiresAt))
-				.addValue("lastActivityAt", java.sql.Timestamp.from(lastActivityAt))
-				.addValue("absoluteExpiresAt", java.sql.Timestamp.from(absoluteExpiresAt))
+				.addValue("expiresAt", Timestamp.from(expiresAt))
+				.addValue("lastActivityAt", Timestamp.from(lastActivityAt))
+				.addValue("absoluteExpiresAt", Timestamp.from(absoluteExpiresAt))
 				.addValue("userAgent", userAgent).addValue("ipAddress", ipAddress);
 		jdbcTemplate.update(INSERT_SQL, params);
 	}
@@ -115,8 +116,8 @@ public class RefreshTokenRepositoryImpl implements RefreshTokenRepository {
 			WHERE token_family = :family AND revoked_at IS NULL
 			  AND expires_at > :now AND absolute_expires_at > :now AND last_activity_at > :idleCutoff
 			""", new MapSqlParameterSource().addValue("family", tokenFamily)
-				.addValue("now", java.sql.Timestamp.from(now))
-				.addValue("idleCutoff", java.sql.Timestamp.from(idleCutoff)), Integer.class);
+				.addValue("now", Timestamp.from(now))
+				.addValue("idleCutoff", Timestamp.from(idleCutoff)), Integer.class);
 		return count != null && count > 0;
 	}
 
@@ -127,14 +128,14 @@ public class RefreshTokenRepositoryImpl implements RefreshTokenRepository {
 			WHERE token_family = :family AND revoked_at IS NULL
 			  AND expires_at > :now AND absolute_expires_at > :now AND last_activity_at > :idleCutoff
 			""", new MapSqlParameterSource().addValue("family", tokenFamily)
-				.addValue("now", java.sql.Timestamp.from(now))
-				.addValue("idleCutoff", java.sql.Timestamp.from(idleCutoff)));
+				.addValue("now", Timestamp.from(now))
+				.addValue("idleCutoff", Timestamp.from(idleCutoff)));
 	}
 
 	@Override
 	public int revokeAndReplace(Long id, Instant revokedAt, String replacementTokenHash) {
 		MapSqlParameterSource params = new MapSqlParameterSource()
-				.addValue("revokedAt", java.sql.Timestamp.from(revokedAt))
+				.addValue("revokedAt", Timestamp.from(revokedAt))
 				.addValue("replacementTokenHash", replacementTokenHash).addValue("id", id);
 
 		return jdbcTemplate.update(REVOKE_AND_REPLACE_SQL, params);
@@ -143,7 +144,7 @@ public class RefreshTokenRepositoryImpl implements RefreshTokenRepository {
 	@Override
 	public int revokeTokenFamily(UUID tokenFamily, Instant revokedAt) {
 		MapSqlParameterSource params = new MapSqlParameterSource()
-				.addValue("revokedAt", java.sql.Timestamp.from(revokedAt)).addValue("tokenFamily", tokenFamily);
+				.addValue("revokedAt", Timestamp.from(revokedAt)).addValue("tokenFamily", tokenFamily);
 
 		return jdbcTemplate.update(REVOKE_FAMILY_SQL, params);
 	}
@@ -151,7 +152,7 @@ public class RefreshTokenRepositoryImpl implements RefreshTokenRepository {
 	@Override
 	public int revokeTokenFamilyByTokenHash(String tokenHash, Instant revokedAt) {
 		MapSqlParameterSource params = new MapSqlParameterSource()
-				.addValue("revokedAt", java.sql.Timestamp.from(revokedAt)).addValue("tokenHash", tokenHash);
+				.addValue("revokedAt", Timestamp.from(revokedAt)).addValue("tokenHash", tokenHash);
 
 		return jdbcTemplate.update(REVOKE_FAMILY_BY_HASH_SQL, params);
 	}

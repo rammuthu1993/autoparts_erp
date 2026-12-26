@@ -19,6 +19,9 @@ import com.autoparts.erp.auth.model.ManagedUser;
 import com.autoparts.erp.auth.repository.UserManagementRepository;
 import com.autoparts.erp.common.exception.ClientValidationException;
 
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.Locale;
 @Repository
 public class UserManagementRepositoryImpl implements UserManagementRepository {
 
@@ -144,7 +147,7 @@ public class UserManagementRepositoryImpl implements UserManagementRepository {
 			params.addValue("search", "%" + search.trim() + "%");
 		}
 		if (status != null && !status.isBlank()) {
-			String upper = status.trim().toUpperCase(java.util.Locale.ROOT);
+			String upper = status.trim().toUpperCase(Locale.ROOT);
 			if ("ENABLED".equals(upper)) {
 				sql.append(" AND enabled = TRUE ");
 			} else if ("DISABLED".equals(upper)) {
@@ -229,9 +232,9 @@ public class UserManagementRepositoryImpl implements UserManagementRepository {
 			boolean emailVerified = false;
 			boolean enabled;
 			int failedLoginAttempts = 0;
-			java.time.Instant lockedUntil = null;
-			java.time.Instant createdAt;
-			java.time.Instant updatedAt;
+			Instant lockedUntil = null;
+			Instant createdAt;
+			Instant updatedAt;
 			String roleName;
 
 			if (row.length >= 11) {
@@ -239,21 +242,21 @@ public class UserManagementRepositoryImpl implements UserManagementRepository {
 				emailVerified = Boolean.TRUE.equals(row[4]);
 				enabled = Boolean.TRUE.equals(row[5]);
 				failedLoginAttempts = row[6] != null ? ((Number) row[6]).intValue() : 0;
-				lockedUntil = (java.time.Instant) row[7];
-				createdAt = (java.time.Instant) row[8];
-				updatedAt = (java.time.Instant) row[9];
+				lockedUntil = (Instant) row[7];
+				createdAt = (Instant) row[8];
+				updatedAt = (Instant) row[9];
 				roleName = (String) row[10];
 			} else if (row.length >= 9) {
 				email = (String) row[3];
 				emailVerified = Boolean.TRUE.equals(row[4]);
 				enabled = Boolean.TRUE.equals(row[5]);
-				createdAt = (java.time.Instant) row[6];
-				updatedAt = (java.time.Instant) row[7];
+				createdAt = (Instant) row[6];
+				updatedAt = (Instant) row[7];
 				roleName = (String) row[8];
 			} else {
 				enabled = Boolean.TRUE.equals(row[3]);
-				createdAt = (java.time.Instant) row[4];
-				updatedAt = (java.time.Instant) row[5];
+				createdAt = (Instant) row[4];
+				updatedAt = (Instant) row[5];
 				roleName = row.length > 6 ? (String) row[6] : null;
 			}
 
@@ -261,9 +264,9 @@ public class UserManagementRepositoryImpl implements UserManagementRepository {
 			final boolean finalEmailVerified = emailVerified;
 			final boolean finalEnabled = enabled;
 			final int finalFailedLoginAttempts = failedLoginAttempts;
-			final java.time.Instant finalLockedUntil = lockedUntil;
-			final java.time.Instant finalCreatedAt = createdAt;
-			final java.time.Instant finalUpdatedAt = updatedAt;
+			final Instant finalLockedUntil = lockedUntil;
+			final Instant finalCreatedAt = createdAt;
+			final Instant finalUpdatedAt = updatedAt;
 
 			UserBuilder builder = grouped.computeIfAbsent(id,
 					key -> new UserBuilder(id, uuid, username, finalEmail, finalEmailVerified, finalEnabled,
@@ -278,7 +281,7 @@ public class UserManagementRepositoryImpl implements UserManagementRepository {
 	}
 
 	private Object[] mapRow(ResultSet rs) throws SQLException {
-		java.sql.Timestamp lockedTs = rs.getTimestamp("locked_until");
+		Timestamp lockedTs = rs.getTimestamp("locked_until");
 		return new Object[] { rs.getLong("id"), rs.getObject("uuid", UUID.class), rs.getString("username"),
 				rs.getString("email"), rs.getBoolean("email_verified"), rs.getBoolean("enabled"),
 				rs.getInt("failed_login_attempts"), lockedTs != null ? lockedTs.toInstant() : null,
@@ -295,14 +298,14 @@ public class UserManagementRepositoryImpl implements UserManagementRepository {
 		private final boolean emailVerified;
 		private final boolean enabled;
 		private final int failedLoginAttempts;
-		private final java.time.Instant lockedUntil;
-		private final java.time.Instant createdAt;
-		private final java.time.Instant updatedAt;
+		private final Instant lockedUntil;
+		private final Instant createdAt;
+		private final Instant updatedAt;
 		private final Set<String> roles = new LinkedHashSet<>();
 
 		private UserBuilder(Long id, UUID uuid, String username, String email, boolean emailVerified, boolean enabled,
-				int failedLoginAttempts, java.time.Instant lockedUntil, java.time.Instant createdAt,
-				java.time.Instant updatedAt) {
+				int failedLoginAttempts, Instant lockedUntil, Instant createdAt,
+				Instant updatedAt) {
 			this.id = id;
 			this.uuid = uuid;
 			this.username = username;
@@ -357,7 +360,7 @@ public class UserManagementRepositoryImpl implements UserManagementRepository {
 				""";
 
 		MapSqlParameterSource params = new MapSqlParameterSource()
-				.addValue("email", email.trim().toLowerCase(java.util.Locale.ROOT))
+				.addValue("email", email.trim().toLowerCase(Locale.ROOT))
 				.addValue("excludeUuid", excludeUuid);
 
 		Boolean exists = jdbcTemplate.queryForObject(sql, params, Boolean.class);
@@ -367,7 +370,7 @@ public class UserManagementRepositoryImpl implements UserManagementRepository {
 
 	@Override
 	public Long create(String username, String email, String passwordHash, UUID uuid) {
-		String normalizedEmail = (email != null && !email.isBlank()) ? email.trim().toLowerCase(java.util.Locale.ROOT)
+		String normalizedEmail = (email != null && !email.isBlank()) ? email.trim().toLowerCase(Locale.ROOT)
 				: null;
 
 		MapSqlParameterSource params = new MapSqlParameterSource().addValue("uuid", uuid).addValue("username", username)
@@ -402,7 +405,7 @@ public class UserManagementRepositoryImpl implements UserManagementRepository {
 
 	@Override
 	public void updateEmail(UUID uuid, String email, boolean emailVerified) {
-		String normalizedEmail = (email != null && !email.isBlank()) ? email.trim().toLowerCase(java.util.Locale.ROOT)
+		String normalizedEmail = (email != null && !email.isBlank()) ? email.trim().toLowerCase(Locale.ROOT)
 				: null;
 
 		MapSqlParameterSource params = new MapSqlParameterSource().addValue("email", normalizedEmail)
@@ -419,7 +422,7 @@ public class UserManagementRepositoryImpl implements UserManagementRepository {
 
 	@Override
 	public void updateUsernameAndEmail(UUID uuid, String username, String email, boolean emailVerified) {
-		String normalizedEmail = (email != null && !email.isBlank()) ? email.trim().toLowerCase(java.util.Locale.ROOT)
+		String normalizedEmail = (email != null && !email.isBlank()) ? email.trim().toLowerCase(Locale.ROOT)
 				: null;
 
 		MapSqlParameterSource params = new MapSqlParameterSource().addValue("username", username)

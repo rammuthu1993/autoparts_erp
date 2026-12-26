@@ -52,6 +52,11 @@ import com.autoparts.erp.cashregister.service.CashRegisterService;
 import com.autoparts.erp.cashregister.enums.CashMovementSourceType;
 import com.autoparts.erp.cashregister.enums.CashMovementType;
 
+import com.autoparts.erp.common.dto.PageResponse;
+import com.autoparts.erp.common.util.PaginationUtils;
+import com.autoparts.erp.sales.enums.ReturnDisposition;
+import java.util.function.Function;
+import org.springframework.security.core.context.SecurityContextHolder;
 @Service
 @SalesAccess
 public class SalesReturnServiceImpl implements SalesReturnService {
@@ -243,7 +248,7 @@ public class SalesReturnServiceImpl implements SalesReturnService {
 
             var disposition = productRequest.disposition() != null
                     ? productRequest.disposition()
-                    : com.autoparts.erp.sales.enums.ReturnDisposition.RESTOCK;
+                    : ReturnDisposition.RESTOCK;
 
             returnRepository.updateReturnProductDisposition(
                     salesReturn.id(),
@@ -253,7 +258,7 @@ public class SalesReturnServiceImpl implements SalesReturnService {
                     productRequest.inspectionNotes()
             );
 
-            if (disposition == com.autoparts.erp.sales.enums.ReturnDisposition.RESTOCK) {
+            if (disposition == ReturnDisposition.RESTOCK) {
                 // Restore sellable inventory using the original numeric product ID.
                 inventoryService.restoreStockFromSalesReturn(
                         originalProduct.productId(),
@@ -274,7 +279,7 @@ public class SalesReturnServiceImpl implements SalesReturnService {
                 inventoryService.recordQuarantineOrScrapReturn(
                         originalProduct.productId(),
                         requestedQuantity,
-                        disposition == com.autoparts.erp.sales.enums.ReturnDisposition.SCRAP,
+                        disposition == ReturnDisposition.SCRAP,
                         salesReturn.id()
                 );
             }
@@ -319,7 +324,7 @@ public class SalesReturnServiceImpl implements SalesReturnService {
             throw badRequest("Immediate refund cannot exceed the agreed return amount");
         }
         if (immediateRefund.compareTo(BigDecimal.ZERO) > 0) {
-            var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+            var auth = SecurityContextHolder.getContext().getAuthentication();
             boolean canRefund = auth != null && auth.getAuthorities().stream()
                     .anyMatch(a -> "SALES_RETURNS.REFUND".equals(a.getAuthority())
                             || "ROLE_ADMIN".equals(a.getAuthority())
@@ -595,7 +600,7 @@ public class SalesReturnServiceImpl implements SalesReturnService {
             BigDecimal originalQuantity,
             BigDecimal requestedQuantity,
             List<SalesReturnProduct> previousReturns,
-            java.util.function.Function<SalesReturnProduct, BigDecimal> getter,
+            Function<SalesReturnProduct, BigDecimal> getter,
             boolean finalReturn
     ) {
 
@@ -644,17 +649,17 @@ public class SalesReturnServiceImpl implements SalesReturnService {
     @Override
     @Transactional(readOnly = true)
     @RequiresPermission("SALES_RETURNS.VIEW")
-    public com.autoparts.erp.common.dto.PageResponse<SalesReturnResponse> findReturnsPaged(
+    public PageResponse<SalesReturnResponse> findReturnsPaged(
             String search,
             String status,
-            java.time.LocalDate fromDate,
-            java.time.LocalDate toDate,
+            LocalDate fromDate,
+            LocalDate toDate,
             int page,
             int size
     ) {
         int safePage = Math.max(0, page);
         int safeSize = Math.max(1, Math.min(size, 100));
-        int offset = com.autoparts.erp.common.util.PaginationUtils.calculateOffsetForNormalized(safePage, safeSize);
+        int offset = PaginationUtils.calculateOffsetForNormalized(safePage, safeSize);
 
         List<SalesReturn> rows = returnRepository.findReturnsPaged(search, status, fromDate, toDate, offset, safeSize);
         long total = returnRepository.countReturnsPaged(search, status, fromDate, toDate);
@@ -667,7 +672,7 @@ public class SalesReturnServiceImpl implements SalesReturnService {
                 })
                 .toList();
 
-        return com.autoparts.erp.common.dto.PageResponse.of(content, safePage, safeSize, total);
+        return PageResponse.of(content, safePage, safeSize, total);
     }
 
     // ---------------------------------------------------------

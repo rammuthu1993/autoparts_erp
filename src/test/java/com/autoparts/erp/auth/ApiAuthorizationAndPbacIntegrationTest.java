@@ -44,6 +44,7 @@ import static org.hamcrest.Matchers.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import com.autoparts.erp.security.TestSessionTokenHelper;
 @SpringBootTest(classes = AutopartsErpApplication.class)
 @DisplayName("Full API Authorization & PBAC Integration Tests (Roles, Permissions, Hierarchy, Protection)")
 class ApiAuthorizationAndPbacIntegrationTest {
@@ -503,7 +504,7 @@ class ApiAuthorizationAndPbacIntegrationTest {
     // =========================================================================
 
     private String createBearerToken(String username, List<String> roles, Long userId) {
-        return com.autoparts.erp.security.TestSessionTokenHelper.createBearerToken(
+        return TestSessionTokenHelper.createBearerToken(
                 jwtEncoder, jdbcTemplate, ISSUER, username, roles, userId
         );
     }

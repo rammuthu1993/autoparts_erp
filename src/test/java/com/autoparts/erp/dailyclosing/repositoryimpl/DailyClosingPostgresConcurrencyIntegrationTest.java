@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.util.concurrent.atomic.AtomicReference;
 @DisplayName("Daily Closing Real PostgreSQL Concurrency Integration Test")
 class DailyClosingPostgresConcurrencyIntegrationTest extends BaseRepositoryIntegrationTest {
 
@@ -38,8 +39,8 @@ class DailyClosingPostgresConcurrencyIntegrationTest extends BaseRepositoryInteg
 
     private Long testUserId;
     private LocalDate testBusinessDate;
-    private final java.util.concurrent.atomic.AtomicReference<Long> createdClosingId = new java.util.concurrent.atomic.AtomicReference<>();
-    private final java.util.concurrent.atomic.AtomicReference<UUID> createdClosingUuid = new java.util.concurrent.atomic.AtomicReference<>();
+    private final AtomicReference<Long> createdClosingId = new AtomicReference<>();
+    private final AtomicReference<UUID> createdClosingUuid = new AtomicReference<>();
 
     @BeforeEach
     void setUp() {

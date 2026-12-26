@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import java.time.LocalDate;
+import java.util.Map;
 public interface PurchaseRepository {
 
     boolean supplierExistsAndActive(Long supplierId);
@@ -27,7 +29,7 @@ public interface PurchaseRepository {
         String purchaseNumber,
         Long supplierId,
         String supplierInvoiceNo,
-        java.time.LocalDate purchaseDate,
+        LocalDate purchaseDate,
         String notes
     );
 
@@ -126,7 +128,7 @@ public interface PurchaseRepository {
         UUID purchaseUuid,
         Long supplierId,
         String supplierInvoiceNo,
-        java.time.LocalDate purchaseDate,
+        LocalDate purchaseDate,
         String notes
     );
 
@@ -141,8 +143,8 @@ public interface PurchaseRepository {
         String status,
         String paymentStatus,
         UUID supplierUuid,
-        java.time.LocalDate fromDate,
-        java.time.LocalDate toDate,
+        LocalDate fromDate,
+        LocalDate toDate,
         boolean onlyOutstanding,
         String sortBy,
         String sortDir
@@ -153,17 +155,17 @@ public interface PurchaseRepository {
         String status,
         String paymentStatus,
         UUID supplierUuid,
-        java.time.LocalDate fromDate,
-        java.time.LocalDate toDate,
+        LocalDate fromDate,
+        LocalDate toDate,
         boolean onlyOutstanding
     );
 
-    default java.util.Map<Long, BigDecimal> findReturnedQuantitiesByPurchaseId(Long purchaseId) {
-        return java.util.Map.of();
+    default Map<Long, BigDecimal> findReturnedQuantitiesByPurchaseId(Long purchaseId) {
+        return Map.of();
     }
 
-    default java.util.Map<Long, BigDecimal> findSettledAmountsByPurchaseIds(List<Long> purchaseIds) {
-        return java.util.Map.of();
+    default Map<Long, BigDecimal> findSettledAmountsByPurchaseIds(List<Long> purchaseIds) {
+        return Map.of();
     }
 
     default PurchaseReturnFinancials findPurchaseReturnFinancials(Long purchaseId) {

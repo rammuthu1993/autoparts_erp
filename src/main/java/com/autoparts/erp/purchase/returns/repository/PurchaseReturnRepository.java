@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
 public interface PurchaseReturnRepository {
 
     Optional<PurchaseInfo> findPurchaseByUuidForUpdate(UUID uuid);
@@ -84,7 +86,7 @@ public interface PurchaseReturnRepository {
         String paymentMethod,
         String fundType,
         BigDecimal amount,
-        java.time.OffsetDateTime refundDate,
+        OffsetDateTime refundDate,
         String referenceNumber,
         String notes,
         String idempotencyKey,
@@ -180,8 +182,8 @@ public interface PurchaseReturnRepository {
     List<PurchaseReturn> findReturnsPaged(
         String search,
         String creditStatus,
-        java.time.LocalDate fromDate,
-        java.time.LocalDate toDate,
+        LocalDate fromDate,
+        LocalDate toDate,
         int offset,
         int limit
     );
@@ -189,7 +191,7 @@ public interface PurchaseReturnRepository {
     long countReturnsPaged(
         String search,
         String creditStatus,
-        java.time.LocalDate fromDate,
-        java.time.LocalDate toDate
+        LocalDate fromDate,
+        LocalDate toDate
     );
 }

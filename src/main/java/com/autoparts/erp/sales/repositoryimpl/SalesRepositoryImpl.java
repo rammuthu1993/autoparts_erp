@@ -30,6 +30,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.autoparts.erp.sales.dto.SalesResponse;
 @Repository
 public class SalesRepositoryImpl implements SalesRepository {
 
@@ -927,7 +928,7 @@ public class SalesRepositoryImpl implements SalesRepository {
     }
 
     @Override
-    public void saveSellerSnapshot(Long saleId, com.autoparts.erp.sales.dto.SalesResponse.SellerProfileSnapshot snapshot) {
+    public void saveSellerSnapshot(Long saleId, SalesResponse.SellerProfileSnapshot snapshot) {
         if (saleId == null || snapshot == null) return;
         String sql = """
             UPDATE sales
@@ -966,7 +967,7 @@ public class SalesRepositoryImpl implements SalesRepository {
     }
 
     @Override
-    public Optional<com.autoparts.erp.sales.dto.SalesResponse.SellerProfileSnapshot> findSellerSnapshot(Long saleId) {
+    public Optional<SalesResponse.SellerProfileSnapshot> findSellerSnapshot(Long saleId) {
         if (saleId == null) return Optional.empty();
         String sql = """
             SELECT seller_business_name, seller_legal_name, seller_gstin, seller_pan,
@@ -979,7 +980,7 @@ public class SalesRepositoryImpl implements SalesRepository {
               AND (seller_business_name IS NOT NULL OR seller_legal_name IS NOT NULL)
             """;
         return jdbcTemplate.query(sql, new MapSqlParameterSource("saleId", saleId), (rs, rowNum) ->
-            new com.autoparts.erp.sales.dto.SalesResponse.SellerProfileSnapshot(
+            new SalesResponse.SellerProfileSnapshot(
                 rs.getString("seller_business_name"),
                 rs.getString("seller_legal_name"),
                 rs.getString("seller_gstin"),
@@ -994,7 +995,7 @@ public class SalesRepositoryImpl implements SalesRepository {
                 rs.getString("seller_email"),
                 rs.getString("seller_logo_url"),
                 "SNAPSHOT",
-                rs.getObject("seller_snapshot_at", java.time.OffsetDateTime.class)
+                rs.getObject("seller_snapshot_at", OffsetDateTime.class)
             )
         ).stream().findFirst();
     }

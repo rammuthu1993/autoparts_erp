@@ -43,6 +43,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import com.autoparts.erp.security.TestSessionTokenHelper;
 @SpringBootTest(classes = AutopartsErpApplication.class)
 @DisplayName("BrandResponse UUID Contract & API Integration Tests")
 class BrandUuidContractIntegrationTest {
@@ -339,7 +340,7 @@ class BrandUuidContractIntegrationTest {
     }
 
     private String createBearerToken(String username, List<String> roles, Long userId) {
-        return com.autoparts.erp.security.TestSessionTokenHelper.createBearerToken(
+        return TestSessionTokenHelper.createBearerToken(
                 jwtEncoder, jdbcTemplate, ISSUER, username, roles, userId
         );
     }

@@ -11,6 +11,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
+import java.math.BigDecimal;
 public record SalesCreateRequest(
 
     @Size(max = 200)
@@ -54,7 +55,7 @@ public record SalesCreateRequest(
     String notes,
 
     @DecimalMin(value = "0.00", message = "Packing & Forwarding amount cannot be negative")
-    java.math.BigDecimal packingForwardingAmount,
+    BigDecimal packingForwardingAmount,
 
     Boolean roundOffEnabled,
 

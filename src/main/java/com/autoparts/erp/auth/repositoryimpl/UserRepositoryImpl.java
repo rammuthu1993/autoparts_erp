@@ -14,6 +14,7 @@ import org.springframework.stereotype.Repository;
 import com.autoparts.erp.auth.model.UserAccount;
 import com.autoparts.erp.auth.repository.UserRepository;
 
+import java.util.Locale;
 @Repository
 public class UserRepositoryImpl implements UserRepository {
 
@@ -145,7 +146,7 @@ public class UserRepositoryImpl implements UserRepository {
 		if (email == null || email.isBlank()) {
 			return Optional.empty();
 		}
-		MapSqlParameterSource params = new MapSqlParameterSource("email", email.trim().toLowerCase(java.util.Locale.ROOT));
+		MapSqlParameterSource params = new MapSqlParameterSource("email", email.trim().toLowerCase(Locale.ROOT));
 
 		List<UserAccount> results = jdbcTemplate.query(FIND_BY_EMAIL_SQL, params,
 				(ResultSetExtractor<List<UserAccount>>) rs -> extractUser(rs));

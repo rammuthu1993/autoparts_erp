@@ -38,6 +38,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import java.util.concurrent.Executors;
 class RagWorkflowTest {
 
     private VectorRepository vectorRepository;
@@ -58,7 +59,7 @@ class RagWorkflowTest {
         ingestionService = new DocumentIngestionService(
                 vectorRepository,
                 embeddingService,
-                java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()
+                Executors.newVirtualThreadPerTaskExecutor()
         );
         ragService = new RagService(vectorRepository, llmProvider, securityService, embeddingService);
         controller = new AiKnowledgeController(ingestionService, ragService, securityService);

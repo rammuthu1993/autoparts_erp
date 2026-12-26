@@ -80,6 +80,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.util.Optional;
 @ExtendWith(MockitoExtension.class)
 class TransactionalPaginationTest {
 
@@ -410,7 +411,7 @@ class TransactionalPaginationTest {
                 null, BigDecimal.valueOf(150.00), "Float addition", 1L, OffsetDateTime.now()
         );
 
-        when(cashRegisterRepository.findSessionByUuid(sessionUuid)).thenReturn(java.util.Optional.of(session));
+        when(cashRegisterRepository.findSessionByUuid(sessionUuid)).thenReturn(Optional.of(session));
         when(cashRegisterRepository.findMovementsPaged(eq(10L), eq(0), eq(20), any(), any()))
                 .thenReturn(List.of(movement));
         when(cashRegisterRepository.countMovements(10L)).thenReturn(1L);

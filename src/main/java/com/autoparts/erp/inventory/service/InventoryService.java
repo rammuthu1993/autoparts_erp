@@ -16,10 +16,12 @@ import com.autoparts.erp.inventory.dto.VelocityThresholdSettings;
 import com.autoparts.erp.inventory.dto.StockVelocityResponse;
 import com.autoparts.erp.inventory.dto.InventorySummaryResponse;
 
+import com.autoparts.erp.inventory.dto.StockReconciliationRequest;
+import com.autoparts.erp.inventory.dto.VelocityThresholdUpdateRequest;
 public interface InventoryService {
 
     VelocityThresholdSettings getVelocityThresholdSettings();
-    VelocityThresholdSettings updateVelocityThresholdSettings(com.autoparts.erp.inventory.dto.VelocityThresholdUpdateRequest request);
+    VelocityThresholdSettings updateVelocityThresholdSettings(VelocityThresholdUpdateRequest request);
 
     InventoryStock increaseStock(
             Long productId,
@@ -106,7 +108,7 @@ public interface InventoryService {
 
     InventoryStockResponse reconcileStock(
             UUID productUuid,
-            com.autoparts.erp.inventory.dto.StockReconciliationRequest request
+            StockReconciliationRequest request
     );
 
     void recordQuarantineOrScrapReturn(

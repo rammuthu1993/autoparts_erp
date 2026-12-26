@@ -12,6 +12,9 @@ import org.springframework.web.bind.annotation.*;
 import java.util.UUID;
 import java.util.List;
 
+import com.autoparts.erp.common.dto.PageResponse;
+import java.time.LocalDate;
+import org.springframework.format.annotation.DateTimeFormat;
 @RestController
 @RequestMapping("/api/v1")
 public class PurchaseReturnController {
@@ -45,11 +48,11 @@ public class PurchaseReturnController {
     // Get paginated purchase returns register.
     @GetMapping("/purchase-returns/paged")
     @RequiresPermission("PURCHASE_RETURNS.VIEW")
-    public com.autoparts.erp.common.dto.PageResponse<PurchaseReturnResponse> findReturnsPaged(
+    public PageResponse<PurchaseReturnResponse> findReturnsPaged(
             @RequestParam(required = false) String search,
             @RequestParam(required = false) String creditStatus,
-            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate fromDate,
-            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate toDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
     ) {

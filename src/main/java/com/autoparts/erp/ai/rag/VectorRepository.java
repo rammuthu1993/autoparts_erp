@@ -23,6 +23,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Types;
 /**
  * Persists and retrieves authorized, approved knowledge documents and chunks in
  * PostgreSQL using full-text search and optional vector similarity scoring.
@@ -122,7 +125,7 @@ public class VectorRepository {
 			if (chunk.pageNumber() != null) {
 				ps.setInt(7, chunk.pageNumber());
 			} else {
-				ps.setNull(7, java.sql.Types.INTEGER);
+				ps.setNull(7, Types.INTEGER);
 			}
 			if (chunk.embedding() != null && chunk.embedding().length > 0) {
 				Connection conn = ps.getConnection();
@@ -133,13 +136,13 @@ public class VectorRepository {
 				Array sqlArray = conn.createArrayOf("float8", boxed);
 				ps.setArray(8, sqlArray);
 			} else {
-				ps.setNull(8, java.sql.Types.ARRAY);
+				ps.setNull(8, Types.ARRAY);
 			}
 			ps.setString(9, chunk.embeddingModel());
 			if (chunk.embeddingDimensions() != null) {
 				ps.setInt(10, chunk.embeddingDimensions());
 			} else {
-				ps.setNull(10, java.sql.Types.INTEGER);
+				ps.setNull(10, Types.INTEGER);
 			}
 		});
 	}
@@ -395,7 +398,7 @@ public class VectorRepository {
 		return denom == 0.0 ? 0.0 : dot / denom;
 	}
 
-	private static KnowledgeChunkRecord mapChunk(java.sql.ResultSet rs) throws java.sql.SQLException {
+	private static KnowledgeChunkRecord mapChunk(ResultSet rs) throws SQLException {
 		int page = rs.getInt("page_number");
 		Integer pageNumber = rs.wasNull() ? null : page;
 		return new KnowledgeChunkRecord(rs.getLong("id"), rs.getObject("document_id", UUID.class),
@@ -403,7 +406,7 @@ public class VectorRepository {
 				rs.getString("section_title"), rs.getString("chunk_text"), pageNumber);
 	}
 
-	private static KnowledgeDocumentRecord mapDocument(java.sql.ResultSet rs) throws java.sql.SQLException {
+	private static KnowledgeDocumentRecord mapDocument(ResultSet rs) throws SQLException {
 		Integer embDim = rs.getObject("embedding_dimensions", Integer.class);
 		return new KnowledgeDocumentRecord(rs.getObject("id", UUID.class), rs.getString("document_code"),
 				rs.getString("title"), rs.getString("document_type"), rs.getString("content_format"),

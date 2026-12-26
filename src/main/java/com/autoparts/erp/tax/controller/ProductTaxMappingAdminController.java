@@ -13,41 +13,53 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
 
+import com.autoparts.erp.common.exception.ApiException;
+import com.autoparts.erp.product.repository.ProductRepository;
+import com.autoparts.erp.tax.model.TaxErrorCode;
+import com.autoparts.erp.tax.repository.TaxRateRepository;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
 @RestController
 @RequestMapping("/api/v1/product-tax-mappings")
 public class ProductTaxMappingAdminController {
 
     private final ProductTaxMappingService mappingService;
-    private com.autoparts.erp.product.repository.ProductRepository productRepository;
-    private com.autoparts.erp.tax.repository.TaxRateRepository taxRateRepository;
+    private ProductRepository productRepository;
+    private TaxRateRepository taxRateRepository;
 
     public ProductTaxMappingAdminController(ProductTaxMappingService mappingService) {
         this.mappingService = mappingService;
     }
 
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    public void setProductRepository(com.autoparts.erp.product.repository.ProductRepository productRepository) {
+    @Autowired(required = false)
+    public void setProductRepository(ProductRepository productRepository) {
         this.productRepository = productRepository;
     }
 
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    public void setTaxRateRepository(com.autoparts.erp.tax.repository.TaxRateRepository taxRateRepository) {
+    @Autowired(required = false)
+    public void setTaxRateRepository(TaxRateRepository taxRateRepository) {
         this.taxRateRepository = taxRateRepository;
     }
 
     public record BulkGstPreviewRequest(
-        @jakarta.validation.constraints.NotBlank String targetScope,
+        @NotBlank String targetScope,
         UUID sourceTaxRateUuid,
-        @jakarta.validation.constraints.NotNull UUID newTaxRateUuid,
-        java.time.LocalDate effectiveFrom
+        @NotNull UUID newTaxRateUuid,
+        LocalDate effectiveFrom
     ) {}
 
     public record BulkGstPreviewResponse(
         int affectedCount,
         int excludedCount,
         String newTaxRateName,
-        java.util.Map<String, Integer> currentDistribution,
-        java.util.List<UUID> affectedProductUuids
+        Map<String, Integer> currentDistribution,
+        List<UUID> affectedProductUuids
     ) {}
 
     @AdminOrManager
@@ -57,12 +69,12 @@ public class ProductTaxMappingAdminController {
         @Valid @RequestBody BulkGstPreviewRequest request
     ) {
         var newRate = taxRateRepository.findByUuid(request.newTaxRateUuid())
-            .orElseThrow(() -> new com.autoparts.erp.common.exception.ApiException(
-                com.autoparts.erp.tax.model.TaxErrorCode.TAX_RATE_NOT_FOUND
+            .orElseThrow(() -> new ApiException(
+                TaxErrorCode.TAX_RATE_NOT_FOUND
             ));
         var products = productRepository.findAll();
-        var distribution = new java.util.LinkedHashMap<String, Integer>();
-        var affectedUuids = new java.util.ArrayList<UUID>();
+        var distribution = new LinkedHashMap<String, Integer>();
+        var affectedUuids = new ArrayList<UUID>();
         int excluded = 0;
 
         for (var p : products) {
@@ -70,10 +82,10 @@ public class ProductTaxMappingAdminController {
                 excluded++;
                 continue;
             }
-            com.autoparts.erp.tax.dto.ProductTaxMappingResponse currentMapping = null;
+            ProductTaxMappingResponse currentMapping = null;
             try {
                 currentMapping = mappingService.findCurrentByProductUuid(p.uuid());
-            } catch (com.autoparts.erp.common.exception.ApiException ignored) {
+            } catch (ApiException ignored) {
                 currentMapping = null;
             }
             String rateLabel = currentMapping != null ? currentMapping.taxName() : "Unmapped";

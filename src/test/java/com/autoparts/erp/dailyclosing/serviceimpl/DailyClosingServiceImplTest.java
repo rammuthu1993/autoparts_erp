@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import com.autoparts.erp.cashregister.enums.FundType;
 @DisplayName("Daily Closing Service Concurrency & Correctness Tests")
 class DailyClosingServiceImplTest {
 
@@ -261,8 +262,8 @@ class DailyClosingServiceImplTest {
         LocalDate date = LocalDate.now().minusDays(1);
         when(repository.existsByBusinessDate(date)).thenReturn(false);
         when(repository.countOpenSessions(any())).thenReturn(0L);
-        when(repository.countOpenSessionsByFund(any(), eq(com.autoparts.erp.cashregister.enums.FundType.PETTY_CASH))).thenReturn(0L);
-        when(repository.countOpenSessionsByFund(any(), eq(com.autoparts.erp.cashregister.enums.FundType.ACCOUNT))).thenReturn(0L);
+        when(repository.countOpenSessionsByFund(any(), eq(FundType.PETTY_CASH))).thenReturn(0L);
+        when(repository.countOpenSessionsByFund(any(), eq(FundType.ACCOUNT))).thenReturn(0L);
         when(repository.previewSummary(eq(date), any(), any()))
                 .thenReturn(createMockResponse(date).summary());
         when(repository.previewRegisterClosings(any(), any())).thenReturn(List.of());

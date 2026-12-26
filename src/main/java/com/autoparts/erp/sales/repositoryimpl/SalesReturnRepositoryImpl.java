@@ -22,6 +22,7 @@ import com.autoparts.erp.sales.model.SalesReturn;
 import com.autoparts.erp.sales.model.SalesReturnProduct;
 import com.autoparts.erp.sales.repository.SalesReturnRepository;
 
+import java.time.LocalDate;
 @Repository
 public class SalesReturnRepositoryImpl implements SalesReturnRepository {
 
@@ -621,8 +622,8 @@ public class SalesReturnRepositoryImpl implements SalesReturnRepository {
     public List<SalesReturn> findReturnsPaged(
             String search,
             String status,
-            java.time.LocalDate fromDate,
-            java.time.LocalDate toDate,
+            LocalDate fromDate,
+            LocalDate toDate,
             int offset,
             int limit
     ) {
@@ -644,8 +645,8 @@ public class SalesReturnRepositoryImpl implements SalesReturnRepository {
     public long countReturnsPaged(
             String search,
             String status,
-            java.time.LocalDate fromDate,
-            java.time.LocalDate toDate
+            LocalDate fromDate,
+            LocalDate toDate
     ) {
         StringBuilder sql = new StringBuilder("""
             SELECT COUNT(*)
@@ -664,8 +665,8 @@ public class SalesReturnRepositoryImpl implements SalesReturnRepository {
             MapSqlParameterSource params,
             String search,
             String status,
-            java.time.LocalDate fromDate,
-            java.time.LocalDate toDate
+            LocalDate fromDate,
+            LocalDate toDate
     ) {
         if (search != null && !search.isBlank()) {
             sql.append("""

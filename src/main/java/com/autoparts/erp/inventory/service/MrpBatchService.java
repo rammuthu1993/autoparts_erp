@@ -670,7 +670,7 @@ public class MrpBatchService {
         MrpBatchResponse saved = repository.findByProductIdAndMrp(productId, normalizedMrp)
                 .orElseThrow(() -> new IllegalArgumentException("Created MRP batch could not be loaded."));
 
-        java.util.Map<String, Object> newValues = new java.util.LinkedHashMap<>();
+        Map<String, Object> newValues = new LinkedHashMap<>();
         newValues.put("productUuid", productUuid.toString());
         newValues.put("mrp", normalizedMrp);
         newValues.put("purchaseRate", normalizedPurchaseRate);
@@ -742,11 +742,11 @@ public class MrpBatchService {
                 existing.qtyRemaining()
         );
 
-        java.util.Map<String, Object> oldValues = new java.util.LinkedHashMap<>();
+        Map<String, Object> oldValues = new LinkedHashMap<>();
         oldValues.put("purchaseRate", existing.purchaseRate());
         oldValues.put("mrp", existing.mrp());
 
-        java.util.Map<String, Object> newValues = new java.util.LinkedHashMap<>();
+        Map<String, Object> newValues = new LinkedHashMap<>();
         newValues.put("purchaseRate", normalizedPurchaseRate);
         newValues.put("mrp", normalizedMrp);
 

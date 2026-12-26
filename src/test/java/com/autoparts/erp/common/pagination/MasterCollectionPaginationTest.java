@@ -61,7 +61,7 @@ class MasterCollectionPaginationTest {
     void productFindPagedCapsMaxPageSizeAt100() {
         var service = new ProductServiceImpl(
                 productRepository,
-                mock(com.autoparts.erp.audit.service.AuditLogService.class),
+                mock(AuditLogService.class),
                 mock(ProductTaxMappingService.class),
                 null,
                 null
@@ -83,7 +83,7 @@ class MasterCollectionPaginationTest {
         var service = new CustomerServiceImpl(
                 customerRepository,
                 null,
-                mock(com.autoparts.erp.audit.service.AuditLogService.class)
+                mock(AuditLogService.class)
         );
 
         var customer = new Customer(

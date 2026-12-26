@@ -11,6 +11,7 @@ import java.time.OffsetDateTime;
 import java.util.Optional;
 import java.util.UUID;
 
+import java.time.Instant;
 public interface CashOpeningReconciliationRepository {
 
     record ClosedSessionSummary(Long id, UUID uuid, OffsetDateTime closedAt, BigDecimal actualClosingBalance) {}
@@ -38,10 +39,10 @@ public interface CashOpeningReconciliationRepository {
             String openingNotes,
             Long submittedBy,
             String submittedByUsername,
-            java.time.Instant submittedAt,
+            Instant submittedAt,
             Long reviewedBy,
             String reviewedByUsername,
-            java.time.Instant reviewedAt,
+            Instant reviewedAt,
             String rejectionReason,
             UUID linkedExpenseUuid,
             UUID linkedMovementUuid

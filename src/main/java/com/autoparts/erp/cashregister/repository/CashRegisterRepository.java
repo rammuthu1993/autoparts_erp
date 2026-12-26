@@ -10,6 +10,7 @@ import com.autoparts.erp.cashregister.model.CashRegister;
 import com.autoparts.erp.cashregister.model.CashRegisterMovement;
 import com.autoparts.erp.cashregister.model.CashRegisterSession;
 
+import java.time.LocalDate;
 public interface CashRegisterRepository {
 
     void lockRegisterSetup();
@@ -76,8 +77,8 @@ public interface CashRegisterRepository {
 
     default List<CashRegisterMovement> findMovementsPaged(
         Long sessionId,
-        java.time.LocalDate fromDate,
-        java.time.LocalDate toDate,
+        LocalDate fromDate,
+        LocalDate toDate,
         int offset,
         int limit,
         String sortBy,
@@ -88,7 +89,7 @@ public interface CashRegisterRepository {
 
     long countMovements(Long sessionId);
 
-    default long countMovements(Long sessionId, java.time.LocalDate fromDate, java.time.LocalDate toDate) {
+    default long countMovements(Long sessionId, LocalDate fromDate, LocalDate toDate) {
         return countMovements(sessionId);
     }
 
@@ -128,11 +129,41 @@ public interface CashRegisterRepository {
         String differenceReason
     );
 
+    default List<CashRegisterMovement> findAllMovementsPaged(
+        Long sessionId,
+        FundType fundType,
+        LocalDate fromDate,
+        LocalDate toDate,
+        String movementType,
+        Long categoryId,
+        String referenceNumber,
+        String reversalStatus,
+        int offset,
+        int limit,
+        String sortBy,
+        String sortDir
+    ) {
+        return List.of();
+    }
+
+    default long countAllMovements(
+        Long sessionId,
+        FundType fundType,
+        LocalDate fromDate,
+        LocalDate toDate,
+        String movementType,
+        Long categoryId,
+        String referenceNumber,
+        String reversalStatus
+    ) {
+        return 0L;
+    }
+
     default List<CashRegisterSession> findSessionsPaged(
         UUID registerUuid,
         String status,
-        java.time.LocalDate fromDate,
-        java.time.LocalDate toDate,
+        LocalDate fromDate,
+        LocalDate toDate,
         int offset,
         int limit
     ) {
@@ -143,8 +174,8 @@ public interface CashRegisterRepository {
         UUID registerUuid,
         FundType fundType,
         String status,
-        java.time.LocalDate fromDate,
-        java.time.LocalDate toDate,
+        LocalDate fromDate,
+        LocalDate toDate,
         int offset,
         int limit
     );
@@ -152,8 +183,8 @@ public interface CashRegisterRepository {
     default long countSessionsPaged(
         UUID registerUuid,
         String status,
-        java.time.LocalDate fromDate,
-        java.time.LocalDate toDate
+        LocalDate fromDate,
+        LocalDate toDate
     ) {
         return countSessionsPaged(registerUuid, null, status, fromDate, toDate);
     }
@@ -162,8 +193,8 @@ public interface CashRegisterRepository {
         UUID registerUuid,
         FundType fundType,
         String status,
-        java.time.LocalDate fromDate,
-        java.time.LocalDate toDate
+        LocalDate fromDate,
+        LocalDate toDate
     );
 
     Optional<CashRegisterSession> findOpenSessionForUser(Long userId);

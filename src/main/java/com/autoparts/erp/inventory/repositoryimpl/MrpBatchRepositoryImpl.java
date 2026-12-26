@@ -18,6 +18,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 @Repository
 public class MrpBatchRepositoryImpl implements MrpBatchRepository {
 
@@ -526,7 +528,7 @@ public class MrpBatchRepositoryImpl implements MrpBatchRepository {
                 .addValue("nextQty", nextQty));
     }
 
-    private static MrpBatchResponse mapBatchResponse(java.sql.ResultSet rs) throws java.sql.SQLException {
+    private static MrpBatchResponse mapBatchResponse(ResultSet rs) throws SQLException {
         Timestamp updatedTs = rs.getTimestamp("updated_at");
         Instant updatedAt = updatedTs != null ? updatedTs.toInstant() : null;
         return new MrpBatchResponse(

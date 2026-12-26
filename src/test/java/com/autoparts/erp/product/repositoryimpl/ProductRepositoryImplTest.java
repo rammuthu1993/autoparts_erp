@@ -25,6 +25,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.LocalDate;
 @ExtendWith(MockitoExtension.class)
 class ProductRepositoryImplTest {
 
@@ -150,7 +151,7 @@ class ProductRepositoryImplTest {
                 new BigDecimal("9.00"),
                 new BigDecimal("9.00"),
                 new BigDecimal("18.00"),
-                java.time.LocalDate.now(),
+                LocalDate.now(),
                 null
         );
     }

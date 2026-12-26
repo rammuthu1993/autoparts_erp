@@ -10,6 +10,7 @@ import com.autoparts.erp.sales.model.SalesReturn;
 import com.autoparts.erp.sales.model.SalesReturnProduct;
 import com.autoparts.erp.sales.model.SalesRefund;
 
+import java.time.LocalDate;
 public interface SalesReturnRepository {
 
     SalesReturn createReturn(SalesReturn salesReturn);
@@ -59,8 +60,8 @@ public interface SalesReturnRepository {
     List<SalesReturn> findReturnsPaged(
         String search,
         String status,
-        java.time.LocalDate fromDate,
-        java.time.LocalDate toDate,
+        LocalDate fromDate,
+        LocalDate toDate,
         int offset,
         int limit
     );
@@ -68,7 +69,7 @@ public interface SalesReturnRepository {
     long countReturnsPaged(
         String search,
         String status,
-        java.time.LocalDate fromDate,
-        java.time.LocalDate toDate
+        LocalDate fromDate,
+        LocalDate toDate
     );
 }

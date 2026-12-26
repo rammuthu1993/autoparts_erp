@@ -28,6 +28,10 @@ import com.autoparts.erp.dailyclosing.dto.DailyClosingResponse;
 import com.autoparts.erp.dailyclosing.repository.DailyClosingRepository;
 import com.autoparts.erp.dailyclosing.service.DailyClosingService;
 
+import com.autoparts.erp.dailyclosing.dto.DailyClosingPreviewResponse;
+import com.autoparts.erp.dailyclosing.dto.DailyClosingSummary;
+import java.math.BigDecimal;
+import java.util.ArrayList;
 @Service
 @Transactional(readOnly = true)
 public class DailyClosingServiceImpl
@@ -74,7 +78,7 @@ public class DailyClosingServiceImpl
     public DailyClosingResponse closeBusinessDate(
             LocalDate businessDate,
             String notes,
-            java.math.BigDecimal accountActualBalance,
+            BigDecimal accountActualBalance,
             String accountReconciliationNotes
     ) {
 
@@ -221,14 +225,14 @@ public class DailyClosingServiceImpl
                 );
     }
 
-    private com.autoparts.erp.dailyclosing.dto.DailyClosingSummary applyPreviewAccountValues(
-                    com.autoparts.erp.dailyclosing.dto.DailyClosingSummary summary,
-                    java.math.BigDecimal accountActualBalance,
-                    java.math.BigDecimal accountDifference,
-                    java.math.BigDecimal combinedActual,
-                    java.math.BigDecimal combinedDifference
+    private DailyClosingSummary applyPreviewAccountValues(
+                    DailyClosingSummary summary,
+                    BigDecimal accountActualBalance,
+                    BigDecimal accountDifference,
+                    BigDecimal combinedActual,
+                    BigDecimal combinedDifference
     ) {
-                return new com.autoparts.erp.dailyclosing.dto.DailyClosingSummary(
+                return new DailyClosingSummary(
                         summary.salesCount(),
                         summary.salesTotal(),
                         summary.salesPaidTotal(),
@@ -327,7 +331,7 @@ public class DailyClosingServiceImpl
     @Override
     @AuthenticatedUser
     @RequiresPermission("DAILY_CLOSING.VIEW")
-    public com.autoparts.erp.dailyclosing.dto.DailyClosingPreviewResponse previewBusinessDate(
+    public DailyClosingPreviewResponse previewBusinessDate(
             LocalDate businessDate
     ) {
         return previewBusinessDate(businessDate, null, null);
@@ -336,9 +340,9 @@ public class DailyClosingServiceImpl
     @Override
     @AuthenticatedUser
     @RequiresPermission("DAILY_CLOSING.VIEW")
-    public com.autoparts.erp.dailyclosing.dto.DailyClosingPreviewResponse previewBusinessDate(
+    public DailyClosingPreviewResponse previewBusinessDate(
             LocalDate businessDate,
-            java.math.BigDecimal accountActualBalance,
+            BigDecimal accountActualBalance,
             String accountReconciliationNotes
     ) {
         if (businessDate == null) {
@@ -346,7 +350,7 @@ public class DailyClosingServiceImpl
         }
 
         LocalDate today = LocalDate.now(businessZone);
-        List<String> errors = new java.util.ArrayList<>();
+        List<String> errors = new ArrayList<>();
 
         if (businessDate.isAfter(today)) {
             errors.add("Future business dates cannot be closed.");
@@ -361,7 +365,7 @@ public class DailyClosingServiceImpl
             DailyClosingResponse savedClosing = repository.findByBusinessDate(businessDate)
                     .orElseThrow(() -> notFound("Daily closing not found for date: " + businessDate));
             errors.add("Daily closing already exists for " + businessDate + ".");
-            return new com.autoparts.erp.dailyclosing.dto.DailyClosingPreviewResponse(
+            return new DailyClosingPreviewResponse(
                     businessDate,
                     true,
                     false,
@@ -394,9 +398,9 @@ public class DailyClosingServiceImpl
 
         var summary = repository.previewSummary(businessDate, start, end);
         if (accountActualBalance != null) {
-            java.math.BigDecimal accountDifference = accountActualBalance.subtract(summary.accountExpectedTotal());
-            java.math.BigDecimal combinedActual = summary.pettyCashActualTotal().add(accountActualBalance);
-            java.math.BigDecimal combinedDifference = summary.pettyCashDifferenceTotal().add(accountDifference);
+            BigDecimal accountDifference = accountActualBalance.subtract(summary.accountExpectedTotal());
+            BigDecimal combinedActual = summary.pettyCashActualTotal().add(accountActualBalance);
+            BigDecimal combinedDifference = summary.pettyCashDifferenceTotal().add(accountDifference);
             summary = applyPreviewAccountValues(
                     summary,
                     accountActualBalance,
@@ -408,7 +412,7 @@ public class DailyClosingServiceImpl
         var cashRegisters = repository.previewRegisterClosings(start, end);
         boolean canClose = errors.isEmpty();
 
-        return new com.autoparts.erp.dailyclosing.dto.DailyClosingPreviewResponse(
+        return new DailyClosingPreviewResponse(
                 businessDate,
                 alreadyClosed,
                 canClose,

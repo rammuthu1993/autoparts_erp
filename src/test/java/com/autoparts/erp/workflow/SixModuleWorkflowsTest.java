@@ -42,6 +42,7 @@ import com.autoparts.erp.purchase.model.PurchaseStatus;
 import com.autoparts.erp.purchase.repository.PurchaseRepository;
 import com.autoparts.erp.purchase.serviceimpl.PurchaseServiceImpl;
 
+import com.autoparts.erp.inventory.service.InventoryService;
 @ExtendWith(MockitoExtension.class)
 class SixModuleWorkflowsTest {
 
@@ -55,7 +56,7 @@ class SixModuleWorkflowsTest {
     @Test
     void purchaseDraftCancelRejectsAlreadyReceivedPurchase() {
         PurchaseServiceImpl service = new PurchaseServiceImpl(
-            purchaseRepository, mock(com.autoparts.erp.inventory.service.InventoryService.class), auditLogService
+            purchaseRepository, mock(InventoryService.class), auditLogService
         );
         UUID uuid = UUID.randomUUID();
         Purchase received = new Purchase(

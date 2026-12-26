@@ -19,6 +19,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.autoparts.erp.product.service.ProductSupplierPricingService;
+import java.util.HashMap;
+import java.util.Locale;
 @Repository
 public class PurchaseRepositoryImpl implements PurchaseRepository {
 
@@ -176,9 +179,9 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
         BigDecimal mrp = (requestedMrp != null && requestedMrp.compareTo(BigDecimal.ZERO) > 0)
             ? requestedMrp
             : productMrp;
-        BigDecimal calculatedPurchasePct = com.autoparts.erp.product.service.ProductSupplierPricingService
+        BigDecimal calculatedPurchasePct = ProductSupplierPricingService
             .calculatePurchasePercentage(mrp, purchasePrice);
-        BigDecimal calculatedSalesPct = com.autoparts.erp.product.service.ProductSupplierPricingService
+        BigDecimal calculatedSalesPct = ProductSupplierPricingService
             .calculateSalesPercentage(calculatedPurchasePct);
         BigDecimal purchasePct = purchasePercentage != null ? purchasePercentage : calculatedPurchasePct;
         BigDecimal salesPct = salesPercentage != null ? salesPercentage : calculatedSalesPct;
@@ -496,7 +499,7 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
                      )
                     """);
             params.addValue("search", "%" + trimmed + "%");
-            params.addValue("searchPattern", "%" + trimmed.toLowerCase(java.util.Locale.ROOT) + "%");
+            params.addValue("searchPattern", "%" + trimmed.toLowerCase(Locale.ROOT) + "%");
             params.addValue("exactSearch", trimmed);
         }
         if (status != null && !status.isBlank()) {
@@ -771,7 +774,7 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
 
     @Override
     public Map<Long, BigDecimal> findReturnedQuantitiesByPurchaseId(Long purchaseId) {
-        Map<Long, BigDecimal> quantities = new java.util.HashMap<>();
+        Map<Long, BigDecimal> quantities = new HashMap<>();
         jdbcTemplate.query(
             """
             SELECT prp.purchase_product_id, COALESCE(SUM(prp.quantity), 0) AS returned_qty
@@ -840,7 +843,7 @@ public class PurchaseRepositoryImpl implements PurchaseRepository {
             ) t
             GROUP BY purchase_id
             """;
-        Map<Long, BigDecimal> settled = new java.util.HashMap<>();
+        Map<Long, BigDecimal> settled = new HashMap<>();
         jdbcTemplate.query(
             sql,
             new MapSqlParameterSource("purchaseIds", purchaseIds),

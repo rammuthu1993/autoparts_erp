@@ -15,6 +15,7 @@ import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.stereotype.Service;
 
+import java.util.UUID;
 @Service
 public class JwtService {
 
@@ -46,7 +47,7 @@ public class JwtService {
         return generateAccessToken(authentication, null);
     }
 
-    public String generateAccessToken(Authentication authentication, java.util.UUID sessionId) {
+    public String generateAccessToken(Authentication authentication, UUID sessionId) {
 
         Instant now = Instant.now();
 

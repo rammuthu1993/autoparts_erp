@@ -26,6 +26,7 @@ import com.autoparts.erp.auth.service.RefreshTokenService;
 import com.autoparts.erp.security.JwtService;
 import com.autoparts.erp.security.CustomUserDetailsService;
 
+import java.util.HexFormat;
 @Service
 public class RefreshTokenServiceImpl implements RefreshTokenService {
 
@@ -235,7 +236,7 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
 
 			byte[] hash = digest.digest(rawToken.getBytes(StandardCharsets.UTF_8));
 
-			return java.util.HexFormat.of().formatHex(hash);
+			return HexFormat.of().formatHex(hash);
 
 		} catch (NoSuchAlgorithmException exception) {
 

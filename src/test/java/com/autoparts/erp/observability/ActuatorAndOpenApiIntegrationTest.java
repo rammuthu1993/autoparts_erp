@@ -34,6 +34,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.autoparts.erp.security.TestSessionTokenHelper;
+import org.springframework.jdbc.core.JdbcTemplate;
 @SpringBootTest(classes = AutopartsErpApplication.class)
 @DisplayName("Phase P3: OpenAPI 3 Documentation and Prometheus Observability Integration Tests")
 class ActuatorAndOpenApiIntegrationTest {
@@ -81,7 +83,7 @@ class ActuatorAndOpenApiIntegrationTest {
     private JwtEncoder jwtEncoder;
 
     @Autowired
-    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+    private JdbcTemplate jdbcTemplate;
 
     private MockMvc mockMvc;
 
@@ -208,7 +210,7 @@ class ActuatorAndOpenApiIntegrationTest {
     // =========================================================================
 
     private String createBearerToken(String username, List<String> roles, Long userId) {
-        return com.autoparts.erp.security.TestSessionTokenHelper.createBearerToken(
+        return TestSessionTokenHelper.createBearerToken(
                 jwtEncoder, jdbcTemplate, ISSUER, username, roles, userId
         );
     }

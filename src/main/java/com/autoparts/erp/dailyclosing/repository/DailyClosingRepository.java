@@ -11,6 +11,8 @@ import java.util.UUID;
 import com.autoparts.erp.cashregister.enums.FundType;
 import com.autoparts.erp.dailyclosing.dto.DailyClosingResponse;
 
+import com.autoparts.erp.dailyclosing.dto.CashRegisterClosingResponse;
+import com.autoparts.erp.dailyclosing.dto.DailyClosingSummary;
 public interface DailyClosingRepository {
 
     boolean existsByBusinessDate(LocalDate businessDate);
@@ -60,13 +62,13 @@ public interface DailyClosingRepository {
         LocalDate toDate
     );
 
-    com.autoparts.erp.dailyclosing.dto.DailyClosingSummary previewSummary(
+    DailyClosingSummary previewSummary(
         LocalDate businessDate,
         OffsetDateTime start,
         OffsetDateTime end
     );
 
-    List<com.autoparts.erp.dailyclosing.dto.CashRegisterClosingResponse> previewRegisterClosings(
+    List<CashRegisterClosingResponse> previewRegisterClosings(
         OffsetDateTime start,
         OffsetDateTime end
     );

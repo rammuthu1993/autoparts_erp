@@ -30,6 +30,9 @@ import java.math.RoundingMode;
 import java.time.OffsetDateTime;
 import java.util.*;
 
+import com.autoparts.erp.common.dto.PageResponse;
+import com.autoparts.erp.common.util.PaginationUtils;
+import java.time.LocalDate;
 @Service
 @Transactional(readOnly = true)
 public class PurchaseReturnServiceImpl implements PurchaseReturnService {
@@ -477,17 +480,17 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
     @Transactional(readOnly = true)
     @AuthenticatedUser
     @RequiresPermission("PURCHASE_RETURNS.VIEW")
-    public com.autoparts.erp.common.dto.PageResponse<PurchaseReturnResponse> findReturnsPaged(
+    public PageResponse<PurchaseReturnResponse> findReturnsPaged(
             String search,
             String creditStatus,
-            java.time.LocalDate fromDate,
-            java.time.LocalDate toDate,
+            LocalDate fromDate,
+            LocalDate toDate,
             int page,
             int size
     ) {
         int safePage = Math.max(0, page);
         int safeSize = Math.max(1, Math.min(size, 100));
-        int offset = com.autoparts.erp.common.util.PaginationUtils.calculateOffsetForNormalized(safePage, safeSize);
+        int offset = PaginationUtils.calculateOffsetForNormalized(safePage, safeSize);
 
         List<PurchaseReturn> rows = repository.findReturnsPaged(search, creditStatus, fromDate, toDate, offset, safeSize);
         long total = repository.countReturnsPaged(search, creditStatus, fromDate, toDate);
@@ -500,7 +503,7 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
             })
             .toList();
 
-        return com.autoparts.erp.common.dto.PageResponse.of(content, safePage, safeSize, total);
+        return PageResponse.of(content, safePage, safeSize, total);
     }
 
     @Override
@@ -547,7 +550,7 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
             );
         }
 
-        if (request.refundDate() != null && request.refundDate().toLocalDate().isAfter(java.time.LocalDate.now())) {
+        if (request.refundDate() != null && request.refundDate().toLocalDate().isAfter(LocalDate.now())) {
             throw badRequest("Refund date cannot be in the future");
         }
 

@@ -45,6 +45,9 @@ import com.autoparts.erp.inventory.dto.VelocityThresholdSettings;
 import com.autoparts.erp.inventory.dto.VelocityThresholdUpdateRequest;
 import com.autoparts.erp.inventory.dto.InventorySummaryResponse;
 
+import com.autoparts.erp.inventory.dto.BatchStockAdjustmentRequest;
+import com.autoparts.erp.inventory.dto.BatchStockReconciliationRequest;
+import com.autoparts.erp.inventory.dto.StockReconciliationRequest;
 @Service
 @Transactional(readOnly = true)
 public class InventoryServiceImpl implements InventoryService {
@@ -354,8 +357,8 @@ public class InventoryServiceImpl implements InventoryService {
     public InventoryPageResponse<InventoryMovementResponse> findMovements(
             UUID productUuid,
             InventoryMovementType movementType,
-            java.time.LocalDate fromDate,
-            java.time.LocalDate toDate,
+            LocalDate fromDate,
+            LocalDate toDate,
             String search,
             int page,
             int size
@@ -458,7 +461,7 @@ public class InventoryServiceImpl implements InventoryService {
             String adjustmentType = quantityChange.compareTo(BigDecimal.ZERO) > 0 ? "INCREASE" : "DECREASE";
             return mrpBatchService.adjustBatchStock(
                     targetBatchUuid,
-                    new com.autoparts.erp.inventory.dto.BatchStockAdjustmentRequest(
+                    new BatchStockAdjustmentRequest(
                             adjustmentType,
                             quantityChange.abs(),
                             request.reason(),
@@ -771,7 +774,7 @@ public class InventoryServiceImpl implements InventoryService {
     @RequiresPermission("INVENTORY.RECONCILE")
     public InventoryStockResponse reconcileStock(
             UUID productUuid,
-            com.autoparts.erp.inventory.dto.StockReconciliationRequest request
+            StockReconciliationRequest request
     ) {
         if (request == null || request.physicalQuantity() == null || request.physicalQuantity().compareTo(BigDecimal.ZERO) < 0) {
             throw new ApiException(InventoryErrorCode.INVALID_STOCK_QUANTITY);
@@ -793,7 +796,7 @@ public class InventoryServiceImpl implements InventoryService {
             }
             return mrpBatchService.reconcileBatchStock(
                     targetBatchUuid,
-                    new com.autoparts.erp.inventory.dto.BatchStockReconciliationRequest(
+                    new BatchStockReconciliationRequest(
                             request.physicalQuantity(),
                             request.reason(),
                             request.notes(),

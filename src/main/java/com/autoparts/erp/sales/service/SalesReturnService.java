@@ -9,6 +9,8 @@ import com.autoparts.erp.sales.dto.SalesRefundRequest;
 import com.autoparts.erp.sales.dto.SalesReturnRequest;
 import com.autoparts.erp.sales.dto.SalesReturnResponse;
 
+import com.autoparts.erp.sales.dto.SalesRefundResponse;
+import java.math.BigDecimal;
 public interface SalesReturnService {
 
     SalesReturnResponse createReturn(
@@ -40,12 +42,12 @@ public interface SalesReturnService {
 
     default SalesReturnResponse setReturnAmount(
             UUID returnUuid,
-            java.math.BigDecimal amount
+            BigDecimal amount
     ) {
         throw new UnsupportedOperationException("Not implemented");
     }
 
-    default List<com.autoparts.erp.sales.dto.SalesRefundResponse> getRefundHistory(
+    default List<SalesRefundResponse> getRefundHistory(
             UUID returnUuid
     ) {
         return List.of();

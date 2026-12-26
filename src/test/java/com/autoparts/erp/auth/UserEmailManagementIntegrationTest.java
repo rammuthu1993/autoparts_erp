@@ -39,6 +39,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.autoparts.erp.auth.repository.UserManagementRepository;
+import com.autoparts.erp.security.TestSessionTokenHelper;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
 @SpringBootTest(classes = AutopartsErpApplication.class)
 @DisplayName("User Email Management Integration Tests")
 class UserEmailManagementIntegrationTest {
@@ -82,14 +87,14 @@ class UserEmailManagementIntegrationTest {
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Autowired
-    @org.springframework.beans.factory.annotation.Qualifier("jdbcTemplate")
-    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+    @Qualifier("jdbcTemplate")
+    private JdbcTemplate jdbcTemplate;
 
     @Autowired
-    private com.autoparts.erp.auth.repository.UserManagementRepository userManagementRepository;
+    private UserManagementRepository userManagementRepository;
 
     @Autowired
-    private org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
+    private PasswordEncoder passwordEncoder;
 
     private Long adminUserId;
 
@@ -266,7 +271,7 @@ class UserEmailManagementIntegrationTest {
     }
 
     private String createBearerToken(String username, List<String> roles, Long userId) {
-        return com.autoparts.erp.security.TestSessionTokenHelper.createBearerToken(
+        return TestSessionTokenHelper.createBearerToken(
                 jwtEncoder, jdbcTemplate, ISSUER, username, roles, userId
         );
     }

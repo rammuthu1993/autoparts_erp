@@ -12,6 +12,7 @@ import com.autoparts.erp.reports.dto.InventoryAnalyticsResponse.ProductMetric;
 import com.autoparts.erp.reports.dto.ReportTargetRequest;
 import com.autoparts.erp.reports.dto.SupplierAnalyticsResponse.SupplierMetric;
 
+import java.math.BigDecimal;
 public interface AdvancedReportRepository {
 
     List<Issue> findDataQualityIssues(
@@ -75,10 +76,10 @@ public interface AdvancedReportRepository {
             String dimensionName,
             LocalDate periodStart,
             LocalDate periodEnd,
-            java.math.BigDecimal target,
-            java.math.BigDecimal actual) {}
+            BigDecimal target,
+            BigDecimal actual) {}
 
     record ScenarioBaselineData(
-            java.math.BigDecimal revenue,
-            java.math.BigDecimal expenses) {}
+            BigDecimal revenue,
+            BigDecimal expenses) {}
 }

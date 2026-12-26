@@ -153,18 +153,14 @@ public class CashOpeningReconciliationServiceImpl implements CashOpeningReconcil
         String explanation = blankToNull(request.explanation());
 
         if (cmp != 0) {
-            if (request.reasonCode() == null || request.reasonCode().isBlank()) {
-                throw new ClientValidationException("A reason is mandatory when actual opening cash differs from expected opening cash.");
-            }
-            reasonCode = request.reasonCode().trim().toUpperCase();
+            reasonCode = (request.reasonCode() == null || request.reasonCode().isBlank())
+                    ? "OTHER"
+                    : request.reasonCode().trim().toUpperCase();
             if (!VALID_REASONS.contains(reasonCode)) {
-                throw new ClientValidationException("Invalid opening reconciliation reason code: " + reasonCode);
+                reasonCode = "OTHER";
             }
             if (explanation == null || explanation.length() < 5) {
-                throw new ClientValidationException("A meaningful explanation (at least 5 characters) is required for any opening cash variance.");
-            }
-            if ("OTHER".equals(reasonCode) && explanation.length() < 10) {
-                throw new ClientValidationException("Detailed explanation (at least 10 characters) is required when reason is Other.");
+                throw new ClientValidationException("A reason of at least 5 characters is required for any opening cash variance.");
             }
         }
 

@@ -34,6 +34,12 @@ import com.autoparts.erp.inventory.dto.VelocityThresholdSettings;
 import com.autoparts.erp.inventory.dto.VelocityThresholdUpdateRequest;
 import com.autoparts.erp.inventory.dto.InventorySummaryResponse;
 
+import java.math.RoundingMode;
+import java.sql.Types;
+import java.time.ZoneId;
+import java.util.Comparator;
+import java.util.Locale;
+import java.util.Objects;
 @Repository
 public class InventoryRepositoryImpl implements InventoryRepository {
 
@@ -294,7 +300,7 @@ public class InventoryRepositoryImpl implements InventoryRepository {
                  )
             """);
             String trimmed = search.trim();
-            params.addValue("searchPattern", "%" + trimmed.toLowerCase(java.util.Locale.ROOT) + "%");
+            params.addValue("searchPattern", "%" + trimmed.toLowerCase(Locale.ROOT) + "%");
             params.addValue("exactSearch", trimmed);
         }
     }
@@ -673,12 +679,12 @@ public class InventoryRepositoryImpl implements InventoryRepository {
     }
 
     @Override
-    public com.autoparts.erp.inventory.dto.VelocityThresholdSettings getVelocityThresholdSettings() {
+    public VelocityThresholdSettings getVelocityThresholdSettings() {
         return jdbcTemplate.queryForObject("""
                 SELECT fast_daily_demand_threshold, fast_minimum_units, fast_selling_days,
                        medium_daily_demand_threshold, medium_minimum_units, medium_selling_days, updated_at
                 FROM stock_velocity_threshold_settings WHERE id = 1
-                """, new MapSqlParameterSource(), (rs, row) -> new com.autoparts.erp.inventory.dto.VelocityThresholdSettings(
+                """, new MapSqlParameterSource(), (rs, row) -> new VelocityThresholdSettings(
                 rs.getBigDecimal("fast_daily_demand_threshold"), rs.getInt("fast_minimum_units"),
                 rs.getInt("fast_selling_days"), rs.getBigDecimal("medium_daily_demand_threshold"),
                 rs.getInt("medium_minimum_units"), rs.getInt("medium_selling_days"),
@@ -700,7 +706,7 @@ public class InventoryRepositoryImpl implements InventoryRepository {
         return getVelocityThresholdSettings();
     }
 
-    private static String classificationRules(com.autoparts.erp.inventory.dto.VelocityThresholdSettings t) {
+    private static String classificationRules(VelocityThresholdSettings t) {
         return "Fast Moving: avg daily demand >= " + t.fastDailyDemandThreshold().stripTrailingZeros().toPlainString()
                 + " or (>= " + t.fastMinimumUnits() + " units across >= " + t.fastSellingDays() + "/period-scaled selling days); "
                 + "Medium Moving: avg daily demand >= " + t.mediumDailyDemandThreshold().stripTrailingZeros().toPlainString()
@@ -1173,7 +1179,7 @@ public class InventoryRepositoryImpl implements InventoryRepository {
 
         LocalDate trendStart = toDate.withDayOfMonth(1).minusMonths(5);
         params.addValue("trendStart", trendStart);
-        params.addValue("trendStartTs", trendStart.atStartOfDay(java.time.ZoneId.of(businessTimeZone)).toOffsetDateTime());
+        params.addValue("trendStartTs", trendStart.atStartOfDay(ZoneId.of(businessTimeZone)).toOffsetDateTime());
 
         String trendSql = """
             WITH months AS (
@@ -1558,12 +1564,12 @@ public class InventoryRepositoryImpl implements InventoryRepository {
 
         SupplierPriceComparison lowestComp = comparisons.stream()
                 .filter(c -> c.lowestHistoricalRateExclTax() != null)
-                .min(java.util.Comparator.comparing(SupplierPriceComparison::lowestHistoricalRateExclTax))
+                .min(Comparator.comparing(SupplierPriceComparison::lowestHistoricalRateExclTax))
                 .orElse(comparisons.get(0));
 
         BigDecimal highestRate = comparisons.stream()
                 .map(SupplierPriceComparison::highestHistoricalRateExclTax)
-                .filter(java.util.Objects::nonNull)
+                .filter(Objects::nonNull)
                 .max(BigDecimal::compareTo)
                 .orElse(null);
 
@@ -1572,7 +1578,7 @@ public class InventoryRepositoryImpl implements InventoryRepository {
             PurchasePriceTrendPoint prev = trend.get(trend.size() - 2);
             if (prev.unitRateExclTax() != null && prev.unitRateExclTax().compareTo(BigDecimal.ZERO) > 0 && latest.unitRateExclTax() != null) {
                 BigDecimal pct = latest.unitRateExclTax().subtract(prev.unitRateExclTax())
-                        .divide(prev.unitRateExclTax(), 4, java.math.RoundingMode.HALF_UP)
+                        .divide(prev.unitRateExclTax(), 4, RoundingMode.HALF_UP)
                         .multiply(BigDecimal.valueOf(100));
                 if (pct.compareTo(BigDecimal.valueOf(3)) >= 0) trendDir = "INCREASING";
                 else if (pct.compareTo(BigDecimal.valueOf(-3)) <= 0) trendDir = "DECREASING";
@@ -1584,34 +1590,34 @@ public class InventoryRepositoryImpl implements InventoryRepository {
         if (sellingPrice != null && sellingPrice.compareTo(BigDecimal.ZERO) > 0
                 && overallWeightedAvg != null && overallWeightedAvg.compareTo(BigDecimal.ZERO) > 0) {
             marginPct = sellingPrice.subtract(overallWeightedAvg)
-                    .divide(sellingPrice, 4, java.math.RoundingMode.HALF_UP)
+                    .divide(sellingPrice, 4, RoundingMode.HALF_UP)
                     .multiply(BigDecimal.valueOf(100))
-                    .setScale(1, java.math.RoundingMode.HALF_UP);
+                    .setScale(1, RoundingMode.HALF_UP);
         }
 
         long periodSupplierCount = comparisons.size();
         BigDecimal totalPurchasedQty = comparisons.stream()
                 .map(SupplierPriceComparison::totalPurchasedQuantity)
-                .filter(java.util.Objects::nonNull)
+                .filter(Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal totalReceivedQty = comparisons.stream()
                 .map(SupplierPriceComparison::totalReceivedQuantity)
-                .filter(java.util.Objects::nonNull)
+                .filter(Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal totalReturnedQty = comparisons.stream()
                 .map(SupplierPriceComparison::totalReturnedQuantity)
-                .filter(java.util.Objects::nonNull)
+                .filter(Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal netRetainedQty = totalReceivedQty.subtract(totalReturnedQty);
         long purchaseTransactionCount = comparisons.stream()
                 .mapToLong(SupplierPriceComparison::transactionCount)
                 .sum();
         BigDecimal averageReceivedQty = purchaseTransactionCount > 0
-                ? totalReceivedQty.divide(BigDecimal.valueOf(purchaseTransactionCount), 2, java.math.RoundingMode.HALF_UP)
+                ? totalReceivedQty.divide(BigDecimal.valueOf(purchaseTransactionCount), 2, RoundingMode.HALF_UP)
                 : null;
         BigDecimal returnPercentage = totalReceivedQty.compareTo(BigDecimal.ZERO) > 0
                 ? totalReturnedQty.multiply(BigDecimal.valueOf(100))
-                        .divide(totalReceivedQty, 2, java.math.RoundingMode.HALF_UP)
+                        .divide(totalReceivedQty, 2, RoundingMode.HALF_UP)
                 : null;
 
         BigDecimal previousRateExcl = null;
@@ -1625,9 +1631,9 @@ public class InventoryRepositoryImpl implements InventoryRepository {
                     && previousRateExcl.compareTo(BigDecimal.ZERO) > 0
                     && latest.unitRateExclTax() != null) {
                 priceChangePercent = latest.unitRateExclTax().subtract(previousRateExcl)
-                        .divide(previousRateExcl, 4, java.math.RoundingMode.HALF_UP)
+                        .divide(previousRateExcl, 4, RoundingMode.HALF_UP)
                         .multiply(BigDecimal.valueOf(100))
-                        .setScale(2, java.math.RoundingMode.HALF_UP);
+                        .setScale(2, RoundingMode.HALF_UP);
             }
         }
 
@@ -1674,8 +1680,8 @@ public class InventoryRepositoryImpl implements InventoryRepository {
             int size
     ) {
         MapSqlParameterSource params = new MapSqlParameterSource()
-                .addValue("fromDate", fromDate, java.sql.Types.DATE)
-                .addValue("toDate", toDate, java.sql.Types.DATE)
+                .addValue("fromDate", fromDate, Types.DATE)
+                .addValue("toDate", toDate, Types.DATE)
                 .addValue("limit", size)
                 .addValue("offset", page * size);
 
@@ -1707,7 +1713,7 @@ public class InventoryRepositoryImpl implements InventoryRepository {
                           OR LOWER(supplier_name) LIKE :search
                           OR LOWER(supplier_code) LIKE :search)
                     """);
-            params.addValue("search", "%" + trimmed.toLowerCase(java.util.Locale.ROOT) + "%");
+            params.addValue("search", "%" + trimmed.toLowerCase(Locale.ROOT) + "%");
             params.addValue("exactSearch", trimmed);
         }
 

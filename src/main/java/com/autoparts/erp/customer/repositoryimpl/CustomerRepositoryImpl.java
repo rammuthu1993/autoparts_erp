@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import java.time.OffsetDateTime;
 @Repository
 public class CustomerRepositoryImpl implements CustomerRepository {
 
@@ -50,8 +51,8 @@ public class CustomerRepositoryImpl implements CustomerRepository {
                             ? rs.getBigDecimal("outstanding_balance")
                             : BigDecimal.ZERO,
                     rs.getBoolean("active"),
-                    rs.getObject("created_at", java.time.OffsetDateTime.class),
-                    rs.getObject("updated_at", java.time.OffsetDateTime.class)
+                    rs.getObject("created_at", OffsetDateTime.class),
+                    rs.getObject("updated_at", OffsetDateTime.class)
             );
 
     private static final String SELECT_COLUMNS = """

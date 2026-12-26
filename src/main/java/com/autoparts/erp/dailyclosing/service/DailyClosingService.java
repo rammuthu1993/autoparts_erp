@@ -8,6 +8,7 @@ import java.util.UUID;
 import com.autoparts.erp.common.dto.PageResponse;
 import com.autoparts.erp.dailyclosing.dto.DailyClosingResponse;
 
+import com.autoparts.erp.dailyclosing.dto.DailyClosingPreviewResponse;
 public interface DailyClosingService {
 
     DailyClosingResponse closeBusinessDate(
@@ -39,9 +40,9 @@ public interface DailyClosingService {
         String sortDir
     );
 
-    com.autoparts.erp.dailyclosing.dto.DailyClosingPreviewResponse previewBusinessDate(LocalDate businessDate);
+    DailyClosingPreviewResponse previewBusinessDate(LocalDate businessDate);
 
-    default com.autoparts.erp.dailyclosing.dto.DailyClosingPreviewResponse previewBusinessDate(
+    default DailyClosingPreviewResponse previewBusinessDate(
         LocalDate businessDate,
         BigDecimal accountActualBalance,
         String accountReconciliationNotes

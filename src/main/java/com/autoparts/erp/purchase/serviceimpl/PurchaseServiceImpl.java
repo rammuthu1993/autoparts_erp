@@ -34,6 +34,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import com.autoparts.erp.product.service.ProductSupplierPricingService;
+import java.time.LocalDate;
+import org.springframework.beans.factory.annotation.Autowired;
 @Service
 @Transactional(readOnly = true)
 @AdminOrManager
@@ -42,7 +45,7 @@ public class PurchaseServiceImpl implements PurchaseService {
     private final PurchaseRepository repository;
     private final InventoryService inventoryService;
     private final AuditLogService auditLogService;
-    private final com.autoparts.erp.product.service.ProductSupplierPricingService productSupplierPricingService;
+    private final ProductSupplierPricingService productSupplierPricingService;
     private final MrpBatchService mrpBatchService;
 
     public PurchaseServiceImpl(
@@ -53,12 +56,12 @@ public class PurchaseServiceImpl implements PurchaseService {
         this(repository, inventoryService, auditLogService, null, null);
     }
 
-    @org.springframework.beans.factory.annotation.Autowired
+    @Autowired
     public PurchaseServiceImpl(
             PurchaseRepository repository,
             InventoryService inventoryService,
             AuditLogService auditLogService,
-            com.autoparts.erp.product.service.ProductSupplierPricingService productSupplierPricingService,
+            ProductSupplierPricingService productSupplierPricingService,
             MrpBatchService mrpBatchService
     ) {
         this.repository = repository;
@@ -284,8 +287,8 @@ public class PurchaseServiceImpl implements PurchaseService {
             String status,
             String paymentStatus,
             UUID supplierUuid,
-            java.time.LocalDate fromDate,
-            java.time.LocalDate toDate,
+            LocalDate fromDate,
+            LocalDate toDate,
             boolean onlyOutstanding,
             String sortBy,
             String sortDir

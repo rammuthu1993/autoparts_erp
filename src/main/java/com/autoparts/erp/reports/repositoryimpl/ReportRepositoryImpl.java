@@ -18,6 +18,7 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import java.time.ZoneId;
 @Repository
 public class ReportRepositoryImpl implements ReportRepository {
 
@@ -318,8 +319,8 @@ public class ReportRepositoryImpl implements ReportRepository {
         var params = new MapSqlParameterSource()
                 .addValue("fromDate", fromDate)
                 .addValue("toDate", toDate)
-                .addValue("fromTimestamp", fromDate.atStartOfDay(java.time.ZoneId.of(businessTimeZone)).toOffsetDateTime())
-                .addValue("toTimestamp", toDate.plusDays(1).atStartOfDay(java.time.ZoneId.of(businessTimeZone)).toOffsetDateTime())
+                .addValue("fromTimestamp", fromDate.atStartOfDay(ZoneId.of(businessTimeZone)).toOffsetDateTime())
+                .addValue("toTimestamp", toDate.plusDays(1).atStartOfDay(ZoneId.of(businessTimeZone)).toOffsetDateTime())
                 .addValue("bucket", bucket)
                 .addValue("businessTimeZone", businessTimeZone);
         String sql = """

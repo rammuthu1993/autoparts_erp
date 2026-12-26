@@ -60,6 +60,8 @@ import com.autoparts.erp.sales.repository.SalesReturnRepository;
 import com.autoparts.erp.tax.repository.ProductTaxMappingRepository;
 import com.autoparts.erp.tax.repository.TaxRateRepository;
 
+import java.util.Map;
+import org.springframework.security.core.Authentication;
 @ExtendWith(MockitoExtension.class)
 class SalesInvoiceCancellationServiceTest {
 
@@ -99,7 +101,7 @@ class SalesInvoiceCancellationServiceTest {
         );
         lenient().when(salesRepository.isSalesStatusConfigured(anyString())).thenReturn(true);
         lenient().when(salesRepository.isSalesPaymentStatusConfigured(anyString())).thenReturn(true);
-        lenient().when(permissionService.hasPermission(any(org.springframework.security.core.Authentication.class), eq("SALES.CANCEL_ISSUED"))).thenReturn(true);
+        lenient().when(permissionService.hasPermission(any(Authentication.class), eq("SALES.CANCEL_ISSUED"))).thenReturn(true);
         lenient().when(currentUserService.getCurrentUserId()).thenReturn(42L);
         lenient().when(salesCancellationRepository.createCancellation(any())).thenAnswer(inv -> {
             SalesInvoiceCancellation c = inv.getArgument(0);
@@ -133,7 +135,7 @@ class SalesInvoiceCancellationServiceTest {
 
         when(salesRepository.findByUuidForUpdate(saleUuid)).thenReturn(Optional.of(draft));
         when(salesRepository.findByUuid(saleUuid)).thenReturn(Optional.of(cancelled));
-        when(salesRepository.findCancellationReasonsBySaleIds(List.of(1L))).thenReturn(java.util.Map.of(1L, "Created by mistake"));
+        when(salesRepository.findCancellationReasonsBySaleIds(List.of(1L))).thenReturn(Map.of(1L, "Created by mistake"));
 
         SalesResponse response = service.cancel(saleUuid, "  Created by mistake  ");
 
@@ -378,14 +380,14 @@ class SalesInvoiceCancellationServiceTest {
         UUID saleUuid = UUID.randomUUID();
         Sales issued = sampleSale(19L, saleUuid, "GAS/2026-27/00010", SalesStatus.COMPLETED, new BigDecimal("500.00"), BigDecimal.ZERO, new BigDecimal("500.00"));
         when(salesRepository.findByUuidForUpdate(saleUuid)).thenReturn(Optional.of(issued));
-        when(permissionService.hasPermission(any(org.springframework.security.core.Authentication.class), eq("SALES.CANCEL_ISSUED"))).thenReturn(false);
+        when(permissionService.hasPermission(any(Authentication.class), eq("SALES.CANCEL_ISSUED"))).thenReturn(false);
 
         assertThrows(AccessDeniedException.class, () ->
             service.cancel(saleUuid, new SalesCancelRequest("Unauthorized attempt"))
         );
 
         // Now test confirming a pending UPI refund
-        lenient().when(permissionService.hasPermission(any(org.springframework.security.core.Authentication.class), eq("SALES.CANCEL_ISSUED"))).thenReturn(true);
+        lenient().when(permissionService.hasPermission(any(Authentication.class), eq("SALES.CANCEL_ISSUED"))).thenReturn(true);
         UUID refundUuid = UUID.randomUUID();
         Sales cancelled = sampleSale(19L, saleUuid, "GAS/2026-27/00010", SalesStatus.CANCELLED, new BigDecimal("500.00"), new BigDecimal("500.00"), BigDecimal.ZERO);
         SalesInvoiceCancellation cancellation = new SalesInvoiceCancellation(

@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import java.time.OffsetDateTime;
 @Repository
 public class ExpenseRepositoryImpl implements ExpenseRepository {
 
@@ -43,9 +44,9 @@ public class ExpenseRepositoryImpl implements ExpenseRepository {
             rs.getString("notes"),
             ExpenseStatus.valueOf(rs.getString("status")),
             rs.getLong("created_by"),
-            rs.getObject("created_at", java.time.OffsetDateTime.class),
-            rs.getObject("updated_at", java.time.OffsetDateTime.class),
-            rs.getObject("cancelled_at", java.time.OffsetDateTime.class)
+            rs.getObject("created_at", OffsetDateTime.class),
+            rs.getObject("updated_at", OffsetDateTime.class),
+            rs.getObject("cancelled_at", OffsetDateTime.class)
         );
     };
 

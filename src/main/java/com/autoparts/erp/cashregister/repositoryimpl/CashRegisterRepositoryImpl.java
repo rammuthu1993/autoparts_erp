@@ -470,6 +470,112 @@ public class CashRegisterRepositoryImpl implements CashRegisterRepository {
     }
 
     @Override
+    public List<CashRegisterMovement> findAllMovementsPaged(
+            Long sessionId,
+            FundType fundType,
+            LocalDate fromDate,
+            LocalDate toDate,
+            String movementType,
+            Long categoryId,
+            String referenceNumber,
+            String reversalStatus,
+            int offset,
+            int limit,
+            String sortBy,
+            String sortDir
+    ) {
+        StringBuilder sql = new StringBuilder("SELECT * FROM cash_register_movements m WHERE 1=1 ");
+        MapSqlParameterSource params = new MapSqlParameterSource();
+        appendAllMovementFilters(sql, params, sessionId, fundType, fromDate, toDate, movementType, categoryId, referenceNumber, reversalStatus);
+
+        String sortColumn = switch (sortBy != null ? sortBy : "createdAt") {
+            case "id" -> "m.id";
+            case "amount" -> "m.amount";
+            case "movementType" -> "m.movement_type";
+            case "transactionDate" -> "m.transaction_date";
+            default -> "m.created_at";
+        };
+        String direction = "ASC".equalsIgnoreCase(sortDir) ? "ASC" : "DESC";
+        sql.append(" ORDER BY ").append(sortColumn).append(" ").append(direction);
+        if (!"m.id".equals(sortColumn)) {
+            sql.append(", m.id DESC");
+        }
+        sql.append(" LIMIT :limit OFFSET :offset");
+        params.addValue("limit", Math.max(1, Math.min(limit, 100)));
+        params.addValue("offset", Math.max(0, offset));
+
+        return jdbcTemplate.query(sql.toString(), params, movementMapper);
+    }
+
+    @Override
+    public long countAllMovements(
+            Long sessionId,
+            FundType fundType,
+            LocalDate fromDate,
+            LocalDate toDate,
+            String movementType,
+            Long categoryId,
+            String referenceNumber,
+            String reversalStatus
+    ) {
+        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM cash_register_movements m WHERE 1=1 ");
+        MapSqlParameterSource params = new MapSqlParameterSource();
+        appendAllMovementFilters(sql, params, sessionId, fundType, fromDate, toDate, movementType, categoryId, referenceNumber, reversalStatus);
+        Long count = jdbcTemplate.queryForObject(sql.toString(), params, Long.class);
+        return count != null ? count : 0L;
+    }
+
+    private void appendAllMovementFilters(
+            StringBuilder sql,
+            MapSqlParameterSource params,
+            Long sessionId,
+            FundType fundType,
+            LocalDate fromDate,
+            LocalDate toDate,
+            String movementType,
+            Long categoryId,
+            String referenceNumber,
+            String reversalStatus
+    ) {
+        if (sessionId != null) {
+            sql.append(" AND m.session_id = :sessionId");
+            params.addValue("sessionId", sessionId);
+        }
+        if (fundType != null) {
+            sql.append(" AND m.fund_type = :fundType");
+            params.addValue("fundType", fundType.name());
+        }
+        if (fromDate != null) {
+            sql.append(" AND COALESCE(m.transaction_date, m.created_at::date) >= :fromDate");
+            params.addValue("fromDate", fromDate);
+        }
+        if (toDate != null) {
+            sql.append(" AND COALESCE(m.transaction_date, m.created_at::date) <= :toDate");
+            params.addValue("toDate", toDate);
+        }
+        if (movementType != null && !movementType.isBlank()) {
+            sql.append(" AND m.movement_type = :movementType");
+            params.addValue("movementType", movementType.trim().toUpperCase());
+        }
+        if (categoryId != null) {
+            sql.append(" AND m.category_id = :categoryId");
+            params.addValue("categoryId", categoryId);
+        }
+        if (referenceNumber != null && !referenceNumber.isBlank()) {
+            sql.append(" AND LOWER(COALESCE(m.reference_number, '')) LIKE LOWER(:refLike)");
+            params.addValue("refLike", "%" + referenceNumber.trim() + "%");
+        }
+        if (reversalStatus != null && !reversalStatus.isBlank()) {
+            switch (reversalStatus.trim().toUpperCase()) {
+                case "ACTIVE" -> sql.append(" AND m.reversed_at IS NULL AND m.reversal_of_id IS NULL");
+                case "REVERSED" -> sql.append(" AND m.reversed_at IS NOT NULL");
+                case "REVERSAL" -> sql.append(" AND m.reversal_of_id IS NOT NULL");
+                default -> { }
+            }
+        }
+    }
+
+    @Override
     public BigDecimal calculateTotalByType(
         Long sessionId,
         String movementType
@@ -651,8 +757,8 @@ public class CashRegisterRepositoryImpl implements CashRegisterRepository {
             UUID registerUuid,
             FundType fundType,
             String status,
-            java.time.LocalDate fromDate,
-            java.time.LocalDate toDate,
+            LocalDate fromDate,
+            LocalDate toDate,
             int offset,
             int limit
     ) {
@@ -670,8 +776,8 @@ public class CashRegisterRepositoryImpl implements CashRegisterRepository {
             UUID registerUuid,
             FundType fundType,
             String status,
-            java.time.LocalDate fromDate,
-            java.time.LocalDate toDate
+            LocalDate fromDate,
+            LocalDate toDate
     ) {
         StringBuilder sql = new StringBuilder("""
             SELECT COUNT(*)
@@ -691,8 +797,8 @@ public class CashRegisterRepositoryImpl implements CashRegisterRepository {
             UUID registerUuid,
             FundType fundType,
             String status,
-            java.time.LocalDate fromDate,
-            java.time.LocalDate toDate
+            LocalDate fromDate,
+            LocalDate toDate
     ) {
         if (registerUuid != null) {
             sql.append(" AND r.uuid = :registerUuid");

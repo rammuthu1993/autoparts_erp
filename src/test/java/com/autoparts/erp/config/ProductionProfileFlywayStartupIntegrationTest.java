@@ -27,6 +27,7 @@ import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.sql.DriverManager;
 /**
  * Production-Profile Runtime Startup with Flyway Enabled.
  *
@@ -137,7 +138,7 @@ class ProductionProfileFlywayStartupIntegrationTest {
         }
 
         // Verify the separate migration-owner credential is valid and non-superuser.
-        try (Connection conn = java.sql.DriverManager.getConnection(
+        try (Connection conn = DriverManager.getConnection(
                      TEST_DB_URL, flywayMigrationUser, flywayMigrationPassword);
              var stmt = conn.createStatement();
              ResultSet rs = stmt.executeQuery("""

@@ -20,6 +20,8 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.UUID;
 
+import java.math.BigDecimal;
+import java.time.Instant;
 @RestController
 @RequestMapping("/api/v1/inventory/requirement-lists")
 public class RequirementListController {
@@ -121,7 +123,7 @@ public class RequirementListController {
                         i.partNo() != null ? i.partNo().trim() : "",
                         i.brandName() != null ? i.brandName().trim() : "",
                         i.description() != null ? i.description().trim() : "",
-                        java.math.BigDecimal.ZERO,
+                        BigDecimal.ZERO,
                         i.requiredQty(),
                         "PCS",
                         i.remarks() != null ? i.remarks().trim() : ""
@@ -134,8 +136,8 @@ public class RequirementListController {
                 req.status() != null ? req.status() : "DRAFT",
                 req.notes(),
                 actor,
-                java.time.Instant.now(),
-                java.time.Instant.now(),
+                Instant.now(),
+                Instant.now(),
                 previewItems
         );
         byte[] pdf = pdfService.generatePdf(preview, repository.getBusinessProfile());

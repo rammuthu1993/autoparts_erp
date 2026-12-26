@@ -19,6 +19,9 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 /**
  * Verifies that all consolidated Flyway database migrations execute cleanly and sequentially
  * from V1 through V11 against a genuinely empty dedicated PostgreSQL test database.
@@ -101,7 +104,7 @@ class FlywayFreshMigrationVerificationTest {
         assertFalse(jdbcUrl.toLowerCase().contains("prod"), "Production-like URL is forbidden");
     }
 
-    private static final java.util.List<String> EXPECTED_TABLES = java.util.List.of(
+    private static final List<String> EXPECTED_TABLES = List.of(
             "users", "roles", "user_roles", "permissions", "role_permissions",
             "refresh_tokens", "user_security_tokens",
             "units", "product_categories", "product_brands", "products",
@@ -178,7 +181,7 @@ class FlywayFreshMigrationVerificationTest {
         try (Connection conn = DriverManager.getConnection(jdbcUrl, dbUser, dbPass);
              Statement stmt = conn.createStatement()) {
 
-            java.util.Set<String> actualTables = new java.util.HashSet<>();
+            Set<String> actualTables = new HashSet<>();
             try (ResultSet rs = stmt.executeQuery("""
                 SELECT table_name
                 FROM information_schema.tables
@@ -219,7 +222,7 @@ class FlywayFreshMigrationVerificationTest {
             }
 
             // Verify refresh_tokens session metadata columns
-            java.util.Set<String> refreshColumns = new java.util.HashSet<>();
+            Set<String> refreshColumns = new HashSet<>();
             try (ResultSet rs = stmt.executeQuery("""
                 SELECT column_name
                 FROM information_schema.columns
@@ -229,7 +232,7 @@ class FlywayFreshMigrationVerificationTest {
                     refreshColumns.add(rs.getString("column_name"));
                 }
             }
-            assertTrue(refreshColumns.containsAll(java.util.List.of(
+            assertTrue(refreshColumns.containsAll(List.of(
                     "token_hash", "token_family", "expires_at", "last_used_at",
                     "revoked_at", "replaced_by_token_hash", "user_agent", "ip_address"
             )), "refresh_tokens must include all session metadata columns");
@@ -251,7 +254,7 @@ class FlywayFreshMigrationVerificationTest {
             }
 
             // Foreign keys verification
-            java.util.Set<String> fkNames = new java.util.HashSet<>();
+            Set<String> fkNames = new HashSet<>();
             try (ResultSet rs = stmt.executeQuery("""
                 SELECT conname FROM pg_constraint WHERE contype = 'f'
             """)) {
@@ -259,7 +262,7 @@ class FlywayFreshMigrationVerificationTest {
                     fkNames.add(rs.getString(1));
                 }
             }
-            assertTrue(fkNames.containsAll(java.util.List.of(
+            assertTrue(fkNames.containsAll(List.of(
                     "fk_products_category",
                     "fk_products_brand",
                     "purchase_products_purchase_id_fkey",
@@ -273,7 +276,7 @@ class FlywayFreshMigrationVerificationTest {
                 SELECT indexname FROM pg_indexes
                 WHERE schemaname = 'public' AND tablename IN ('ai_agent_runs', 'refresh_tokens')
             """)) {
-                java.util.Set<String> indexes = new java.util.HashSet<>();
+                Set<String> indexes = new HashSet<>();
                 while (rs.next()) {
                     indexes.add(rs.getString(1));
                 }

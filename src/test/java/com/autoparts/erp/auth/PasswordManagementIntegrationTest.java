@@ -65,6 +65,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.autoparts.erp.security.TestSessionTokenHelper;
+import org.junit.jupiter.api.AfterEach;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.context.SecurityContextHolder;
 @SpringBootTest(classes = {AutopartsErpApplication.class, PasswordManagementIntegrationTest.TestEmailConfig.class})
 @DisplayName("Three-Tier Password Management Integration Tests (Change Password, Forgot Password, Admin Reset)")
 class PasswordManagementIntegrationTest {
@@ -153,8 +158,8 @@ class PasswordManagementIntegrationTest {
     private PasswordEncoder passwordEncoder;
 
     @Autowired
-    @org.springframework.beans.factory.annotation.Qualifier("jdbcTemplate")
-    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+    @Qualifier("jdbcTemplate")
+    private JdbcTemplate jdbcTemplate;
 
     private MockMvc mockMvc;
 
@@ -188,12 +193,12 @@ class PasswordManagementIntegrationTest {
                 .build();
         LAST_CAPTURED_OTP.set(null);
         LAST_CAPTURED_VERIFICATION_TOKEN.set(null);
-        com.autoparts.erp.security.TestSessionTokenHelper.authenticateAsAdmin(jdbcTemplate);
+        TestSessionTokenHelper.authenticateAsAdmin(jdbcTemplate);
     }
 
-    @org.junit.jupiter.api.AfterEach
+    @AfterEach
     void clearSecurityContext() {
-        org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        SecurityContextHolder.clearContext();
     }
 
     // =========================================================================
@@ -440,7 +445,7 @@ class PasswordManagementIntegrationTest {
                 .andExpect(jsonPath("$.message", is("If the email is registered and verified, a password reset code has been sent.")));
 
         // Unverified email
-        com.autoparts.erp.security.TestSessionTokenHelper.authenticateAsAdmin(jdbcTemplate);
+        TestSessionTokenHelper.authenticateAsAdmin(jdbcTemplate);
         String username = "unverified_" + UUID.randomUUID().toString().substring(0, 6);
         String email = username + "@example.com";
         userService.create(new UserCreateRequest(username, email, "Password12345!", Set.of("CASHIER")));
@@ -632,7 +637,7 @@ class PasswordManagementIntegrationTest {
     }
 
     private String createBearerToken(String username, List<String> roles, Long userId) {
-        return com.autoparts.erp.security.TestSessionTokenHelper.createBearerToken(
+        return TestSessionTokenHelper.createBearerToken(
                 jwtEncoder, jdbcTemplate, ISSUER, username, roles, userId
         );
     }

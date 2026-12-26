@@ -40,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import com.autoparts.erp.ai.model.Citation;
 class ContextAwareFollowUpTest {
 
     private ConversationRepository conversationRepository;
@@ -324,7 +325,7 @@ class ContextAwareFollowUpTest {
     @Test
     void persistsMessageCitationsAndHandlesFeedback() {
         UUID convId = UUID.randomUUID();
-        var citation = new com.autoparts.erp.ai.model.Citation(
+        var citation = new Citation(
                 UUID.randomUUID(), "WARRANTY_POLICY", "Warranty Policy", 1, "Returns", 2, "14 days return"
         );
         conversationService.saveAssistantMessage(convId, "14 days return [D1].", List.of(citation));

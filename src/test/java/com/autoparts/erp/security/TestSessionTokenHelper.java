@@ -12,6 +12,9 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 public final class TestSessionTokenHelper {
 
     private TestSessionTokenHelper() {
@@ -65,7 +68,7 @@ public final class TestSessionTokenHelper {
     }
 
     public static void authenticateAsAdmin(JdbcTemplate jdbcTemplate) {
-        java.util.List<String> admins = jdbcTemplate.queryForList(
+        List<String> admins = jdbcTemplate.queryForList(
                 """
                 SELECT u.username
                 FROM users u
@@ -94,11 +97,11 @@ public final class TestSessionTokenHelper {
                     adminId
             );
         }
-        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
-                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(
                         adminUsername,
                         "N/A",
-                        List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ADMIN"))
+                        List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))
                 )
         );
     }

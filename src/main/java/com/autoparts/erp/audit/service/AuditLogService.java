@@ -7,6 +7,8 @@ import java.util.Map;
 import com.autoparts.erp.audit.model.AuditLog;
 import com.autoparts.erp.common.dto.PageResponse;
 
+import com.autoparts.erp.audit.dto.AuditMetadataResponse;
+import java.time.LocalDate;
 public interface AuditLogService {
 
     void log(
@@ -61,8 +63,8 @@ public interface AuditLogService {
         String action,
         String entityType,
         String username,
-        java.time.LocalDate fromDate,
-        java.time.LocalDate toDate,
+        LocalDate fromDate,
+        LocalDate toDate,
         String sortBy,
         String sortDir
     ) {
@@ -77,11 +79,11 @@ public interface AuditLogService {
         String entityType,
         String username,
         String entityId,
-        java.time.LocalDate fromDate,
-        java.time.LocalDate toDate,
+        LocalDate fromDate,
+        LocalDate toDate,
         String sortBy,
         String sortDir
     );
 
-    com.autoparts.erp.audit.dto.AuditMetadataResponse getMetadata();
+    AuditMetadataResponse getMetadata();
 }

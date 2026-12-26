@@ -31,6 +31,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import org.springframework.beans.factory.annotation.Autowired;
 @Service
 @Transactional(readOnly = true)
 public class SupplierServiceImpl implements SupplierService {
@@ -42,7 +43,7 @@ public class SupplierServiceImpl implements SupplierService {
     private final SupplierLedgerService supplierLedgerService;
     private final AuditLogService auditLogService;
 
-    @org.springframework.beans.factory.annotation.Autowired
+    @Autowired
     public SupplierServiceImpl(
             SupplierRepository repository,
             SupplierLedgerService supplierLedgerService,

@@ -9,6 +9,10 @@ import com.autoparts.erp.purchase.returns.dto.SupplierRefundRequest;
 import java.util.UUID;
 import java.util.List;
 
+import com.autoparts.erp.common.dto.PageResponse;
+import com.autoparts.erp.purchase.returns.dto.SupplierRefundResponse;
+import java.math.BigDecimal;
+import java.time.LocalDate;
 public interface PurchaseReturnService {
 
     PurchaseReturnResponse createReturn(
@@ -18,19 +22,19 @@ public interface PurchaseReturnService {
 
     PurchaseReturnResponse findReturnByUuid(UUID returnUuid);
 
-    PurchaseReturnResponse setReturnAmount(UUID returnUuid, java.math.BigDecimal amount);
+    PurchaseReturnResponse setReturnAmount(UUID returnUuid, BigDecimal amount);
 
-    default List<com.autoparts.erp.purchase.returns.dto.SupplierRefundResponse> getRefundHistory(UUID returnUuid) {
+    default List<SupplierRefundResponse> getRefundHistory(UUID returnUuid) {
         return List.of();
     }
 
     List<PurchaseReturnResponse> findReturnsByPurchaseUuid(UUID purchaseUuid);
 
-    com.autoparts.erp.common.dto.PageResponse<PurchaseReturnResponse> findReturnsPaged(
+    PageResponse<PurchaseReturnResponse> findReturnsPaged(
         String search,
         String creditStatus,
-        java.time.LocalDate fromDate,
-        java.time.LocalDate toDate,
+        LocalDate fromDate,
+        LocalDate toDate,
         int page,
         int size
     );

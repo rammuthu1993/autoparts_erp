@@ -977,10 +977,10 @@ public class DailyClosingRepositoryImpl
             rs.getObject("uuid", UUID.class),
             rs.getObject("business_date", LocalDate.class),
             rs.getObject("closed_by", Long.class),
-            rs.getObject("closed_at", java.time.OffsetDateTime.class),
+            rs.getObject("closed_at", OffsetDateTime.class),
             rs.getString("notes"),
             rs.getObject("account_verified_by", Long.class),
-            rs.getObject("account_verified_at", java.time.OffsetDateTime.class),
+            rs.getObject("account_verified_at", OffsetDateTime.class),
             rs.getString("account_reconciliation_notes"),
             summary,
             registers

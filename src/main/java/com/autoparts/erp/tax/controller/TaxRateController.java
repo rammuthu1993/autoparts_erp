@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import jakarta.validation.constraints.NotNull;
 @RestController
 @RequestMapping("/api/v1/tax-rates")
 public class TaxRateController {
@@ -50,7 +51,7 @@ public class TaxRateController {
         this.auditLogService = auditLogService;
     }
 
-    public record DefaultProductGstRequest(@jakarta.validation.constraints.NotNull UUID taxRateUuid) {}
+    public record DefaultProductGstRequest(@NotNull UUID taxRateUuid) {}
 
     @SalesAccess
     @RequiresPermission("TAX_RATES.VIEW")

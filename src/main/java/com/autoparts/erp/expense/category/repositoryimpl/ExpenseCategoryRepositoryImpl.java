@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import java.time.OffsetDateTime;
 @Repository
 public class ExpenseCategoryRepositoryImpl
         implements ExpenseCategoryRepository {
@@ -234,8 +235,8 @@ public class ExpenseCategoryRepositoryImpl
             rs.getString("name"),
             rs.getString("description"),
             rs.getBoolean("active"),
-            rs.getObject("created_at", java.time.OffsetDateTime.class),
-            rs.getObject("updated_at", java.time.OffsetDateTime.class)
+            rs.getObject("created_at", OffsetDateTime.class),
+            rs.getObject("updated_at", OffsetDateTime.class)
         );
     }
 }

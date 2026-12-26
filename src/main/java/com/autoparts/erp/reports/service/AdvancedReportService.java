@@ -12,6 +12,7 @@ import com.autoparts.erp.reports.dto.ScenarioAnalysisResponse;
 import com.autoparts.erp.reports.dto.TargetActualReportResponse;
 import com.autoparts.erp.reports.dto.SupplierAnalyticsResponse;
 
+import java.util.UUID;
 public interface AdvancedReportService {
 
     DataQualityReportResponse getDataQualityReport(
@@ -38,7 +39,7 @@ public interface AdvancedReportService {
             LocalDate fromDate,
             LocalDate toDate);
 
-    java.util.UUID createTarget(ReportTargetRequest request, String username);
+    UUID createTarget(ReportTargetRequest request, String username);
 
     CustomerAnalyticsResponse getCustomerAnalytics(
             LocalDate fromDate,

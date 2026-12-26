@@ -127,7 +127,7 @@ public interface ProductRepository {
 
     void lockProductForPricingUpdate(Long productId);
 
-    void updateSalesPercentage(Long productId, java.math.BigDecimal salesPercentage);
+    void updateSalesPercentage(Long productId, BigDecimal salesPercentage);
 
     void updatePricingPercentages(Long productId, BigDecimal purchasePercentage, BigDecimal salesPercentage);
 }

@@ -33,6 +33,8 @@ import static org.hamcrest.Matchers.notNullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
 @SpringBootTest(classes = AutopartsErpApplication.class)
 @DisplayName("Spring Security 7 Architecture, HTTP Headers, and Role-Based Authorization Integration Tests")
 class SecurityArchitectureAndRbacIntegrationTest {
@@ -89,7 +91,7 @@ class SecurityArchitectureAndRbacIntegrationTest {
     private JwtEncoder jwtEncoder;
 
     @Autowired
-    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+    private JdbcTemplate jdbcTemplate;
 
     // =========================================================================
     // 1. Public Endpoint & Security Headers Verification
@@ -195,7 +197,7 @@ class SecurityArchitectureAndRbacIntegrationTest {
                 .andExpect(status().isOk());
 
         // Deactivating a product requires ADMIN or MANAGER
-        mockMvc.perform(patch("/api/v1/products/" + java.util.UUID.randomUUID() + "/deactivate")
+        mockMvc.perform(patch("/api/v1/products/" + UUID.randomUUID() + "/deactivate")
                         .header("Authorization", "Bearer " + cashierToken))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403))
@@ -231,7 +233,7 @@ class SecurityArchitectureAndRbacIntegrationTest {
     void testCashierCannotCreatePurchases() throws Exception {
         String cashierToken = createBearerToken("cashier1", List.of("ROLE_CASHIER"), 101L);
 
-        mockMvc.perform(post("/api/v1/purchases/" + java.util.UUID.randomUUID() + "/receive")
+        mockMvc.perform(post("/api/v1/purchases/" + UUID.randomUUID() + "/receive")
                         .header("Authorization", "Bearer " + cashierToken))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403))
@@ -292,7 +294,7 @@ class SecurityArchitectureAndRbacIntegrationTest {
     // =========================================================================
 
     private String createBearerToken(String username, List<String> roles, Long userId) {
-        return com.autoparts.erp.security.TestSessionTokenHelper.createBearerToken(
+        return TestSessionTokenHelper.createBearerToken(
                 jwtEncoder, jdbcTemplate, ISSUER, username, roles, userId
         );
     }

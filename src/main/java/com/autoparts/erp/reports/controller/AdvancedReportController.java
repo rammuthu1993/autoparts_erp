@@ -33,6 +33,7 @@ import com.autoparts.erp.reports.service.AdvancedReportService;
 import com.autoparts.erp.auth.security.annotation.AdminOnly;
 import com.autoparts.erp.auth.security.annotation.RequiresPermission;
 
+import java.util.UUID;
 @RestController
 @Validated
 @RequestMapping("/api/v1/reports")
@@ -100,7 +101,7 @@ public class AdvancedReportController {
     @PostMapping("/targets")
     @AdminOnly
     @ResponseStatus(HttpStatus.CREATED)
-    public java.util.UUID createTarget(
+    public UUID createTarget(
             @Valid @RequestBody ReportTargetRequest request,
             @AuthenticationPrincipal Jwt jwt) {
         return reportService.createTarget(request, jwt.getSubject());

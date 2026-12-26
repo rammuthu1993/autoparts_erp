@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.*;
 
+import java.math.BigDecimal;
 @Repository
 public class RequirementListRepository {
 
@@ -194,7 +195,7 @@ public class RequirementListRepository {
         int sortOrder = 0;
         for (ItemRequest item : items) {
             Long productId = null;
-            Object currentStock = java.math.BigDecimal.ZERO;
+            Object currentStock = BigDecimal.ZERO;
             String unitName = "PCS";
             String resolvedPartNo = trimOrNull(item.partNo());
             String resolvedBrandName = trimOrNull(item.brandName());
